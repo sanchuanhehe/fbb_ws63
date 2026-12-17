@@ -3,13 +3,89 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import coupler_ft1_media as media
 import test_coupler_ft1_interval as fixtures
 
 
 class Media(unittest.TestCase):
+    def test_rf_only_keeps_missing_event_and_rejects_crossed_counts(self):
+        rx = dict(rows=[dict(ordinal=1),dict(ordinal=2)],count=2,valid=1,
+                  invalid=[2],overflow=0,complete=False)
+        with patch.object(media.ccm_evidence,'bind_rx',return_value=([{'event':13}],[14])):
+            result=media.rx_coverage(rx,dict(event_track={}))
+            self.assertEqual(result['missing_events'],[14])
+            self.assertFalse(result['complete'])
+            self.assertFalse(result['associated'])
+            with self.assertRaisesRegex(ValueError,'crossed RXPD'):
+                media.rx_coverage(dict(rx,valid=2),dict(event_track={}))
+        with self.assertRaisesRegex(ValueError,'RF-only mode'):
+            media.replay(1,rf_only=True)
+
+    def test_missing_descriptor_cannot_give_a_paired_pass(self):
+        points=dict(points=[dict(stage='first_rx',event=13)])
+        packets=dict(rx=dict(rows=[{},{}],valid=1))
+        rx=dict(ordinal=1,event=13)
+        mapped=dict(event_track={},rx_edge=dict(rows=[]))
+        with patch.object(media.ccm_evidence,'bind_rx',return_value=([rx],[14])), \
+             patch.object(media.cdc.rx_edge,'reuse'):
+            with self.assertRaisesRegex(ValueError,'partial or foreign'):
+                media.local_rx(points,packets,mapped,ac2=True)
+
+    def test_explicit_ac2_requires_its_own_pins(self):
+        with patch.object(media, 'AC2_SEAL', None), patch.object(media.ft, 'sha') as read:
+            with self.assertRaisesRegex(ValueError, 'not frozen'):
+                media.replay(1, ac2=True)
+            read.assert_not_called()
+        parent = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        root = parent/'hi3372-media-ac2-20261217'
+        root.mkdir()
+        self.enterContext(patch.object(media.stage, 'TRIAL', parent/'prior'))
+        self.enterContext(patch.object(media.stage, 'AC2', root, create=True))
+        (root/'plan.json').write_text('{"suite":2}')
+        digest = media.ft.sha(root/'plan.json')
+        (root/'SHA256SUMS').write_text(digest+'  plan.json\n')
+        self.enterContext(patch.object(media, 'AC2_SEAL', media.ft.sha(root/'SHA256SUMS')))
+        with patch.object(media, 'AC2_PLAN', media.PLAN), self.assertRaisesRegex(ValueError, 'not frozen'):
+            media.Archive(ac2=True)
+        with patch.object(media, 'AC2_PLAN', digest):
+            self.assertEqual(media.Archive(ac2=True).row('plan.json'), dict(suite=2))
+            with patch.object(media.stage, 'AC2', parent/'prior'), self.assertRaisesRegex(ValueError, 'wrong AC2'):
+                media.Archive(ac2=True)
+
+    def test_reused_firmware_requires_both_live_codes_and_new_idle(self):
+        prior = Mock(index={media.G+'result.json':'6'*64})
+        current = Mock(index={media.IDLE+'result.json':'0'*64, 'g-isolate/result.json':'5'*64},
+                       root=Path('synthetic'), plan_sha='a'*64)
+        prior.file.return_value.stat.return_value.st_size = 72
+        proof = dict(reused_from=media.stage.TRIAL.name, prior_g_receipt='6'*64, g_reset_sha256='5'*64)
+        idle = dict(proof, trial='fresh', stage='idle', confirmed=True, snapshot_exit=0, snapshot_verified=True,
+                    flash_sha256=media.stage.FULL, signed=media.stage.SIGNED)
+        retired = dict(proof, idle_sha256='0'*64)
+        reset = dict(plan_sha256=current.plan_sha, log='7'*64, exit=0)
+        current.row.side_effect = {media.IDLE+'result.json':idle, 'g-isolate/result.json':reset}.__getitem__
+        self.enterContext(patch.object(media.stage, 'log_proof', return_value=reset['log']))
+        for n, core in enumerate(('acpu', 'bt'), 1):
+            prior.index[media.G+core+'-live-code-info.bin'] = str(n)*64
+            idle[core+'_live_code_info_sha256'] = retired[core+'_live_code_info_sha256'] = str(n)*64
+        for name, _ in media.stage.g.records_for(media.stage.g.CCM_SELECTOR_LAYOUT):
+            idle[name+'_sha256'] = '3'*64
+        idle['tx-first-order_sha256'] = '4'*64
+        with patch.object(media, 'Archive', return_value=prior), patch.object(media.stage, 'idle_state') as check:
+            media.reused_g(current, dict(trial='fresh'), retired)
+            prior.file.assert_any_call('flash3372/after.bin', media.stage.FULL)
+            current.row.assert_any_call(media.IDLE+'result.json')
+            check.assert_called_once_with(current.root/media.IDLE)
+            with patch.dict(reset, exit=1), self.assertRaisesRegex(ValueError, 'exit'):
+                media.reused_g(current, dict(trial='fresh'), retired)
+            for obj in (retired, idle):
+                for key in ('acpu_live_code_info_sha256', 'bt_live_code_info_sha256'):
+                    with patch.dict(obj, {key:'f'*64}), self.assertRaisesRegex(ValueError, key):
+                        media.reused_g(current, dict(trial='fresh'), retired)
+            with self.assertRaisesRegex(ValueError, 'trial'):
+                media.reused_g(current, dict(trial='prior'), retired)
+
     def test_seal_and_selected_file(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(patch.object(media.stage, 'TRIAL', root))
@@ -61,6 +137,99 @@ class Media(unittest.TestCase):
             report = media.analyze(main, channels, ident, table)
             self.assertEqual(report['models']['early_direct']['prefix_policies'], ['hold'])
             self.assertEqual(report['conditional_slots'], [])
+            self.assertEqual(media.analyze(main, channels, ident, table, ac2=True)['conditional_slots'], [])
+
+    def test_ac2_same_scan_and_adjacent_evidence(self):
+        for distance in (0, 1):
+            main, channels, ident, table = self.fixture(distance=distance)
+            report = media.analyze(main, channels, ident, table, ac2=True)
+            self.assertEqual(main['installed_candidates'], 4+distance)
+            self.assertEqual([s['event'] for s in report['conditional_slots']], [0,1,2,3])
+            if distance:
+                self.assertEqual(report, media.analyze(main, channels, ident, table))
+                main['observations'].append(dict(start=main['packets'][2]['start']+1, centre_mhz=2444,
+                                                 status='bad_control', channel=1))
+                partial = media.analyze(main, channels, ident, table, ac2=True)
+                self.assertIsNone(partial['bound'])
+                self.assertEqual(partial['strict_positions'], 5)
+                self.assertFalse(partial['conditional_slots'])
+
+    def test_ac2_no_crc_unmatched_first_or_insufficient_timing(self):
+        main, channels, ident, table = self.fixture(distance=0)
+        first = main['observations'][0]
+        for observations in ([], [dict(first, status='bad_data')],
+                             [dict(first, crc24=dict(installed=False,b0=True))]):
+            data = media.cdc.summarize(observations,table,None)
+            report = media.analyze(data, channels, ident, table, ac2=True)
+            self.assertEqual(report['positions'], 0)
+            self.assertIsNone(report['bound'])
+            self.assertIsNone(report['outside_scans'])
+        data = media.cdc.summarize([first],table,None)
+        single = media.analyze(data, channels, ident, table, ac2=True)
+        self.assertEqual(single['positions'], 1)
+        self.assertFalse(single['conditional_slots'])
+        missing = media.analyze(data, channels, ident, table[1:], ac2=True)
+        self.assertEqual(missing['positions'], 1)
+        self.assertIsNone(missing['bound'])
+
+    def test_ac2_unknown_or_different_supplement_never_changes_primary(self):
+        _, _, ident, table = self.fixture(distance=0)
+        table = table[:2]
+        table[0].update(t_rf=46, g_rf={'hold':46})
+        sync, crc = ident['sync'], ident['crc_inputs']
+        channels, views = {}, {}
+        for ch, seed, centre, offset in ((1,80,2444,161024), (2,64,2448,2048)):
+            bits = fixtures.frame(sync, seed, b'test', crc['installed'])
+            channels[ch] = fixtures.waveform(sync, bits, offset, 170000, tone=centre-2441+0.01)
+            views[ch] = [dict(v,channel=ch) for v in media.ft.scan_channel(
+                channels[ch], centre, sync, crc, edge_review=ch==2)]
+            self.assertEqual([v['status'] for v in views[ch]], ['crc24'])
+        archive = Mock(root=Path('synthetic'), plan_sha='plan', seal='seal')
+        self.enterContext(patch.object(media, 'Archive', return_value=archive))
+        self.enterContext(patch.object(media, 'member', return_value=(ident, {}, None, [])))
+        self.enterContext(patch.object(media, 'receiver', return_value=(channels, {})))
+        self.enterContext(patch.object(media.ft, 'predict', return_value=table))
+        for primary, expected in (([],None), (views[1],False)):
+            with patch.object(media.ft, 'dual_scan', side_effect=[primary,views[2]]):
+                report = media.replay(1, ac2=True)
+            self.assertEqual(report['primary']['strict_positions'], len(primary))
+            self.assertEqual(report['supplement']['with_edges']['positions'], len(primary)+1)
+            self.assertIs(report['supplement']['same_bound'], expected)
+            self.assertIsNone(report['supplement']['first_t_nonempty'])
+            self.assertIsNone(report['mic_verified'])
+            self.assertFalse(report['hardware_joins'] or report['pcm_joins'])
+        coverage = dict(missing_events=[14], complete=False, associated=False)
+        with patch.object(media,'member',return_value=(ident,{},None,coverage)), \
+             patch.object(media.ft,'dual_scan',side_effect=[views[1],views[2]]), \
+             patch.object(media,'compare_first') as first:
+            only=media.replay(1,ac2=True,rf_only=True)
+            first.assert_not_called()
+        self.assertEqual(only['rxpd_coverage'],coverage)
+        self.assertIsNone(only['supplement']['t_rx_signatures'])
+        self.assertEqual(only['hardware_joins'],0)
+        self.assertIsNone(only['mic_verified'])
+
+    def test_incomplete_adc_is_not_a_zero_result(self):
+        archive = Mock(root=Path('synthetic'), plan_sha='plan', seal='seal', ac2=True)
+        archive.row.return_value = dict(boot=media.iq.BOOT, serial=media.iq.DEVICE, plan_sha256='plan',
+                                        delay_ns=media.iq.DELAY_NS, complete=False, restored=True)
+        with patch.object(media, 'Archive', return_value=archive), patch.object(media.iq,'check_auxiliary'), \
+             patch.object(media.ft, 'dual_scan') as scan:
+            report = media.replay(1, ac2=True)
+        scan.assert_not_called()
+        self.assertIsNone(report['instrument']['scans'])
+        self.assertIsNone(report['primary'])
+        self.assertIsNone(report['supplement'])
+
+    def test_ac2_empty_rx_history_cannot_cover_a_local_event(self):
+        points = dict(points=[])
+        packets = dict(rx=dict(rows=[], valid=0, overflow=0))
+        mapped = dict(rx_edge=dict(first_n=0), event_track=dict(codes='1',first=0,
+                      legend={'1':dict(kind='empty'),'2':dict(kind='clean_nonzero')}))
+        self.assertEqual(media.local_rx(points, packets, mapped, ac2=True), [])
+        mapped['event_track']['codes'] = '2'
+        with self.assertRaisesRegex(ValueError, 'unbound empty'):
+            media.local_rx(points, packets, mapped, ac2=True)
 
     def test_latest_first_phase_and_inclusive_boundary(self):
         model = {'a': [dict(seed=64, mhz=2428, nominal_us=0), dict(seed=64, mhz=2444, nominal_us=10000)]}
@@ -85,6 +254,11 @@ class Media(unittest.TestCase):
         self.assertIsNone(row['mic_verified'])
         changed = media.compare_first([slot], [view | dict(length=325, header28=1)], first, mapped)
         self.assertFalse(changed['length_agrees'] or changed['low_control_agrees'])
+        for rows in ([], [view, view], [view | dict(channel=2)]):
+            self.assertIsNone(media.compare_first([slot], rows, first, mapped))
+        self.assertIsNone(media.compare_first([slot], [view], None, mapped))
+        mapped['rx_stamps']['rows'] = []
+        self.assertIsNone(media.compare_first([slot], [view], first, mapped)['t_timestamp_valid'])
 
     def test_b0_only_never_qualifies(self):
         other = dict(status='crc24', crc24=dict(installed=False, b0=True))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline FT1 replay of the sealed media-stages window. Public observations only."""
+"""Offline FT1 replay of either sealed media window. Public observations only."""
 import argparse
 from collections import Counter
 import json
@@ -23,22 +23,32 @@ from tx_retire_relation import active_uart
 
 PLAN = '2f3b9be085eb035aad603f2d00f39c1e7314492d58f0347317e4905621551a29'
 SEAL = 'bc94ad766bde16f1fb6d68893230617222e77c999a35300886301e2fa4b46fba'
+# Lock these after plan review and after retirement. No caller-supplied paths or pins.
+AC2_PLAN = 'eac71d4044737c9c85914f5dfe5cc3de71bb13e58af251e04dd113ddcf45b8be'
+AC2_SEAL = 'bf18bb6956d0107d30a44d5b23cbc3155f6b39f176550c78d7bc887e77df727e'
 G, T, ADC = 'observed-3372/', 'observe/', 'passive-transition/'
+IDLE = 'hi3372-boot-records/'
 
 
 class Archive:
     """Check only inputs selected by this tool, never open paths supplied by metadata."""
-    def __init__(self):
-        self.root = stage.TRIAL
+    def __init__(self, *, ac2=False):
+        self.ac2 = ac2
+        self.root, self.plan_sha, self.seal = stage.TRIAL, PLAN, SEAL
+        if ac2:
+            require(all(type(s) is str and cdc.HASH.fullmatch(s) for s in (AC2_PLAN, AC2_SEAL))
+                    and len({PLAN, SEAL, AC2_PLAN, AC2_SEAL}) == 4, 'AC2 not frozen')
+            require(stage.AC2 == stage.TRIAL.parent/'hi3372-media-ac2-20261217', 'wrong AC2 archive')
+            self.root, self.plan_sha, self.seal = stage.AC2, AC2_PLAN, AC2_SEAL
         path = self.root/'SHA256SUMS'
-        require(path.resolve() == path and ft.sha(path) == SEAL, 'unsealed media input')
+        require(path.resolve() == path and ft.sha(path) == self.seal, 'unsealed media input')
         self.index = {}
         for line in path.read_text().splitlines():
             digest, name = line.split('  ', 1)
             name = name.removeprefix('./')
             require(cdc.HASH.fullmatch(digest) and name not in self.index, 'invalid or duplicate path')
             self.index[name] = digest
-        require(self.index.get('plan.json') == PLAN, 'different media plan')
+        require(self.index.get('plan.json') == self.plan_sha, 'different media plan')
         self.checked = set()
 
     def file(self, name, expected=None):
@@ -54,13 +64,56 @@ class Archive:
         return json.loads(self.file(name).read_bytes())
 
 
-def member(archive, plan):
+def reused_g(archive, base, retired):
+    """Prior full readback, current boot and two live image witnesses. Never claim a fresh dump."""
+    previous = Archive()
+    previous.file('flash3372/after.bin', stage.FULL)
+    require(not any(k.startswith(('flash3372/', 'first-boot/')) for k in archive.index),
+            'unexpected G installation')
+    proof = dict(reused_from=stage.TRIAL.name, prior_g_receipt=previous.index[G+'result.json'],
+                 g_reset_sha256=archive.index['g-isolate/result.json'])
+    fields(retired, **proof, idle_sha256=archive.index[IDLE+'result.json'])
+    reset = archive.row('g-isolate/result.json')
+    archive.file('g-isolate/normal-restart.log', reset['log'])
+    fields(reset, plan_sha256=archive.plan_sha, exit=0,
+           log=stage.log_proof(archive.root/'g-isolate', 'boot'))
+    idle = archive.row(IDLE+'result.json')
+    fields(idle, **base, **proof, stage='idle', confirmed=True, snapshot_exit=0, snapshot_verified=True,
+           flash_sha256=stage.FULL, signed=stage.SIGNED)
+    for core in ('acpu', 'bt'):
+        name = core+'-live-code-info.bin'
+        prior = previous.file(G+name)
+        require(prior.stat().st_size == 72, 'unexpected G code info size')
+        digest = previous.index[G+name]
+        for path, receipt in ((IDLE, idle), (G, retired)):
+            fields(receipt, **{core+'_live_code_info_sha256': digest})
+            archive.file(path+name, digest)
+            archive.file(path+core+'-expected-code-info.bin', digest)
+    for name, _ in stage.g.records_for(stage.g.CCM_SELECTOR_LAYOUT):
+        archive.file(IDLE+name+'.bin', idle[name+'_sha256'])
+    archive.file(IDLE+'tx-first-order.bin', idle['tx-first-order_sha256'])
+    stage.idle_state(archive.root/IDLE)
+
+
+def member(archive, plan, *, rf_only=False):
     """Use the actual media-stages observer, then the shared protected OPEN/START binding."""
     root = archive.root
+    if archive.ac2:
+        archive.file('operator.tcl', plan['tcl_sha256'])
     base = stage.plan(root)
     fields(plan, g_entry_sha256=base['g_entry_sha256'], tcl_sha256=base['tcl_sha256'])
-    archive.file('flash3372/after.bin', stage.FULL)
-    archive.file('readback309/application.bin', stage.T_FULL)
+    profile = stage.profile(root)
+    t_full, t_signed = profile.full, profile.signed
+    if archive.ac2:
+        require(all(type(s) is str and cdc.HASH.fullmatch(s) for s in (t_full, t_signed))
+                and t_full != stage.T_FULL and t_signed != stage.T_SIGN, 'AC2 T not pinned')
+        fields(archive.row('readback309/result.json'), trial=root.name, plan_sha256=archive.plan_sha,
+               serial=stage.t.SERIAL, sha256_read=t_full, openocd_exit=0,
+               scope=[0x230000,profile.end], bytes_read=profile.end-0x230000,
+               same_signed_image=True, erased_pad=True, whole_range_matches=True)
+    else:
+        archive.file('flash3372/after.bin', stage.FULL)
+    archive.file('readback309/application.bin', t_full)
     for name in ('armed', 'tcl-preflight.json', 'window.json', 'mode-g-start.json',
                  'normal-restart.log', 'uart.bin'):
         archive.file(G+name)
@@ -73,7 +126,10 @@ def member(archive, plan):
     g = archive.row(G+'result.json')
     fields(g, **base, **witness, stage='retired', confirmed=True, snapshot_exit=0, snapshot_verified=True,
            t_quiet=quiet, g_parent_down=True, same_boot_reuse=False, flash_sha256=stage.FULL,
-           t_flash_sha256=stage.T_FULL, signed=stage.SIGNED, t_signed_sha256=stage.T_SIGN)
+           t_flash_sha256=t_full, signed=stage.SIGNED, t_signed_sha256=t_signed)
+    if archive.ac2:
+        fields(g, t_result_sha256=archive.index['readback309/result.json'])
+        reused_g(archive, base, g)
     raw = active_uart(uart, archive.row(T+'result.json'), witness['marker'])
     cuts = stage.t.label_status_boundaries(uart, offset)
     labels = archive.row(T+'label-status-boundaries.json')
@@ -87,23 +143,57 @@ def member(archive, plan):
     ident, mapped, startup = cdc.bind_member(raw, plan, fetch)
     t = ident['t']
     owner = (t['parent'], t['child'], int(ft.one(raw, 'QUERY_VENDOR_RADIO')['acb']), t['handle'])
-    points, packets = stage.t_stages(raw, owner)
-    first, = (p for p in points['points'] if p['stage'] == 'first_rx')
-    rx = packets['rx']
-    cdc.rx_edge.reuse(mapped['rx_edge']['rows'], first, rx['rows'])
+    if archive.ac2:
+        pair = stage.join_media(fetch, raw, stage.local_media(fetch), ac2=True)
+        fields(pair['fangge_checks'], suite_binding=True, suite_both_ac1=False, suite_both_ac2=True)
+        require(pair['owner'] == owner, 'different AC2 member')
+        points, packets = pair['t_points'], pair['t_packets']
+    else:
+        points, packets = stage.t_stages(raw, owner)
+    if rf_only:
+        # Count the installed link's independent RF views even if a descriptor
+        # snapshot was missed. Never use a neighbouring PD to fill its place.
+        require(archive.ac2, 'RF-only mode requires the AC2 archive')
+        return ident, mapped, startup, rx_coverage(packets['rx'], mapped)
+    valid = local_rx(points, packets, mapped, ac2=archive.ac2)
+    return ident, mapped, startup, valid
+
+
+def rx_coverage(rx, mapped):
     valid, missing = ccm_evidence.bind_rx(rx['rows'], mapped['event_track'])
+    require(len(valid)==rx['valid'] and len(rx['rows'])==rx['count'], 'crossed RXPD counts')
+    return dict(count=rx['count'], valid=len(valid), invalid_ordinals=rx['invalid'],
+                missing_events=missing, overflow=rx['overflow'],
+                complete=bool(rx['complete'] and not missing), associated=False)
+
+
+def local_rx(points, packets, mapped, *, ac2):
+    firsts = [p for p in points['points'] if p['stage'] == 'first_rx']
+    rx = packets['rx']
+    valid, missing = ccm_evidence.bind_rx(rx['rows'], mapped['event_track'])
+    if ac2 and not rx['rows']:
+        require(not firsts and not missing and not rx['valid'] and not rx['overflow']
+                and not mapped['rx_edge']['first_n'], 'unbound empty T history')
+        return []
+    first, = firsts
+    cdc.rx_edge.reuse(mapped['rx_edge']['rows'], first, rx['rows'])
     require(valid and not missing and len(valid) == rx['valid'] and valid[0]['ordinal'] == 1
             and valid[0]['event'] == first['event'], 'partial or foreign T RXPD history')
-    return ident, mapped, startup, valid
+    return valid
 
 
 def receiver(archive, plan):
     """Verify the sealed local ADC and restoration. No SSH log or online access."""
     iq.check_auxiliary(plan, required=True)
-    result, meta, trigger = (archive.row(ADC+x+'.json') for x in ('result', 'receiver', 'trigger'))
-    fields(result, boot=iq.BOOT, serial=iq.DEVICE, plan_sha256=PLAN, complete=True,
-           restored=True, trigger=trigger, delay_ns=iq.DELAY_NS)
-    fields(archive.row(ADC+'armed.json'), boot=iq.BOOT, serial=iq.DEVICE, plan_sha256=PLAN,
+    result = archive.row(ADC+'result.json')
+    fields(result, boot=iq.BOOT, serial=iq.DEVICE, plan_sha256=archive.plan_sha, delay_ns=iq.DELAY_NS)
+    if archive.ac2 and (result['complete'] is False or result['restored'] is False):
+        require(all(type(result[k]) is bool for k in ('complete', 'restored')), 'invalid ADC state')
+        return None, dict(reported_complete=result['complete'], reported_restored=result['restored'],
+                          restored=None, scans=None)
+    meta, trigger = (archive.row(ADC+x+'.json') for x in ('receiver', 'trigger'))
+    fields(result, complete=True, restored=True, trigger=trigger)
+    fields(archive.row(ADC+'armed.json'), boot=iq.BOOT, serial=iq.DEVICE, plan_sha256=archive.plan_sha,
            complete=False, restored=False, armed_monotonic_ns=result['armed_monotonic_ns'])
     fields(trigger, announcement=archive.row(T+'announce-request.json'),
            connected=archive.row(T+'label-status-boundaries.json')['connected'])
@@ -154,9 +244,48 @@ def limit(groups, models):
     return dict(earliest_slot_us=min(starts), last_slot_us=last, upper_scan_inclusive=upper)
 
 
-def analyze(population, channels, ident, table):
+def ac2_groups(population, channels, ident):
+    """No presumed count of adjacent views. Keep the established isolated-pair rules."""
+    rows = [v for v in population['observations'] if interval.valid(v)]
+    positions = {(v['start'], v['centre_mhz']) for v in rows}
+    if any((s+1, f) in positions for s, f in positions):
+        # The interval model covers a single isolated pair only. With multiple
+        # pairs, testing 'all early' / 'all late' would miss mixed assignments.
+        return [views for _, views in interval.bound_groups(population, channels, ident)]
+    groups = {}
+    for v in rows:
+        groups.setdefault(v['start'], []).append(v)
+    require(len(groups) == population['installed_candidates'], 'conflicting same-scan candidates')
+    for start, views in groups.items():
+        reference = None
+        for v in views:
+            word = interval.fixed_word(channels[v['channel']], v, start, ident)
+            require(reference is None or np.array_equal(reference, word), 'conflicting simultaneous words')
+            reference = word
+    return [groups[s] for s in sorted(groups)]
+
+
+def analyze(population, channels, ident, table, *, ac2=False):
     """Retain both original phases, the whole-window failures and every out-of-bound position."""
+    if ac2:
+        partial = dict(strict_positions=population['installed_candidates'], positions=None, prefix_count=None,
+                       bound=None, models={}, outside_scans=None, conditional_slots=[])
+        if not population['installed_candidates']:
+            return dict(partial, positions=0, unavailable='no installed CRC24 data')
+        try:
+            groups = ac2_groups(population, channels, ident)
+            partial['positions'] = len(groups)
+            require(all(a[-1]['start'] < b[0]['start'] for a,b in zip(groups, groups[1:])),
+                    'non-unique ADC position')
+            require(table and table[0]['g_rf'], 'no event model')
+            return fit_groups(groups, table, ac2=True)
+        except ValueError as exc:
+            return dict(partial, unavailable=str(exc))
     groups = [views for _, views in interval.bound_groups(population, channels, ident)]
+    return fit_groups(groups, table, ac2=False)
+
+
+def fit_groups(groups, table, *, ac2):
     models = {p: list(ft.locations(table, p)) for p in table[0]['g_rf']}
     bound = limit(groups, models)
     n = sum(g[0]['start'] <= bound['upper_scan_inclusive'] for g in groups)
@@ -167,14 +296,15 @@ def analyze(population, channels, ident, table):
         for mode, folded in (('direct', False), ('folded', True)):
             fits = ft.align(prefix, table, folded=folded)
             paths = list(gaps.solve(prefix, models, folded))
-            if len(fits) == 1:
+            if len(fits) == 1 and (not ac2 or n >= 2):
                 fit = fits[0]['assignment']
                 solutions.append((fit, gaps.choices_at(paths, n)))
                 if not folded:
                     endpoints.append((prefix, fit))
             outcomes[name+'_'+mode] = dict(
                 whole_fits=len(ft.align(series, table, folded=folded)),
-                whole_gap_fit=next(gaps.solve(series, models, folded), None) is not None,
+                whole_gap_fit=(n == len(series) and bool(paths)) if ac2 else
+                              next(gaps.solve(series, models, folded), None) is not None,
                 prefix_policies=[f['policy'] for f in fits], prefix_gap_paths=len(paths),
                 alias_events=sorted({s['event'] for f in fits for s, p in zip(f['assignment'], prefix, strict=True)
                                      if s['mhz'] != p['centre_mhz']}))
@@ -187,8 +317,8 @@ def analyze(population, channels, ident, table):
             key, = options
             event, role, mhz = key
             # holdout already requires both direct and folded prediction at each endpoint.
-            held = all(identity.holdout(i, seq, table, models, fit[i]) is True
-                       for seq, fit in endpoints)
+            held = None if ac2 and n < 3 else all(
+                identity.holdout(i, seq, table, models, fit[i]) is True for seq, fit in endpoints)
             choices = [paths[i] for _, paths in solutions]
             rows.append(dict(event=event, role=role, mhz=mhz, scans=[v['start'] for v in group],
                              bin_mhz=group[0]['centre_mhz'], length=group[0]['length'],
@@ -200,19 +330,25 @@ def analyze(population, channels, ident, table):
 
 def compare_first(slots, views, first, mapped):
     """Compare after fitting, without selecting a solution by local status or length."""
+    if first is None:
+        return None
     matches = [r for r in slots if r['event'] == first['event'] and r['role'] == 'G'
                and r['gap_slot'] and r['held_out']]
     if len(matches) != 1:
         return None
     candidate, = matches
-    view, = (v for v in views if interval.valid(v) and v['channel'] == 1
-             and v['start'] in candidate['scans'] and v['centre_mhz'] == candidate['bin_mhz'])
-    edge, = (r for r in mapped['rx_edge']['rows'] if r['event'] == first['event'])
-    stamp, = (r for r in mapped['rx_stamps']['rows'] if r['event'] == first['event'])
+    antenna = [v for v in views if interval.valid(v) and v['channel'] == 1
+               and v['start'] in candidate['scans'] and v['centre_mhz'] == candidate['bin_mhz']]
+    edges = [r for r in mapped['rx_edge']['rows'] if r['event'] == first['event']]
+    stamps = [r for r in mapped['rx_stamps']['rows'] if r['event'] == first['event']]
+    if len(antenna) != 1 or len(edges) != 1 or len(stamps) > 1:
+        return None
+    view, edge = antenna[0], edges[0]
     return dict(event=first['event'], channel=view['channel'], scan=view['start'], bin_mhz=view['centre_mhz'],
                 rail_words=view['rail_words'], length=view['length'], t_length=first['length'],
                 t_status=hex(edge['status']), t_signature=hex(first['signature']),
-                t_timestamp_valid=stamp['rx_timestamp_valid'], low_control=view['header28'] & 0xffff,
+                t_timestamp_valid=stamps[0]['rx_timestamp_valid'] if stamps else None,
+                low_control=view['header28'] & 0xffff,
                 low_control_agrees=(view['header28'] & 0xffff) == edge['control'],
                 length_agrees=view['length'] == first['length'], hardware_join=False, mic_verified=None)
 
@@ -223,32 +359,49 @@ def histogram(views):
                 b0_crc_passes=sum(v.get('crc24', {}).get('b0', False) for v in views))
 
 
-def replay(workers):
-    archive = Archive()
+def replay(workers, *, ac2=False, rf_only=False):
+    require(not rf_only or ac2, 'RF-only mode requires the AC2 archive')
+    archive = Archive(ac2=ac2)
     plan = archive.row('plan.json')
-    ident, mapped, startup, valid = member(archive, plan)
     channels, instrument = receiver(archive, plan)
+    report = dict(trial=archive.root.name, plan_sha256=archive.plan_sha, seal=archive.seal, instrument=instrument)
+    scope = dict(hardware_joins=0, pcm_joins=0, mic_verified=None, performance_eligible=False)
+    if channels is None:
+        return dict(report, unavailable='ADC capture or restoration not confirmed',
+                    primary=None, supplement=None, **scope)
+    if rf_only:
+        ident, mapped, startup, coverage = member(archive, plan, rf_only=True)
+        report.update(rf_only=True,rxpd_coverage=coverage)
+        valid = []
+    else:
+        ident, mapped, startup, valid = member(archive, plan)
     table = ft.predict(mapped)
     views = ft.dual_scan(channels, ident, workers)
     main = cdc.summarize(views, table, startup)
     primary = dict(bins=ft.CENTRES, **histogram(views), strict_positions=main['installed_candidates'],
                    exact_dual=main['dual_same_scan'], direct_fits=len(main['direct_fits']),
                    folded_fits=len(main['modulo16_fits']))
-    bounded = analyze(main, channels, ident, table)
+    bounded = analyze(main, channels, ident, table, ac2=ac2)
     extra = ft.dual_scan(channels, ident, workers, edge_review=True)
-    combined = analyze(edges.populations(views, extra), channels, ident, table)
-    require(bounded['bound'] == combined['bound'], 'edge bins changed support')
-    first = compare_first(bounded['conditional_slots'], views, valid[0], mapped)
-    return dict(trial=stage.TRIAL.name, plan_sha256=PLAN, seal=SEAL, instrument=instrument,
-                crc_inputs=ident['crc_inputs'], sync=ident['sync'], events=len(table),
-                relative_gate_us=main['relative_gate_us'], primary=primary,
-                supplement=dict(primary_intervals=bounded, edge_only=dict(bins=ft.EDGE_BINS, **histogram(extra)),
-                                with_edges=combined, first_t_nonempty=first,
-                                t_rx_signatures=Counter(hex(r['signature']) for r in valid)),
-                hardware_joins=0, pcm_joins=0, mic_verified=None, performance_eligible=False)
+    combined = analyze(edges.populations(views, extra), channels, ident, table, ac2=ac2)
+    first = None if rf_only else compare_first(bounded['conditional_slots'], views, valid[0] if valid else None, mapped)
+    supplement = dict(primary_intervals=bounded, edge_only=dict(bins=ft.EDGE_BINS, **histogram(extra)),
+                      with_edges=combined, first_t_nonempty=first,
+                      t_rx_signatures=None if rf_only else Counter(hex(r['signature']) for r in valid))
+    if ac2:
+        report.update(suite_both_ac2=True, g_readback_trial=stage.TRIAL.name, g_live_code_verified=True)
+        supplement['same_bound'] = (None if not bounded['bound'] or not combined['bound']
+                                    else bounded['bound'] == combined['bound'])
+    else:
+        require(bounded['bound'] == combined['bound'], 'edge bins changed support')
+    return dict(report, crc_inputs=ident['crc_inputs'], sync=ident['sync'], events=len(table),
+                relative_gate_us=main['relative_gate_us'], primary=primary, supplement=supplement, **scope)
 
 
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--workers', type=int, choices=range(1, 5), default=2)
-    print(json.dumps(replay(cli.parse_args().workers), indent=2, allow_nan=False))
+    cli.add_argument('--ac2', action='store_true', help='use only the separately sealed AC2 window')
+    cli.add_argument('--rf-only',action='store_true',help='AC2 only: no descriptor or payload attribution')
+    args = cli.parse_args()
+    print(json.dumps(replay(args.workers, ac2=args.ac2, rf_only=args.rf_only), indent=2, allow_nan=False))

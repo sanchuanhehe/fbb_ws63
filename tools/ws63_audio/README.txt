@@ -10847,3 +10847,18 @@ Tcl、程序摘要与独立接收租约。保持原 J-Link 复位和方格实际
 CLOCK 数恰好等于独立 CLOCK_SAMPLE、其余拒绝穷尽且无不明项，JSON 每代输出
 clock_sample_unassigned 和 legacy_frontier_compatible。未赋组样本不进 first_late。
 示例见 docs/ws63_audio/native-tx-copy.md 的 ENTRY_IRQ 取时分账。
+
+MEDIA_AC2 固定的双路证据重放
+------------------------------
+与 MEDIA_STAGES 使用同一个离线入口和依赖。默认仍核对旧 AC1。
+输入为 hi3372-media-ac2-20261217 的固定 plan、SHA256SUMS、读回、启动、
+成员记录及原始双路样本，方格沿用旧窗口实装及当前启动代码标记。不接设备。
+
+  w=tools/ws63_audio
+  python3 -B "$w/coupler_ft1_media.py" --ac2 --workers 2
+  python3 -B "$w/coupler_ft1_media.py" --ac2 --rf-only --workers 2
+  python3 -B -m unittest discover -s "$w" -p 'test_coupler_ft1*.py'
+
+首项保留 RXPD 全覆盖门槛，事件 134 详细记录无效时拒绝。第二项必须明确指定
+AC2，独立核对原始双路、CRC 与接收记录缺口，输出 JSON。它不认证描述符归属、
+首包、MIC 或交付。严格位置与原始双通道观测数量均不等于独立包数。
