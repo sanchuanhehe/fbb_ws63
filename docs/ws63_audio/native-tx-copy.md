@@ -3214,3 +3214,72 @@ b3053dc7148a94035cf58e3106a6bdae94b67d12bd4bd583d31ebddb46b1d7ec。
 4 MHz 加密 320 B/10 ms，保持缓存、时隙、r1、2 ms、credit 及看门狗。
 记录原判、两代方向交付和消费、首次逾期、停止与实际清退，不按单轮推断收益。
 无 E310、方格或 309 操作。
+
+### 2026-12-17　PRESENCE 加密 4 MHz 实板结果（FAIL）
+
+源码 1ef297322，冻结 f22b0b08c。仅运行一次，无重试。两端原应用区与
+ADJACENT 相同，均留存恢复包。应用区 [0x230000,0x3e6000) 各写入一次并
+整区逐字节读回 1794048 B，签名和尾部均相符。G305 整区 SHA-256
+a24407da83dc1723909ef6ab2e1236f65d2f3aea044d86c7f53b5e321119d753，
+T301 为 c0025c19bb2126084df336b8001a2b967fbd4026a62efecda88f42c2b32dce96。
+单板发现超时后分别确认静止，双端准入复查通过才启动测量。
+
+观察窗 60.018 s。表中源跨度取每代本地首次至末次生成，单位 µs。
+总计分别按本轮真实生成数计算。每方向 320 B／10 ms。无 E310 采样。
+
+|方向|两段跨度|生成|正式回调|数字消费|补零|回调 / 生成|
+|---|---|---|---|---|---|---|
+|305→301|2989888 / 2989700|299 / 300|222 / 248|221 / 248|77 / 52|470/599（78.46%）|
+|301→305|3029816 / 3039988|287 / 289|98 / 135|98 / 135|195 / 158|233/576（40.45%）|
+
+* G 源 600 格跳 1，过期 75，原生受理 524。T 原生观察 524，时钟拒绝 1，
+  Host 准入晚 52、完整派发晚 1，正式收到 470。T 仅保留 3 笔准入晚的入口。
+  第一代交付后过期 1、sink 跳格 1。该代 CYCLE_RX 和第二代累计周期账均有
+  1 帧差额，停止取消为 0，不能归为无线丢失。没有逐帧补零归属。
+* T 源 609 格跳 33，过期 333，另有 4 笔 TX_OUTCOME failed。
+  CYCLE_TX_REJECT 两代各 2 笔 busy，assigned 分别 285/287 和 287/289。
+  CYCLE_TX_CUTOFF 累计 70/139 笔与发布端超时闭合。4 笔未赋组，发生在
+  进入原生发布之前。未见 credit、queue、state 拒绝。G 原生观察 239，
+  复制受阻 3，服务入口 236，停止挡住 1，准入晚 1、完整派发晚 1。
+  原 before_BODY_UNCLASSIFIED=1 保留，停止计数来自 RX_SERVICE。
+* 首次超时按入口、取时、选窗、发布四段分别为 G 8/6/8/53，T 62/41/91/139。
+  T 在发布前已过期 194，发布内首次跨线 139 中 87 在 input_enter。
+  G 发布内有 4 笔 after_copy。区间包含抢占，不能按纯 CPU 解释。
+  相较 ADJACENT，两向正式回调 428→470 和 334→233。生成数、调度和
+  接收开销均有变化，单次结果未证实扫描短路有稳定收益。
+* 应用 bad、duplicate 均为 0。16 个有界样本由对端帧序、方向和代次重算
+  斜坡，CRC 全部一致。原时间及周期交付判据仍失败。G/T 接收到本地消费
+  的最大值为 66074/67880 µs，跨端校准样本 0。无端到端或长期可靠性结论。
+* 双方同通道 STOP 后再次 START 和最终 RELEASE 均有记录。G 两次各排空
+  1/1、3/3，T 为 2/2、3/3。原生 524+239 笔均装载、归还、收取，全部
+  UNCONFIRMED。每代两端公开池空、credit 2。末次两端原生均 free=2，
+  无排队、在途或待收。独立退出快照静止，处理器已恢复。Host 水位 G 20 个
+  读点峰值 4244 B，T 16 个峰值 3960 B，无观测溢出。
+* 原 control 退出 1。两端 periodic_chain 均失败。T 额外 formal_delivery
+  失败，旧 retirement 等式仅计消费和取消，交付后过期的一帧导致
+  normal_control 和 restart_lifecycle_observed 也为假。两次正常 STOP 的
+  独立观察均为真。保留原判和 legacy-assert.py 第 32 行拒绝。补充 witnesses.py
+  明确要求 T 的三个原失败状态并复核差额，未修改验收器或把资源静止写成整轮通过。
+
+数据目录均在 artifacts/ws63-audio/。构建、原区、退场及应用区身份见
+window 的 build/plan.json、board/{before.json,new,ready,exit,post,final.json}。
+原始 UART 在 control 目录。离线只读命令如下。
+
+|目录|项数|SHA256SUMS 的 SHA-256|
+|---|---|---|
+|relay-presence-window-20261217|299|735bcb55e504d2fdd968fab7d4d139491aad1dc21053ef20629cc635a89ae0d8|
+|control-relay-presence-g305-20261217-r1|157|849e59d8d03c51c34393a9abbc9f03b30a91731ff0a267442a624ae4e712ea4b|
+|relay-presence-review-20261217|22|60d9d3cdf4b94f4408585a082244b8c7614ef03a680178201335d1f717a4e6c1|
+|relay-presence-sdk-20261217|43|ea2a5d30677371b89dcd40fee874d84fb4dd95a1666b3050396a084c531ceb83|
+|build-host-relay-presence-node1-20261217|1442|42e848839d4a6de241d8c57879dbfe9474074f39dcfb565bfd8e0b9df13d99a4|
+|build-host-relay-presence-node2-20261217|1441|21422bf1e9f63be1f24f14d634b6c4d951802929659cffccbc846d54456623a0|
+
+```sh
+a=artifacts/ws63-audio
+c=$a/control-relay-presence-g305-20261217-r1
+v=$a/relay-presence-review-20261217
+for d in "$c" "$v" "$a/relay-presence-window-20261217"; do (cd "$d" && sha256sum --quiet -c SHA256SUMS) || exit 1; done
+python3 -B "$v/post.py" | cmp - "$v/post.json"
+python3 -B "$c/body_direction_ledger.py" "$c" --tx-frontier --split-clock-sample | cmp - "$v/split.json"
+python3 -B "$v/witnesses.py" | cmp - "$v/witnesses.json"
+```
