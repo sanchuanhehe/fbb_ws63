@@ -10800,3 +10800,19 @@ passive_transition.py TRIAL --parent-protection --operator-login --inventory-onl
 延后 4 秒采集的目标是 CM 过渡，是否覆盖另查。离线复核运行
 PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_passive_rx2 test_passive_transition test_mode_transition
 只使用合成信号和模拟时钟，不操作设备。
+
+MEDIA_STAGES 双路 IQ 复核
+------------------------
+从仓库根使用 Python 3.11+、NumPy、SciPy、pyserial。输入为已封存
+artifacts/ws63-audio/hi3372-media-stages-20261217/。固定核对清单、计划、
+观察脚本和原始应用身份，核对本地双路交织、拆分、触轨和配置恢复。
+不访问 SSH 日志、不连板、不复位、不操作 E310，无需实验派生分析文件。
+
+  python3 -B tools/ws63_audio/coupler_ft1_media.py --workers 3
+  python3 -B tools/ws63_audio/test_coupler_ft1_media.py -v
+
+标准输出为 JSON。primary 保留全窗口六个主频格的严格解。
+supplement 单列时间上界、界外位置、允许缺样与留一预测、带边格点。
+仅在首个非空观测的角色和事件均满足对应模型时进行条件比对。
+模型冲突、无有效硬件时间、未验证 MIC 和正式交付分开报告。
+复现摘要 2ba908751eb5ddb7023c680673b0caed983cba864691c60c633b6d671b9c0d3b。
