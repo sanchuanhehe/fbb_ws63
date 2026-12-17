@@ -3774,3 +3774,24 @@ python3 -B "$p/deploy_309.py" guard-check
 已存在回读后可用 `python3 -B "$p/deploy_309.py" receipt-check` 离线重验。
 原始文件在 `artifacts/ws63-audio/hi3372-media-receipt-20261217`，核对范围
 与时序参见对应的 `plan.json` 和 `hi3372-media-receipt-setup-20261217/armed.sha256`。
+
+#### 退场后同包比较
+
+`retired_compare.py` 使用 `coupler_ft1_receipt.py` 的原始 IQ 选择器和
+`tx_retire_track.py`，依赖同一 Python 环境的 NumPy、pyserial 和系统 fuser。
+默认只读。下列命令接收已封存的原始窗口 SHA256SUMS 的独立哈希。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=$PWD/tools/ws63_audio:$PWD/$p
+python3 -B -m unittest test_retired_compare
+python3 -B "$p/retired_compare.py" "$SEAL"
+```
+
+仅本次授权的在场操作者可在原启动内、双端退场后，改用同一命令追加
+`--compare-once`。会向固定 309 串口发送一条比较命令，不复位、不写 Flash。
+工具只在本机内存里准备参数和读取回显，不得另开串口日志或记录参数。
+先保存一次性标记，再记录非敏感返回值，输出目录为
+`artifacts/ws63-audio/hi3372-media-receipt-result-20261217/`。
+发生错误不得重发。未唯一识别正文时标签结论为未知。即使发送侧全帧一致，
+也不推定 G 的接收、校验或正式交付结果。
