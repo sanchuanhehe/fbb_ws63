@@ -109,6 +109,85 @@ def audit(root, sdk, export=None):
                 active_algorithm=None, independent_mic=None)
 
 
+def protection_request(root, sdk):
+    """Replay the two idle-boot code observations. No connection data or runtime secrets."""
+    import observe_3372 as g
+    from ft1_lengths import pinned
+    from observe_309 import (CCM_DUAL_BUILD, CCM_DUAL_ELF, CCM_DUAL_READBACK,
+                             CCM_DUAL_TRIAL, CCM_SELECTOR_AFTER)
+
+    sub, variant, pin, sym_pin = PROFILES['bmic']
+    raw = pinned(sdk/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin', pin)
+    symbols = pinned(sdk/sub/ROM_SYMBOLS, sym_pin).decode().splitlines()
+    image = MappedImage(raw)
+    trial = root/CCM_DUAL_TRIAL
+    witnesses = g.local_feature_image_witnesses(pinned(trial/'flash3372/after.bin', CCM_SELECTOR_AFTER), raw)
+    names = dict(g.records_for(g.CCM_SELECTOR_LAYOUT))
+    previous = root/'hi3372-ccm-dual-isolation-20261216'
+    folder = root/'hi3372-negotiation-rom-20261217'
+    reads = {}
+    for where, tag, digest, entries in (
+        (folder, 'NEGOTIATE', '7866600f335f02510fba92c6e417e87742e232418e3b0486d9033ab58604798f',
+         (0xd9818, 0xd9988, 0xd99fa)),
+        (folder/'reply', 'REPLY', '30aaa5eeeeae5496191d09f2b31477c48b121c7045da857ca31835c5aa9b9be9',
+         (0xd973a, 0xd97e4, 0xd9bd8, 0xd9bfa, 0xd9c1c, 0xd9cb2)),
+    ):
+        log = pinned(where/'session.log', digest).decode()
+        spans = {0x9709e: SELECT[0x9709e]}
+        # The entire raw log is pinned. Derive exact code lengths from the adjacent SDK symbols.
+        for pc in entries:
+            i, = (i for i, row in enumerate(symbols) if row.endswith(f'={pc:#010x}'))
+            name = symbols[i].split('=')[0].split(',')[-1]
+            size = int(symbols[i+1].split('=')[1], 16) - pc
+            data = re.search(fr'^{tag}_ROM base={pc:#010x} bytes=([0-9a-f]+) ', log, re.M)
+            require(data and len(data[1]) == 2*size, 'incomplete G function')
+            spans[pc] = name, size, sha(bytes.fromhex(data[1]))
+        read_code_windows(log, tag, spans)
+        before, after = where/'before-code', where/'after-code'
+        for path in (before, after):
+            require(all((path/f'{name}-live-code-info.bin').read_bytes() == marker
+                        for name, marker in witnesses.items()), 'changed FangGe firmware')
+        require(len(names) == 45 and all((before/(n+'.bin')).read_bytes() == (previous/(n+'.bin')).read_bytes()
+                                         for n in names), 'FangGe was not idle at the expected boundary')
+        g.check_idle_records(after, g.CCM_SELECTOR_LAYOUT)
+        conn = names['connection']((after/'connection.bin').read_bytes())
+        scan = names['discovery']((after/'discovery.bin').read_bytes())
+        require(conn['phase_name'] == 'no_match' and not conn['generation'] and not conn['connected']
+                and scan['completed'] and scan['scan_stopped_callback'], 'not an isolated observation')
+        previous = after
+        reads[tag] = dict(sha256=digest, instructions_bytes=sum(spans[p][1] for p in entries),
+                          symbols={hex(pc): spans[pc] for pc in entries})
+
+    def target(pc, link=0):
+        return jump_target(pc, int.from_bytes(image.read(pc, 4), 'little'), link=link)
+
+    require(target(0x3260) == 0x4a4a0 and target(0x3288) == 0x4a54e
+            and sha(image.read(0x4a4a0, 92)) == '485123b12e254509d86c340cae7340b9d3829bed6761b98eebfd6093c0041845'
+            and image.read(0x4a54e, 8).hex() == '21650325c5498280'
+            and image.read(0x54b60, 4).hex() == '83c5c403' and target(0x54b80, 1) == 0x970d2,
+            'unexpected G mode test or child installation')
+    mask = read_code_windows((root/BOOT/'session.log').read_text(), 'SELECT', SELECT)[0x971e2]
+    require(len(mask) == 28, 'missing mode table')
+    elf = pinned(root/CCM_DUAL_BUILD/'ws63-audio.elf', CCM_DUAL_ELF)
+    readback = pinned(trial/'readback309/application.bin', CCM_DUAL_READBACK)
+    rom = pinned(root/'rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin', T_ROM)
+    ws63_program(rom, current_table(elf, readback))
+    require(image.read(0x849c, 4) == allocated_bytes(elf, 0x1802b4, 4)
+            == readback[0x19f4:0x19f8] == bytes.fromhex('03030300'), 'algorithm word mismatch')
+    tables = [image.read(0x8086, 24), allocated_bytes(elf, 0x343326, 24)]
+    require(tables[1] == readback[0x113326:0x11333e] and
+            all([struct.unpack_from('<HB', row, i*6) for i in range(4)]
+                == [(4,16), (5,15), (6,3), (7,3)] for row in tables), 'unexpected ACB control sizes')
+    # 0x971e2 indexes two packed byte tables. Both directions enabled is
+    # conditional on successful negotiation. Do not infer that it happened.
+    shift = 8  # mode 1
+    enc, mic = (v >> shift & 255 for v in (0x10001, 0x101))
+    return dict(observations=reads, bmic=pin, follower=CCM_DUAL_ELF, follower_rom=T_ROM,
+                llcp_internal_bytes=[16,15,3,3], request_mode_offset=15, response_mode_echo=None,
+                integrity_only_expected_mask=enc*0x300 | mic*0xc00, cdc1_required_mask=0xf00,
+                negotiated_mode=None, live_mic=None, pcm=None)
+
+
 def ws63_mic_controls(rom, table):
     """Decode the two enable queries independently of the key setter selection."""
     # This also verifies the fixed ROM and table hashes. The query checks the

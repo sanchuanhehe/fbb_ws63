@@ -1,5 +1,15 @@
 # Hi3372 PCM 互通工具
 
+### 父链保护模式
+
+按下节设置 PYTHONPATH 后运行
+`python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --protection-request`。
+只读取 hi3372-negotiation-rom-20261217 两次指令回执、旧 CDC1 部署、隔离记录、
+方格 SDK 的签名 bmic 与符号、两端 ROM 表。输出 JSON 中的模式掩码是条件推导。
+协商、MIC 和 PCM 的未测值保持 null。不访问设备或运行 `read.sh`。
+用 `python3 -B -m unittest test_observe_3372.ProtectionWitness test_iob_control_evidence.Selector`
+复核只读边界。实板时先核对镜像与无活动父链，Tcl 新增目录只允许 retired 读取。
+
 ### 只读核对算法选择
 
 仓库根目录使用 Python 3，设置 `export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer`。

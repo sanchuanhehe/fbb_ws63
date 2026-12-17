@@ -12,6 +12,21 @@ import observe_3372 as o
 import observe_309 as follower
 
 
+class ProtectionWitness(unittest.TestCase):
+    def test_only_fixed_retired_directories(self):
+        for base in ('', 'reply'):
+            for name in ('before-code', 'after-code', 'other'):
+                out = o.ARTIFACTS/'hi3372-negotiation-rom-20261217'/base/name
+                for stage in ('boot', 'retired'):
+                    env = o.debug_environment(out, stage, o.CCM_SELECTOR_LAYOUT)
+                    args = out, env, 'idle', 'proc init {} {puts idle; exit 42}'
+                    if stage == 'retired' and name != 'other':
+                        o._check_boot_prefix(*args)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'CCM selector requires'):
+                            o._check_boot_prefix(*args)
+
+
 class MemberHistoryInputs(unittest.TestCase):
     @unittest.skipUnless((o.ARTIFACTS/o.PARENT_IV_TRIAL/'SHA256SUMS').is_file(),
                          'sealed PARENT_IV required')

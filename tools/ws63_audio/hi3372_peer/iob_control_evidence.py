@@ -1382,6 +1382,8 @@ if __name__ == '__main__':
     parser.add_argument('--export', type=Path, help='new folder for the selected ROM instruction excerpts')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--ccm-selector', action='store_true', help='verify both ROM algorithm writers and dispatch tables')
+    mode.add_argument('--protection-request', action='store_true',
+                      help='review the original parent request, response and child protection dispatch')
     mode.add_argument('--ccm-service-scope', action='store_true',
                       help='rebind the public interface survey to both exact CDC1 firmware images')
     mode.add_argument('--ccm-service-link', nargs='?', const='G', choices=('G', 'both'),
@@ -1411,7 +1413,12 @@ if __name__ == '__main__':
         parser.error('comparison requires the original sealed windows and no export')
     if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.ccm_selector:
+    if args.protection_request:
+        if args.export:
+            parser.error('protection review does not export data')
+        from ccm_selector import protection_request
+        report = protection_request(args.root, args.sdk)
+    elif args.ccm_selector:
         from ccm_selector import audit
         report = audit(args.root, args.sdk, args.export)
     elif args.ccm_service_scope or args.ccm_service_link:

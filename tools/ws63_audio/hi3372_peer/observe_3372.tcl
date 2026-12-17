@@ -91,8 +91,15 @@ if {$ccm_selector} {
     set window [file join $artifacts hi3372-ccm-dual-window-20261216]
     set out $::env(READOUT)
     set paired [expr {$out eq [file join $window observed-3372]}]
+    # Witness the quarantined image before PMU isolation and its idle state
+    # after the negotiation ROM read. Neither path may launch a paired test.
+    set negotiation [file join $artifacts hi3372-negotiation-rom-20261217]
     set witness [expr {$out eq [file join $window hi3372-boot-records] ||
-                       $out eq [file join $artifacts hi3372-ccm-dual-isolation-20261216]}]
+                       $out eq [file join $artifacts hi3372-ccm-dual-isolation-20261216] ||
+                       $out eq [file join $negotiation before-code] ||
+                       $out eq [file join $negotiation after-code] ||
+                       $out eq [file join $negotiation reply before-code] ||
+                       $out eq [file join $negotiation reply after-code]}]
     if {$live_map || $retired_clock || $sed_stage ||
         (!$paired && !($witness && $::env(PEER_STAGE) eq "retired")) ||
         [file exists [file join $out live-map-go]]} {

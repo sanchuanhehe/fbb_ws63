@@ -11252,3 +11252,40 @@ python3 -B "$r/verify.py" | cmp - "$r/verified.json"
 out=$(mktemp -d artifacts/ws63-audio/hi3372-media-check-XXXXXXXX)
 sed "s|$r/locked |$out/locked |" "$r/locked.sh" | bash
 ```
+
+### 2026-12-17　方格原厂保护模式的请求、响应和继承
+
+**实板读取通过，运行模式尚待验证。** 源码 d032a5bbd 加各次 witness.diff。
+证据目录 `artifacts/ws63-audio/hi3372-negotiation-rom-20261217/`，清单
+`1049c787e8ce2ee0908bd18f98eed971068473a65b20e36ac158ed8afa928ee1`。
+沿用 CDC1 的方格 ACPU 4378c921…、bmic 79ff4ed4…。最初 before/records.log
+是 Tcl 在 init 前拒绝未登记目录，未复位。两次修订的实际脚本见根目录和
+reply 的 observer.used，只登记了各自的静止读取。首次核对 CDC1 故障退场
+45 份记录及两个代码标识后，才以 PMU 复位隔离。第二次依据前次已停止扫描、
+无连接的 45 份记录和相同标识。共两次独立启动，无重跑媒体，无 Flash 写入。
+两次分别读出 366 B 和 360 B 代码，另各有 4 B 指令见证。末段累计 705 和
+773 ms。AP2 均 cleanup=running，主核运行，扫描已结束，代次 0，无组、成员、
+路径或媒体。没有读取在役安全材料。309 与 E310 没有参与这两个读窗。
+
+|证据层|入口和结果|
+|---|---|
+|标准|T/XS 10002 V2.2.0 §7.3.2.6、§7.3.2.9、§9.3.1.1 在 0x0004、0x0007 均规定保护指示。T/XS 10003 V1.1.0 §8.6.3 的 0x1C03 在关联同步链前选择，命令状态与变化事件分开。0x01 只保留完整性，0x00 同时加密。|
+|实读指令的静态含义|0xd9818 取命令 +42、43、44，调 0x3260→0x4a4a0。不支持返回 0x13，0x40a8 核对已有同步关联，不允许返回 0x0b。接受后转 0xd97e4 排队或建服务，不保证最终成功。0xd9988 将三个字节保存为服务 +1、2、3。0xd99fa 分配 16 B，将 +3 写到 0x0004 内部对象 +15 并调 0xd70e0。|
+|新实读的响应路径|0xd9c44～0xd9c64 保存算法和模式到父 LM +59、+60，调用 0x970d2 后写 +58 为 1。0xd9c72 仅分配 3 B，写 07 00 后调 0xd70e0。0xd9cb2 结束过程。0xd973a 单独构造变化事件。两端描述表 4/5/6/7 总长同为 16/15/3/3，软件未见新版 0x0007 的 1 B 回显，不能从收到该 PDU 推断模式已相互确认。|
+|交叉核对及推导|bmic 0x54b60～80 用父 +60、+58、+59 初始化子链。原实读 0x971e2 和 0x97002 将模式 1 映射为仅 MIC。309 的 CDC1 ELF b14e0444…、整区回读 c21ecab3…、ROM 22d92fbb… 中，0x138cf4 按算法和 KDF 查表，0x138ec2 分派，0x138fbe 也有该分支。两边支持字均 03 03 03 00。双向已使能时 0x01 预计掩码 0xc00，0x00 为 0xf00。309 实装 0x291ee0 固定传 0，安装后要求 0xf00。尚无单独为 IOB 选明文的已证协商。|
+
+**业务边界。** G 公开 sle_set_secu_param 没有保护指示选择，鉴权完成结构里的
+同名字段早于实际安装。peer_source_identity.c 中选定的服务要求加密，T 的
+query_source_authorized 和父链准入也要求安全确认。T/XS 30022 V1.0.0 §11.2
+纸页 35 明确要求 0x00（文档身份见 application-spec.sha256）。本项目不宣称
+通过此应用配置。仅把合法 0x01 比较限定在隔离的已鉴权父链，在服务前退场。
+保留 SSAP 权限、正式 PCM 加密与 MIC。不得读取密钥、改已生效模式或以命令
+发出代替两端实装。未复用故障启动。此次媒体与 IQ 各 0，0x8010 和单包校验未决。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+r=artifacts/ws63-audio/hi3372-negotiation-rom-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --protection-request | cmp - "$r/verified.json"
+python3 -B -m unittest test_observe_3372.ProtectionWitness test_iob_control_evidence.Selector
+```
