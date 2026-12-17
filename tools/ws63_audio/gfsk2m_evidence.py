@@ -86,6 +86,27 @@ def packet_selection(report,kind):
             'selector':int.from_bytes(sed[14:16],'little')&0x3c00}
 
 
+def readback_rows(data):
+    """One complete pair of last observations, without reinterpreting duplicate fields."""
+    phy = _numbers(data, 'PHY_OBSERVE', 'result generation profile checks mismatches format_tx format_rx bw_tx bw_rx sed92 sed126 sed154 sed168 sync0 sync1 sync2 sync3 handle irq')
+    budget = _numbers(data, 'RADIO_BUDGET', 'result generation handle checks role valid env_group env_event env_first env104 env108 env_events sed100 sed156 sed98 sed62 sed91 irq')
+    return phy, budget
+
+
+def native_gfsk2m(phy):
+    return bool(phy and phy['profile'] == 2 and 0 < phy['checks'] < 2**32-1 and
+                phy['mismatches'] == phy['format_tx'] == phy['format_rx'] == 0 and phy['bw_tx'] == phy['bw_rx'] == 1 and
+                all(0 <= phy[k] < 65536 for k in ('sed92','sed126','sed154','sed168')) and
+                phy['sed92'] & 0x6707 == 0x101 and phy['sed168'] & 0xc00 == phy['sed154'] & 0xe000 == 0)
+
+
+def slot_registers(budget):
+    return bool(budget and budget['sed100'] == 26 and 0 <= budget['sed156'] < 65536 and
+                budget['sed156'] & 511 == 13 and budget['sed98'] == 0x1101 and
+                0 <= budget['sed62'] < 65536 and budget['sed62'] & 8191 == 1 and
+                0 <= budget['sed91'] < 256)
+
+
 def physical(data, mapped):
     """The negotiated FT1/PHY and local register observations are distinct."""
     h, plan, first = (mapped[k] for k in ('header', 'plan', 'first'))
@@ -95,9 +116,8 @@ def physical(data, mapped):
     reserve = 26 + 4*role
     preflight = pcm_open_preflight_observation(data, parent, epoch)
     opening = _row(data, 'OPEN_TIMING', 'generation epoch role iob_open_lead_events seen queued_us proposed_us accepted_us constructed_us ready_us reference instant irq', 'PCM') or {}
-    phy = _numbers(data, 'PHY_OBSERVE', 'result generation profile checks mismatches format_tx format_rx bw_tx bw_rx sed92 sed126 sed154 sed168 sync0 sync1 sync2 sync3 handle irq')
+    phy, budget = readback_rows(data)
     crc = _numbers(data, 'PCM_GFSK2M_CRC', 'version generation epoch handle result valid before_event after_event before after latest checks diff saturated irq', ('before','after','latest'))
-    budget = _numbers(data, 'RADIO_BUDGET', 'result generation handle checks role valid env_group env_event env_first env104 env108 env_events sed100 sed156 sed98 sed62 sed91 irq')
     guard = _numbers(data, 'PUBLICATION_GUARD', 'generation epoch result checks stage published expected_ref current_ref anchor clock lead expected_coarse expected_fine projected_coarse projected_fine irq')
     pre = _numbers(data, 'PRECONSTRUCT_REFERENCE', 'version generation epoch result reason expected_ref current_ref expected_coarse expected_fine projected_coarse projected_fine final_reason irq')
     retry = _numbers(data, 'PRECONSTRUCT_RETRY', 'version generation epoch count first_result first_reason expected_ref current_ref expected_coarse expected_fine projected_coarse projected_fine irq')
@@ -120,10 +140,7 @@ def physical(data, mapped):
             ((opening['proposed_us'] == opening['reference'] == 0) if role else
              (opening['queued_us'] <= opening['proposed_us'] <= opening['accepted_us'] and
               0 <= opening['reference'] <= maps.MASK))),
-        native_gfsk2m=bool(phy and phy['profile'] == 2 and 0 < phy['checks'] < 2**32-1 and
-            phy['mismatches'] == phy['format_tx'] == phy['format_rx'] == 0 and phy['bw_tx'] == phy['bw_rx'] == 1 and
-            all(0 <= phy[k] < 65536 for k in ('sed92','sed126','sed154','sed168')) and
-            phy['sed92'] & 0x6707 == 0x101 and phy['sed168'] & 0xc00 == phy['sed154'] & 0xe000 == 0),
+        native_gfsk2m=native_gfsk2m(phy),
         child_sync=bool(phy and valid(sync, 0) and phy['sync0'] == sync & 65535 and
             phy['sync1'] == sync >> 16 and phy['sync2'] == phy['sync3'] == 0),
         crc_observations=bool(crc and phy and crc['version'] == 1 and crc['valid'] == 3 and
@@ -132,10 +149,8 @@ def physical(data, mapped):
             crc['checks'] == phy['checks'] + 2 < 2**32-1 and crc['diff'] == crc['saturated'] == 0),
         slot_readback=bool(budget and phy and budget['role'] == role and budget['valid'] == 1 and
             budget['checks'] == phy['checks'] and budget['env_group'] == 80 and budget['env_events'] == 1 and
-            budget['env_event'] == budget['sed100'] == 26 and budget['env_first'] == budget['sed156'] & 511 == 13 and
-            budget['env104'] == budget['env108'] == reserve and plan['reservation'] == reserve*125 and
-            0 <= budget['sed156'] < 65536 and budget['sed98'] == 0x1101 and 0 <= budget['sed62'] < 65536 and
-            budget['sed62'] & 8191 == 1 and 0 <= budget['sed91'] < 256),
+            budget['env_event'] == 26 and budget['env_first'] == 13 and slot_registers(budget) and
+            budget['env104'] == budget['env108'] == reserve and plan['reservation'] == reserve*125),
         publish_guard=bool(guard and pre and retry and guard['result'] == pre['result'] == pre['reason'] == pre['final_reason'] == 0 and
             pre['version'] == retry['version'] == 1 and 0 <= retry['count'] < 2**32-1 and
             guard['checks'] == 2 and guard['stage'] == 6 and guard['published'] == 1 and

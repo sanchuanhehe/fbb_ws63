@@ -1831,7 +1831,7 @@ def _refresh_matches(rows, start, guard, pre):
         return False
 
 
-def inspect_vendor_install(uart, opened, *, guarded=False):
+def inspect_vendor_install(uart, opened, *, guarded=False, require_raw_sed=False):
     """Check first-map revalidation and child SED independently of valid RX and release."""
     rows = {tag:ws63_events(uart,tag) for tag in ('QUERY_VENDOR_PLAN','QUERY_VENDOR_CHILD')}
     pcm = b'\n'.join(b'[AUDIOCTRL] '+line[11:] for line in uart.splitlines()
@@ -1887,6 +1887,13 @@ def inspect_vendor_install(uart, opened, *, guarded=False):
     if (any(budget.get(k)!=v for k,v in timing.items()) or not count(budget,'sed156') or
             int(budget['sed156'])>=65536 or int(budget['sed156']) & 511 != 13):
         return dict(result,outcome='child_timing_readback_unverified')
+    # Early empty-ISO captures can lack these columns. A media receipt must
+    # include both full rows, even if all the extra fields were stripped.
+    if require_raw_sed or 'sed92' in phy or 'sed98' in budget:
+        from gfsk2m_evidence import readback_rows, native_gfsk2m, slot_registers
+        p, b = readback_rows(uart)
+        if not native_gfsk2m(p) or not slot_registers(b):
+            return dict(result, outcome='child_raw_sed_unverified')
     ready = ws63_events(uart, 'SERVICE_CHANNEL_READY')
     if ready and (len(ready)!=1 or any(ready[0].get(k)!=v for k,v in
             dict(generation=child['generation'],epoch=epoch,handle=handle,role='1').items())):

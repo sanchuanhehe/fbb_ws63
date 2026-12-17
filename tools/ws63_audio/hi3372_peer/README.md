@@ -3390,3 +3390,21 @@ order-{before,inside,after}.bin 依次包含 216、240、160、76 B 记录。
 对应 JSON 由 tx_handoff.decode_first_order 输出。前两例主动构造与单一
 计账者假设相冲突的待处理数，第三例仍不能给完成事件分配 PSN。首两笔
 未完整返回、代次错配和无有效成员回执不产生可用结论。观察不负责退还额度。
+
+### 2026-12-17　媒体安装的原始 SED 读回
+
+受保护的方格 G／309 T 媒体回放需要完整的 PHY_OBSERVE、RADIO_BUDGET
+两行。compare_native_parent.inspect_vendor_install 在媒体入口要求原始值，
+复用 gfsk2m_evidence 的原行解析和 2 MHz 谓词。归档中的短版空 ISO
+仍可按原接口核对。只给格式和带宽摘要不足以证明媒体配置。
+
+从仓库根目录执行以下离线检查，使用 Python 3.10+ 与上文媒体工具依赖。
+不接触设备、不写日志或更改原判据。
+
+```bash
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+python3 -B -m unittest test_compare_native_parent test_gfsk2m_evidence
+```
+
+完整行中 sed126、sed91 只限位宽。掩码不覆盖的位不作协议含义推断。
+时间字段只证明保留的末次值，不能外推到指定包或作为 MIC 结果。

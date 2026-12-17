@@ -66,6 +66,20 @@ class TestInstall(unittest.TestCase):
                b'before_event=0 after_event=0 before=001122 after=001122 latest=001122 checks=4 diff=0 saturated=0 irq=0\n')
         guard = lambda lines: inspect_vendor_install(raw+lines, opened, guarded=True)
         self.assertTrue(guard(crc)['confirmed'])
+        def media(lines):
+            return inspect_vendor_install(lines+crc, opened, guarded=True, require_raw_sed=True)
+        self.assertEqual(media(raw)['outcome'], 'child_raw_sed_unverified')
+        full = raw.replace(b'bw_rx=1 ',b'bw_rx=1 sed92=257 sed126=0 sed154=256 sed168=0 '
+                           b'sync0=1 sync1=2 sync2=0 sync3=0 ').replace(
+                               b'sed156=32781 ',b'sed156=32781 sed98=4353 sed62=8193 sed91=0 ')
+        self.assertTrue(media(full)['confirmed'])
+        for field, value in ((b'sed92=257',b'1'), (b'sed126=0',b'65536'), (b'sed154=256',b'8448'),
+                             (b'sed168=0',b'1024'), (b'sed98=4353',b'4352'), (b'sed62=8193',b'2'),
+                             (b'sed91=0',b'256')):
+            invalid = field.split(b'=')[0]+b'='+value
+            for replacement in (invalid,b'',invalid+b' '+field):
+                with self.subTest(field=field, replacement=replacement):
+                    self.assertEqual(media(full.replace(field,replacement))['outcome'], 'child_raw_sed_unverified')
         for bad in (b'', crc+crc, crc.replace(b'valid=3',b'valid=1'), crc.replace(b'diff=0',b'diff=1'),
                     crc.replace(b'epoch=7',b'epoch=8'), crc.replace(b'after_event=0',b'after_event=1'),
                     crc.replace(b'before=001122',b'before=ffffff'), crc.replace(b'saturated=0',b'saturated=1')):

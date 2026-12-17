@@ -1241,7 +1241,7 @@ def paired_media(read, uart):
                    host_paths=dict(paths,same_member=same and allocation == (
                        paths['set'],paths['group_handle'],paths['handle'])),
                    member_hci=hci, label_before_create=cp.labels_before_create(hci))
-    install = cp.inspect_vendor_install(uart, opening, guarded=True)
+    install = cp.inspect_vendor_install(uart, opening, guarded=True, require_raw_sed=True)
     opening['vendor_install'] = install
     # Protected at OPEN. Do not substitute this for a clean parent teardown.
     auth, = cp.ws63_events(uart,'QUERY_NATIVE_AUTH_READY')
