@@ -1127,8 +1127,10 @@ static void rx_poll(audio_context *c)
         /* sink_poll has not advanced the absolute playout cursor yet. Project
          * the same bounded catch-up here so a slow previous callback cannot
          * cause delivery of copies whose playout opportunity has passed. */
+        /* The slot closes at (delta+1)*period. Compare elapsed time so
+         * the absolute clock cannot overflow. delta is at most 32767. */
         if(!c->rebuffering && c->have_playout && t>=c->next_playout && delta>=0 &&
-           (uint64_t)delta<(t-c->next_playout)/c->format.interval_us)expired=1;
+           t-c->next_playout >= (uint64_t)(delta+1)*c->format.interval_us)expired=1;
         if (rx_past_deadline(s,t) ||
             (s->info.time_quality == AUDIO_TIME_CALIBRATED && t-s->info.reference_us >= 100000)) { expired=1; }
         int late=s->info.delivery.version==AUDIO_RX_LATE_COMPLETE_VERSION;
@@ -1233,10 +1235,15 @@ static void sink_poll(audio_context *c)
     if (c->backend_fault || (c->state != AUDIO_STREAMING && !draining) ||
         !c->have_playout || t<c->next_playout) { unlock(c,k); return; }
     uint16_t axis_sequence=c->next_sequence;uint64_t axis_due=c->next_playout;
-    uint64_t missed = (t-c->next_playout)/c->format.interval_us;
-    c->stats.consumer_skipped += missed;
-    c->next_sequence = (uint16_t)(c->next_sequence + missed);
-    c->next_playout += missed*c->format.interval_us;
+    /* A normal wake still belongs to the current absolute slot. Keep the
+     * full-width quotient for actual catch-up, including slow callbacks. */
+    uint64_t elapsed=t-c->next_playout, missed=0;
+    if (elapsed>=c->format.interval_us) {
+        missed=elapsed/c->format.interval_us;
+        c->stats.consumer_skipped += missed;
+        c->next_sequence = (uint16_t)(c->next_sequence + missed);
+        c->next_playout += missed*c->format.interval_us;
+    }
     audio_rx_slot *selected = NULL;
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
     unsigned zero_index=UINT_MAX,zero_match=0,zero_used=c->stats.rx_used;

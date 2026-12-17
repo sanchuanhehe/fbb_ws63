@@ -799,6 +799,41 @@ static void test_local_residence_deadline(void)
     }
 }
 
+/* Exercise both locked readers at a slot boundary. The late packet is fresh
+ * on ingress, so only the absolute sequence cursor can make it obsolete. */
+static void test_playout_cursor_boundaries(void)
+{
+    static const uint16_t distances[]={0,1,AUDIO_RX_SLOTS-1,32767};
+    uint8_t data[640]={0x5c};
+    for(uint32_t period=10000;period<=20000;period+=10000) {
+        for(size_t j=0;j<sizeof(distances)/sizeof(distances[0]);j++) {
+            const uint32_t distance=distances[j];
+            const uint64_t edge=(uint64_t)(distance+1u)*period;
+            const uint64_t probes[]={0,period-1u,period,edge-1,edge,edge+1,
+                (UINT64_C(1)<<32)+edge};
+            for(size_t i=0;i<sizeof(probes)/sizeof(probes[0]);i++) {
+                fixture f;init(&f,2);f.time=UINT32_MAX-65000u;start(&f,period);
+                assert(receive_frame(&f,65534,data,AUDIO_TIME_CALIBRATED)==AUDIO_OK);
+                f.time=f.core.next_playout;
+                assert(audio_poll(&f.core)==AUDIO_OK && f.consumed==1);
+                const uint64_t anchor=f.core.next_playout,elapsed=probes[i],missed=elapsed/period;
+                assert(f.core.next_sequence==65535 && anchor>UINT32_MAX);
+                f.time=anchor+elapsed;
+                assert(receive_frame(&f,(uint16_t)(65535u+distance),data,AUDIO_TIME_CALIBRATED)==AUDIO_OK);
+                assert(audio_poll(&f.core)==AUDIO_OK);
+                assert(f.core.stats.consumer_skipped==missed);
+                assert(f.core.next_sequence==(uint16_t)(65535u+missed+1u));
+                assert(f.core.next_playout==anchor+(missed+1u)*period);
+                assert(f.received==1u+(missed<=distance) && f.consumed==1u+(missed==distance));
+                assert(f.zeros==(missed!=distance) && f.core.stats.rx_expire_before==(missed>distance));
+                assert(!f.core.stats.rx_expire_after && f.core.stats.rx_used==(missed<distance));
+                op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+                assert(!f.core.stats.rx_used && f.core.stats.credits==2);
+            }
+        }
+    }
+}
+
 static void test_playout_tracking(void)
 {
     uint8_t data[640]={0x42};
@@ -1048,6 +1083,7 @@ static void test_delivery_reason_is_not_air_loss(void)
 }
 int main(void)
 {
+    test_playout_cursor_boundaries();
     test_delivery_reason_is_not_air_loss();
     test_backend_rejection_has_one_public_completion();
     test_playout_tracking();

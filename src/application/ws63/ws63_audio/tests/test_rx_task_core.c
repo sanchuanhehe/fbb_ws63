@@ -39,10 +39,39 @@ static void formal_receipt(void)
     op(&task,AUDIO_STOP,NULL);
     assert(audio_backend_rx_returned(&task.core,h,&info)==AUDIO_E_STALE);
 }
+/* A receive-only wake projects the absolute cursor without advancing it.
+ * At the exact second boundary even sequence zero has lost its slot. */
+static void rx_only_cursor_boundary(void)
+{
+    for (int edge=-1; edge<=1; ++edge) {
+        init(&task,2);start(&task,10000);
+        audio_stream_handle h=rx_handle(&task);
+        assert(receive_frame(&task,65534,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+        task.time=task.core.next_playout;
+        assert(audio_poll(&task.core)==AUDIO_OK && task.consumed==1);
+        uint64_t due=task.core.next_playout;
+        task.time=due+(uint32_t)(20000+edge);
+        assert(receive_frame(&task,65535,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+        assert(receive_frame(&task,0,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+        assert(audio_backend_poll_rx(&task.core,h.generation)==AUDIO_OK);
+        assert(task.core.next_sequence==65535 && task.core.next_playout==due);
+        assert(task.consumed==1 && !task.zeros && !task.core.stats.consumer_skipped);
+        unsigned live=edge<0;
+        assert(task.received==1+live && task.core.stats.rx_expire_before==2-live);
+        assert(task.core.stats.rx_used==live && !task.core.stats.rx_expire_after);
+        assert(audio_poll(&task.core)==AUDIO_OK && task.received==1+live);
+        assert(task.consumed==1+live && task.zeros==1-live && !task.core.stats.rx_used);
+        assert(task.core.stats.consumer_skipped==2-live && task.core.next_sequence==2-live);
+        assert(task.core.next_playout==due+(3-live)*10000u);
+        op(&task,AUDIO_STOP,NULL);op(&task,AUDIO_RELEASE,NULL);
+        assert(task.core.stats.credits==2);
+    }
+}
 int main(void)
 {
     assert(retained_core_models()==0);
     formal_receipt();
+    rx_only_cursor_boundary();
     init(&task,2);start(&task,10000);audio_stream_handle h=rx_handle(&task);
     uint32_t ticket=0;audio_stream_handle txh={h.generation,1};
     assert(audio_submit(&task.core,txh,pcm,sizeof(pcm),task.time,&ticket)==AUDIO_OK);
