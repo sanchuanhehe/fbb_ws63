@@ -3680,9 +3680,10 @@ E310 双路接收环境。只在仓库根目录使用，`p=tools/ws63_audio/hi33
 
 - `python3 -B "$p/media_stages_exit.py" check --ac2` 离线复查原始清单、
   同成员末笔冲突、取消、309 归还和原始隔离条件，输出 JSON。
-- 唯一硬件操作 `reread --ac2` 固定 HSLink 和 AC2 两个目录。独占后暂停主核、
-  读取 46 项和两个代码标识并恢复。仅写入本地
+- 52fd148a3 中的 `reread --ac2` 已执行且关闭。曾独占固定 HSLink，暂停主核、
+  读取 46 项和两个代码标识并恢复。结果保存在本地
   `artifacts/ws63-audio/hi3372-media-ac2-isolation-20261217/`。
   禁止重复、切换地址或移动已有输出后重试。无复位、擦写或 UART 操作。
-- `python3 -B "$p/media_stages_exit.py" verify --ac2` 仅离线复验原件和实读
-  回执。若中断或不一致，保留原始目录和故障状态，优先确认主核已恢复。
+- `python3 -B "$p/media_stages_exit.py" verify --ac2` 离线核对 56 个封存文件、
+  原件和实读回执。两套命令行入口均只接受 check 或 verify。快照相符时
+  仍须看到 quarantine=true、normal_release=false 和 same_boot_reuse=false。

@@ -202,6 +202,25 @@ class Isolation(unittest.TestCase):
                 x._fault(r,ac2=True)
 
 
+class ClosedWindows(unittest.TestCase):
+    def test_no_physical_reread(self):
+        with patch.object(x,'check',side_effect=AssertionError('must stop before archive access')), \
+             patch.object(o.g,'require_free_retired_probe',side_effect=AssertionError('offline only')):
+            for w in (x.STAGES,x.AC2):
+                with self.subTest(w=w.out.name), self.assertRaisesRegex(ValueError,'sealed'):
+                    x.reread(w)
+
+    @unittest.skipUnless((x.AC2.out/'SHA256SUMS').exists(),'requires the sealed MEDIA_AC2 exit')
+    def test_ac2_frozen_exit_remains_quarantined(self):
+        with patch.object(subprocess,'Popen',side_effect=AssertionError('offline only')):
+            result=x.verify(x.AC2)
+            self.assertTrue(result['snapshot_verified'] and result['quarantine'])
+            self.assertFalse(result['normal_release'] or result['same_boot_reuse'] or result['media_pass'])
+            original_sha=o.sha
+            with patch.object(o,'sha',side_effect=lambda p:'0'*64 if p==x.AC2.out/'records-console.log' else original_sha(p)):
+                self.assertRaisesRegex(ValueError,'changed AC2 exit evidence',x._compare,{},x.AC2)
+
+
 @unittest.skipUnless((x.STAGES.out/'isolation.json').exists(), 'requires the sealed MEDIA_STAGES exit')
 class SealedStages(unittest.TestCase):
     def test_original_receipt(self):

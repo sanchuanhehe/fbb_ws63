@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Frozen MEDIA_STAGES and MEDIA_AC2 fault exits. Only 'reread' opens a probe, once, after installation."""
+"""Replay frozen MEDIA_STAGES and MEDIA_AC2 fault exits. Both physical reads are closed."""
 import argparse
 import fcntl
 import hashlib
@@ -195,6 +195,14 @@ def _compare(prior,window=STAGES):
         need(o.sha(window.out/'operation.json')=='12f18732301d0d2fee7211a1b64068bb20373fccd1949f71c16273478aef6d29',
              'not the archived read operation')
         entry='e13ae75877c03b2c704907a7dbbba8143d4639ea60eb7430988bddc8c1462bde'
+    elif window.out==o.ART/'hi3372-media-ac2-isolation-20261217':
+        manifest=window.out/'SHA256SUMS'
+        need(window==AC2 and o.sha(manifest)=='7e1ef1195e77e276568af7f974c6c430d21293a64e5ac69fb6c50c1873b62a9d',
+             'missing or changed AC2 exit seal')
+        lines=manifest.read_text().splitlines()
+        need(len(lines)==56 and all(o.sha(window.out/name)==want
+             for want,name in (row.split('  ',1) for row in lines)),'changed AC2 exit evidence')
+        entry='8a65ab2c6597479c5cdb292b63546edb0960a669aaf5b97d5d543d9181aa0e33'
     fields(operation,**prior,entry_sha256=entry,program_sha256=o.sha(window.out/'records.tcl'))
     nonce=operation['nonce']
     need(re.fullmatch('[0-9a-f]{32}',nonce) and o.read(window.out/'records.tcl')==_program(window),'invalid read lease')
@@ -261,7 +269,8 @@ def _installed(window=STAGES):
 def reread(window=STAGES):
     """Explicit one-shot only. A failed attempt keeps its folder and cannot be retried."""
     need(SELF==PEER/'media_stages_exit.py','install reviewed module first')
-    need(window is AC2,'reread completed and sealed')
+    need(window is AC2 and window.out!=o.ART/'hi3372-media-ac2-isolation-20261217',
+         'reread completed and sealed')
     with o.SELF.open('rb') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         prior=check(window)
@@ -300,7 +309,7 @@ def reread(window=STAGES):
 
 if __name__=='__main__':
     cli=argparse.ArgumentParser(description=__doc__)
-    actions=dict(check=check,verify=verify,reread=reread)
+    actions=dict(check=check,verify=verify)
     cli.add_argument('action',choices=actions)
     cli.add_argument('--ac2',action='store_true',help='select the one frozen AC2 window')
     args=cli.parse_args()

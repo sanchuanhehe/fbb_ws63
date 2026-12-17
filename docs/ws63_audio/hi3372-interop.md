@@ -11722,3 +11722,38 @@ jq '{order_error,checks:.media_completions.checks,tail:.credit_tail.samples}' "$
 
 主机 26 项通过，含 Tcl 模拟退出、归属、原始证据变更、重复执行拒绝、
 旧 MEDIA_STAGES 复验和 AC2 原封存输入核查。此处尚无二次实读结论。
+
+### 2026-12-17　方格 AC2 故障退出的单次复读结果
+
+**实板两次快照一致，正常释放失败，保持隔离。** 仅执行 52fd148a3 固定的
+`media_stages_exit.py reread --ac2` 一次。HSLink 位于 1-2.1.3.1，
+串号 F35E19CFB4F465E2EED7E97A8CEE09F0。探针和 P2 空闲。读前和读后
+DMSTATUS 分别为 0x000c0c82、0x00000c82，均 authenticated=1、allrunning=1、
+allhalted=0。OpenOCD 退出 0。48 个 dump 共 19579 B，累计 dump 时间约
+4.880 s，不等于精确停核时长。两份 72 B 标识与 46 份状态逐字节一致。
+46 项只涉及同一故障启动的指定状态，不采集会话材料。未操作 309 或 E310，
+无复位或 Flash 写入，未启动新链路。新增源运行 0 s、IQ 和同包 MIC 验证均 0。
+
+结果为 snapshot_verified=true、quarantine=true、same_boot_reuse=false、
+normal_release=false、media_pass=false。保留原始 DOWN 后冲突及旧媒体 FAIL。
+物理入口已关闭。后续若有新的可判别候选，先隔离旧启动并复核空闲身份，
+不能按本回执复用同一会话。原档、复读及复核三个目录分开，均相对
+artifacts/ws63-audio/。
+
+* hi3372-media-ac2-isolation-20261217 的 56 项清单 SHA-256
+  7e1ef1195e77e276568af7f974c6c430d21293a64e5ac69fb6c50c1873b62a9d。
+  operation.json 绑定的入口为 8a65ab2c6597479c5cdb292b63546edb0960a669aaf5b97d5d543d9181aa0e33。
+  records.log 的 SHA-256 为 bac4735e38ba98a9374862110cf9aaddc681c87b0c8bc76d02c75a080ded994d。
+* hi3372-ac2-park-verify-20261217 的 18 项清单 SHA-256
+  5bf568ade5a836ba41fbc070f866011bdb9baea3c6814a1462a9bceeab8ef4d6。
+  关闭入口后主机 28 项通过，含变更单项日志拒绝及两套实读回执复核。
+  无新增固件构建。仅读操作可按下列命令离线复验。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B -m unittest test_media_stages_exit test_media_observe test_media_ac2
+python3 -B "$p/media_stages_exit.py" verify --ac2 | cmp - "$a/hi3372-ac2-park-verify-20261217/live.log"
+python3 -B "$p/media_stages_exit.py" verify | cmp - "$a/hi3372-ac2-park-verify-20261217/legacy.json"
+```
