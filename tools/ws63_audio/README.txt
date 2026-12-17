@@ -10731,6 +10731,18 @@ similarity 仅描述同一数字频点两路 IQ 同段和错段的归一化相�
 发送方。全常数分块记 null。未确认 ADC 连续性、唯一描述符或 MIC。
 固定输入和独立复算见 docs/ws63_audio/coupler-rf-evidence.md 末节。
 
+CDC1 数据 CRC 失败的两条独立时隙预测
+-----------------------------------
+沿用同一 $t、$air、Python、NumPy、SciPy 和上文 PYTHONPATH。只读原始
+双路 IQ 和已封存的本机材料，不接触设备或调用密码服务。
+  python3 -B tools/ws63_audio/coupler_ft1_edges.py "$t" "$air" --diagnose-agc --workers 2 --rejected-data
+与 --cross-reference 和 --cross-channel 分开运行。此入口仅处理 CDC1 的
+RX1、A3 长度 324、TX 序号 0、控制通过而数据 CRC 失败的原始视图。
+无此读数或超出约定范围时报错。两种采样起点分别保留所有全窗口路径，
+先按扫描点时间列出每条路径中可插入的空槽，再与该行控制字段和数字频点
+比较。candidates 为空的路径也保留。JSON 不输出正文或标签。即使两项
+相符也不增加有效包，不认定方向、同包或完整性结论。
+
 双 WS63 的两次 START 方向分账
 --------------------------------
 body_direction_ledger.py 只离线读取 301/305 的完整归档、UART、构建清单、

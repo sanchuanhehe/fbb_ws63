@@ -18,6 +18,47 @@ def fixture():
 
 
 class Edges(unittest.TestCase):
+    def test_rejected_timing_requires_all_pairs_and_a_free_slot(self):
+        path = [(t,) for t in (0, 16000, 48000, 64000)]
+        model = [dict(nominal_us=t) for t in (1000, 2000, 3000)]
+        # Earlier minimum and later maximum are both nonadjacent. The two
+        # occupied slots must stay unavailable even when a residual fits.
+        starts = [10000, 27000, 57000, 75000]
+        for scan, accepted in ((41000,True), (40999,False), (44000,True), (44001,False)):
+            with self.subTest(scan=scan):
+                slots = list(audit.unused_slots(scan, starts, path, model))
+                self.assertEqual(slots, [model[1]] if accepted else [])
+        for scan in (9999,27000,57000,75001):
+            with self.subTest(scan=scan), self.assertRaises(ValueError):
+                list(audit.unused_slots(scan, starts, path, model))
+
+    def test_rejected_time_prediction_is_blind_to_bad_data_header(self):
+        r, p, t = self.joint_fixture()
+        scan = 1024+26000
+        expected = audit.omitted_predictions(r,p,t,scan)
+        self.assertTrue(any(path['candidates'] for path in expected['earliest']))
+        for seed, centre in ((17,2434),(65,2444)):
+            p['observations'].append(dict(view(scan=scan, status='bad_data'),seed=seed,centre_mhz=centre))
+            self.assertEqual(audit.omitted_predictions(r,p,t,scan),expected)
+        r['positions'].pop()
+        with self.assertRaises(ValueError):
+            audit.omitted_predictions(r,p,t,scan)
+
+    def test_rejected_view_cannot_select_a_favourable_route(self):
+        r, p, t = self.joint_fixture()
+        for scan, sizes in ((81024, [0]*4), (187024, [0,1,1,1])):
+            result = audit.omitted_predictions(r, p, t, scan)
+            for phase in ('earliest', 'latest'):
+                self.assertEqual(len({tuple(p['route']) for p in result[phase]}), 4)
+                self.assertEqual(sorted(len(path['candidates']) for path in result[phase]), sizes)
+
+    def test_rejected_audit_refuses_missing_views_and_non_cdc1_layout(self):
+        r, p, t = self.joint_fixture()
+        for extra in ([], [view(channel=2, status='bad_data')],
+                      [dict(view(status='bad_data'), length=0)]):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                audit.rejected_data(dict(r, edge_observations=extra), p, t, {}, {})
+
     def joint_fixture(self):
         # The empty RX1 control fits only G0. Each following data position
         # separately admits both roles, but T followed by G is impossible.

@@ -5,6 +5,7 @@ to the two outer bins, test both timing endpoints and retain conflicting fits.
 The receiver's classification and the local TX queue never select a fit.
 """
 import argparse
+from bisect import bisect_left
 from collections import Counter
 import hashlib
 import json
@@ -44,8 +45,8 @@ def timing(series, controls, table):
                 withheld=[interval.alternatives(series, i, table) for i in range(len(series))])
 
 
-def joint_timing(report, primary, table):
-    """Replay the sealed edge population. No local TX, RX or power selects a path."""
+def ordered_views(report, primary):
+    """Bind all valid views to their original positions and retain the RX1 controls."""
     observations = primary['observations'] + report['edge_observations']
     empty = [v for v in observations if v['channel']==1 and v['status']=='empty_control']
     views = {interval.key(v): v for v in observations if interval.valid(v)}
@@ -62,6 +63,12 @@ def joint_timing(report, primary, table):
                                     position['opaque_sha256']) for r in rows),'crossed codewords')
         paired.append(rows)
     require(paired and not views, 'incomplete ADC views')
+    return paired, empty
+
+
+def joint_timing(report, primary, table):
+    """Replay the sealed edge population. No local TX, RX or power selects a path."""
+    paired, empty = ordered_views(report, primary)
     models = {p:list(ft.locations(table,p)) for p in table[0]['g_rf']}
     results = {}
     for phase, index in (('earliest',0),('latest',-1)):
@@ -143,7 +150,7 @@ def bind(local, rec, ident):
                                    member['t_acb'], ident['t']['handle']), 'unrelated group or epoch')
 
 
-def review(trial, air, workers, diagnose_agc):
+def review(trial, air, workers, diagnose_agc, *, rejected=False):
     rec, ident, channels, table, _, primary = interval.verified_inputs(trial, air, diagnose_agc=diagnose_agc)
     extra = ft.dual_scan(channels, ident, workers, edge_review=True)
     combined = populations(primary['observations'], extra)
@@ -168,7 +175,7 @@ def review(trial, air, workers, diagnose_agc):
                          seed=p['seed'], header28=p['header28'], opaque_sha256=p['opaque_sha256'],
                          adc_ranges=[ccm.a3_ranges(packets[i]) for i in indexes],
                          **annotate(p, n, checks, table, local, held)))
-    return dict(trial=c.WINDOW, seal=c.INPUT_SEAL, air_sha256=interval.AIR_SHA256,
+    report = dict(trial=c.WINDOW, seal=c.INPUT_SEAL, air_sha256=interval.AIR_SHA256,
                 iq_sha256=rec['sha256'], sample_loss=rec['sample_loss'], parent_member=local['member'],
                 t_owner=local['owner'], suite=local['selectors'], edge_observations=extra,
                 edge_counts=Counter(v['status'] for v in extra), primary_views=primary['data_views'],
@@ -176,6 +183,7 @@ def review(trial, air, workers, diagnose_agc):
                 unmerged_fits=unmerged, earliest=checks[0], latest=checks[1], positions=rows,
                 unique_pairs=0, independent_mic_checks=0, status_8010_is_mic=None,
                 scope='Supplemental ADC bins at +/-7 MHz. No calibrated frequency, timing or MIC verdict.')
+    return rejected_data(report, primary, table, channels, ident) if rejected else report
 
 
 def reference_word(row, segment, identity, spec):
@@ -299,6 +307,68 @@ def block_similarity(left, right):
                 all_aligned_above_shifted=bool(same.min()>other.max()))
 
 
+def unused_slots(scan, starts, path, model):
+    """Insert one scan into an existing feasible path using time alone."""
+    require(len(starts) == len(path) and all(x < y for x, y in zip(starts, starts[1:])),
+            'invalid path order')
+    i = bisect_left(starts, scan)
+    require(0 < i < len(starts) and scan != starts[i], 'no exclusive internal scan')
+    for slot in model:
+        when = slot['nominal_us'] * gaps.SCANS_US
+        if not path[i-1][0] < when < path[i][0]:
+            continue
+        # gaps.solve has checked all old pairs. Test every new pair,
+        # including those with empty controls, without fitting an offset.
+        if all(abs(scan - observed) <= abs(when - reference[0]) + gaps.GATE
+               for observed, reference in zip(starts, path, strict=True)):
+            yield dict(slot)
+
+
+def omitted_predictions(report, primary, table, scan):
+    """Preserve every complete trajectory, including routes with no free slot."""
+    paired, empty = ordered_views(report, primary)
+    models = {p: list(ft.locations(table, p)) for p in table[0]['g_rf']}
+    predictions = {}
+    for phase, idx in (('earliest', 0), ('latest', -1)):
+        fit = sorted([v[idx] for v in paired] + empty, key=lambda x: x['start'])
+        starts = [s['start'] for s in fit]
+        rows = []
+        for policy, path in gaps.solve(fit, models, True):
+            candidates = list(unused_slots(scan, starts, path, models[policy]))
+            rows.append(dict(policy=policy, route=[s[1:3] for s in path], candidates=candidates))
+        require(rows, 'no complete control and data trajectory')
+        predictions[phase] = rows
+    return predictions
+
+
+def rejected_data(report, primary, table, channels, ident):
+    """Test rejected views only after slot prediction. They never enter a fit."""
+    rejected = [v for v in primary['observations'] + report['edge_observations']
+                if v['status'] == 'bad_data']
+    rows = []
+    require(rejected, 'no rejected data views to audit')
+    for v in sorted(rejected, key=lambda r: r['start']):
+        require(v['channel'] == 1 and v['length'] == 324 and v['tx'] == v['empty'] == 0,
+                'outside CDC1 rejected view scope')
+        scan, centre = v['start'], v['centre_mhz']
+        predictions = omitted_predictions(report, primary, table, scan)
+        (rx1, _, left), (rx2, _, right) = [exact_adc(channels[ch], scan, centre, ident) for ch in (1, 2)]
+        require(all(rx1.get(k) == v[k] for k in ('status', 'header28', 'seed', 'length', 'crc24')),
+                'rejected ADC view not reproduced')
+        for paths in predictions.values():
+            for path in paths:
+                for slot in path['candidates']:
+                    slot['seed_matches'] = slot['seed'] == rx1['seed']
+                    slot['folded_bin_matches'] = (centre - slot['mhz']) % gaps.SCANS_US == 0
+        rows.append(dict(scan=scan, bin_mhz=centre, seed=rx1['seed'], rail_words=v['rail_words'],
+                         rx1=rx1['status'], rx2=rx2['status'], similarity=block_similarity(left, right),
+                         predictions=predictions, actual_direction=None))
+    return dict(iq_sha256=report['iq_sha256'], air_sha256=report['air_sha256'], rows=rows,
+                unique_tx_rf_rx=0, independent_mic_checks=0, sender_mic=None,
+                receiver_mic=None, status_8010_is_mic=None,
+                scope='Excluded data CRC failures. Timing predictions never validate a packet or direction.')
+
+
 def paired_position(samples, position, identity):
     """One row per saved timing option. Only booleans leave the word comparison."""
     require(samples.ndim==3 and samples.shape[1:]==(2,2), 'dual interleaved ADC required')
@@ -366,9 +436,10 @@ if __name__ == '__main__':
     diagnostic = parser.add_mutually_exclusive_group()
     diagnostic.add_argument('--cross-reference', type=Path, help='use the pinned FT1 reference on fixed ADC regions')
     diagnostic.add_argument('--cross-channel', action='store_true', help='compare both receivers at each exact start')
+    diagnostic.add_argument('--rejected-data', action='store_true', help='predict unused slots for failed data CRC views')
     args = parser.parse_args()
     trial = args.trial.absolute()
-    report = review(trial, args.air, args.workers, args.diagnose_agc)
+    report = review(trial, args.air, args.workers, args.diagnose_agc, rejected=args.rejected_data)
     if args.cross_reference:
         report = cross_check(trial, args.air, report, args.cross_reference)
     elif args.cross_channel:
