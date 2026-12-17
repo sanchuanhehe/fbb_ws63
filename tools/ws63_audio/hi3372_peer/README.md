@@ -3622,7 +3622,7 @@ python3 -B "$p/test_media_stages_exit.py"
 ```
 
 仅限该轮故障退出后仍处于原启动、没有新工作且探针空闲的方格板。
-`python3 -B "$p/media_stages_exit.py" reread` 会独占 HSLink，调用已固定的
+原 MEDIA_STAGES 的 `reread` 已用完。历史操作独占 HSLink，调用已固定的
 OpenOCD 和配置，短停主核，核对两份 72 B 代码标识和 46 个指定状态对象后
 恢复运行。地址及顺序来自原观察脚本。无 PMU 启动、复位、烧录、UART 命令、
 WS63 操作或 IQ 窗口。每次读取先对比，差异立即结束并尝试恢复。
@@ -3670,3 +3670,19 @@ E310 双路接收环境。只在仓库根目录使用，`p=tools/ws63_audio/hi33
   两端和仪器全部退出后才以 `media_observe.py retired "$t"` 暂停取证并恢复。
   `media_observe.py decode "$t"` 离线输出 JSON，首个未通过条件保留原值。
   独立报告真实协商、应用回调、清退与 RF。仪器读回和固件校验成功均不能代替交付。
+
+### AC2 故障退场复核
+
+复用上面的 Python、tclsh、OpenOCD 和已封存 AC2 目录。在仓库根目录运行
+`p=tools/ws63_audio/hi3372_peer` 和 `export PYTHONPATH=tools/ws63_audio:$p`。
+`python3 -B -m unittest test_media_stages_exit test_media_observe test_media_ac2`
+调用本地模拟和已存证据，不接触设备。无 --ac2 时仍复查 MEDIA_STAGES。
+
+- `python3 -B "$p/media_stages_exit.py" check --ac2` 离线复查原始清单、
+  同成员末笔冲突、取消、309 归还和原始隔离条件，输出 JSON。
+- 唯一硬件操作 `reread --ac2` 固定 HSLink 和 AC2 两个目录。独占后暂停主核、
+  读取 46 项和两个代码标识并恢复。仅写入本地
+  `artifacts/ws63-audio/hi3372-media-ac2-isolation-20261217/`。
+  禁止重复、切换地址或移动已有输出后重试。无复位、擦写或 UART 操作。
+- `python3 -B "$p/media_stages_exit.py" verify --ac2` 仅离线复验原件和实读
+  回执。若中断或不一致，保留原始目录和故障状态，优先确认主核已恢复。

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Frozen MEDIA_STAGES fault exit. Only 'reread' opens a probe, once, after installation."""
+"""Frozen MEDIA_STAGES and MEDIA_AC2 fault exits. Only 'reread' opens a probe, once, after installation."""
 import argparse
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
+from typing import NamedTuple
 import re
 import subprocess
 import sys
@@ -18,43 +19,63 @@ sys.path.insert(0,str(PEER))
 import media_observe as o
 from verify_evidence import digest
 
-TRIAL=ROOT/'artifacts/ws63-audio/hi3372-media-stages-20261217'
-OUT=TRIAL.parent/'hi3372-media-stages-isolation-20261217'
-OLD=TRIAL/'observed-3372'
-SEAL='bc94ad766bde16f1fb6d68893230617222e77c999a35300886301e2fa4b46fba'
-PLAN='2f3b9be085eb035aad603f2d00f39c1e7314492d58f0347317e4905621551a29'
-ENTRY='ccc4491b61e6bbf367878538b5c851f22fbe60945bc829166ca4df490a1fe5c8'
 need,fields=o.need,o.fields
 
 
-def _sealed():
-    manifest=TRIAL/'SHA256SUMS'
-    need(TRIAL==o.TRIAL and TRIAL.resolve()==TRIAL and o.sha(manifest)==SEAL and
-         manifest.stat().st_nlink==1 and o.sha(TRIAL/'plan.json')==PLAN and o.sha(o.g_entry(TRIAL))==ENTRY and
+class ExitWindow(NamedTuple):
+    trial: Path
+    out: Path
+    seal: str
+    plan: str
+    entry: str
+    files: int
+
+    @property
+    def prior(self):
+        return self.trial/'observed-3372'
+
+
+# Neither the archive, read set nor the destination is operator-selectable.
+STAGES=ExitWindow(o.TRIAL,o.ART/'hi3372-media-stages-isolation-20261217',
+    'bc94ad766bde16f1fb6d68893230617222e77c999a35300886301e2fa4b46fba',
+    '2f3b9be085eb035aad603f2d00f39c1e7314492d58f0347317e4905621551a29',
+    'ccc4491b61e6bbf367878538b5c851f22fbe60945bc829166ca4df490a1fe5c8',229)
+AC2=ExitWindow(o.AC2,o.ART/'hi3372-media-ac2-isolation-20261217',
+    'bf18bb6956d0107d30a44d5b23cbc3155f6b39f176550c78d7bc887e77df727e',
+    'eac71d4044737c9c85914f5dfe5cc3de71bb13e58af251e04dd113ddcf45b8be',
+    '6486b5877521662d4f792bd4a9ccb82476ee81f9c25ad286b3977676bf8eb3a7',202)
+
+
+def _sealed(window=STAGES):
+    manifest=window.trial/'SHA256SUMS'
+    need(window in (STAGES,AC2) and window.trial.resolve()==window.trial and o.sha(manifest)==window.seal and
+         manifest.stat().st_nlink==1 and o.sha(window.trial/'plan.json')==window.plan and o.sha(o.g_entry(window.trial))==window.entry and
          o.sha(o.TCL)==o.PINS[o.TCL],'wrong archive, plan or G observer')
     lines=manifest.read_text().splitlines()
-    files={TRIAL/name.removeprefix('./'):sha for sha,name in (line.split('  ',1) for line in lines)}
-    need(len(files)==len(lines)==229 and set(files)==set(p for p in TRIAL.rglob('*')
+    files={window.trial/name.removeprefix('./'):sha for sha,name in (line.split('  ',1) for line in lines)}
+    need(len(files)==len(lines)==window.files and set(files)==set(p for p in window.trial.rglob('*')
          if p!=manifest and (p.is_symlink() or not p.is_dir())),'changed sealed inventory')
     for p,sha in files.items():
         need(p.is_file() and p.resolve()==p and p.stat().st_nlink==1 and digest(p)==sha,
              'unsealed or shared evidence '+p.name)
 
 
-def _fault(r):
+def _fault(r, *, ac2=False):
     # Preserve the strict first-order rejection, including the post-DOWN unit.
     fields(r,normal_release=False,same_boot_reuse=False,media_pass=None,performance_eligible=False,
            errors={'order':'incomplete first two A4 calls or member return'})
+    suite='suite_both_ac2' if ac2 else 'suite_both_ac1'
     fields(r['fangge_checks'],same_member=True,open_member=True,dual_path=True,start_reply=True,
-           reverse_start=True,suite_binding=True,suite_both_ac1=True,first_order=False,retired=False,
-           member_credit=False,credit_snapshot=False,stop=False)
+           reverse_start=True,suite_binding=True,first_order=False,retired=False,
+           member_credit=False,credit_snapshot=False,stop=False,**{suite:True})
     fields(r['terminal_loss'],fault_remove=True,quarantine=True,a4_reconciled=True,disposition='not_exercised')
-    fields(r['media_completions'],seen=93,foreign=2,accepted=91,member_events=91,returns=91,raw_total=91,
-           paired=90,applied=90,conflict=1,balanced=False)
+    n=88 if ac2 else 91
+    fields(r['media_completions'],seen=n+2,foreign=2,accepted=n,member_events=n,returns=n,raw_total=n,
+           paired=n-1,applied=n-1,conflict=1,balanced=False)
     fields(r['loss_tail'],checked=1,returned=1,first_bad=0,reconciled=True)
     tail=r['credit_tail']
     fields(tail,consistent=True,order='down_before_event',delta_observed=True,down_reason=16)
-    for key,index,pending in (('down',181,1),('before',182,1),('after',183,0)):
+    for key,index,pending in (('down',2*n-1,1),('before',2*n,1),('after',2*n+1,0)):
         fields(tail['samples'][key],order=index,flags=171,pending=pending,credit=16-pending,row_conn=65535,row_state=0)
     fields(r['boundary'],complete=True,identity=dict(generation=1,conn=1,member=162,set=8,slot=0))
     for key in ('local_stop_exit','peer_stop_exit'):
@@ -75,26 +96,26 @@ def _fault(r):
          buffers=0,queued=0,inflight=0,completed=0,irq=0),'unsettled T pools')
 
 
-def check():
+def check(window=STAGES):
     """Only sealed files. No probe inventory, SDK operation, build or new trial."""
-    _sealed()
-    o.no_abort(TRIAL)
-    info=o.plan(TRIAL)
-    fields(o.get(TRIAL/'observe-exits.json'),fangge=0,ws63=0)
-    need(o.read(TRIAL/'rf.exit').strip()==b'0','missing RF exit')
-    fields(o.get(TRIAL/'passive-transition/result.json'),plan_sha256=PLAN,complete=True,restored=True)
-    t=TRIAL/'observe'
-    o.t._check_fault_exit(t,o.read(t/'result.json'),o.T_FULL)
-    uart,offset,quiet=o.t_window(TRIAL)
+    _sealed(window)
+    o.no_abort(window.trial)
+    info=o.plan(window.trial)
+    fields(o.get(window.trial/'observe-exits.json'),fangge=0,ws63=0)
+    need(o.read(window.trial/'rf.exit').strip()==b'0','missing RF exit')
+    fields(o.get(window.trial/'passive-transition/result.json'),plan_sha256=window.plan,complete=True,restored=True)
+    t=window.trial/'observe'
+    o.t._check_fault_exit(t,o.read(t/'result.json'),o.profile(window.trial).full)
+    uart,offset,quiet=o.t_window(window.trial)
     need(quiet=='connected_then_disconnected','missing T disconnect')
-    receipt=o.get(OLD/'result.json')
-    fields(receipt,**info,**o.window_witness(TRIAL,info,uart,offset),stage='retired',confirmed=True,
-           flash_sha256=o.FULL,t_flash_sha256=o.T_FULL,snapshot_verified=True,snapshot_exit=0,
+    receipt=o.get(window.prior/'result.json')
+    fields(receipt,**info,**o.window_witness(window.trial,info,uart,offset),stage='retired',confirmed=True,
+           flash_sha256=o.FULL,t_flash_sha256=o.profile(window.trial).full,snapshot_verified=True,snapshot_exit=0,
            g_parent_down=True,g_disconnect_reason=16,t_quiet=quiet,same_boot_reuse=False,
-           snapshot_log_sha256=o.log_proof(OLD,'retired'))
-    o.g.check_rx_base_retirement(OLD)
+           snapshot_log_sha256=o.log_proof(window.prior,'retired'))
+    o.g.check_rx_base_retirement(window.prior)
     def fetch(key):
-        return o.read(OLD/(key+'.bin'))
+        return o.read(window.prior/(key+'.bin'))
     fields(o.g.decode_connection(fetch('connection')),phase_name='disconnected',connected=1,disconnected=1,
            generation=1,connected_generation=1,conn_id=1,disconnect_id=1,address_sdk=o.T_ADDRESS,
            unmatched_callbacks=0,cleanup_timeout=0,disconnect_reason=16)
@@ -103,13 +124,13 @@ def check():
         row=decode(fetch(key))
         fields(row,generation=1,active=0)
         need(row.get('connection',row.get('conn'))==1,'crossed service owner')
-    _fault(o.analyse(fetch,uart[offset:]))
-    return dict(trial=TRIAL.name,manifest=SEAL,plan_sha256=PLAN,prior_receipt_sha256=o.sha(OLD/'result.json'),
+    _fault(o.analyse(fetch,uart[offset:],ac2=window==AC2),ac2=window==AC2)
+    return dict(trial=window.trial.name,manifest=window.seal,plan_sha256=window.plan,prior_receipt_sha256=o.sha(window.prior/'result.json'),
                 serial=o.g.PROBE,objects=46,code_witnesses=2,quarantine=True,normal_release=False,
                 same_boot_reuse=False,media_pass=False,snapshot_verified=False)
 
 
-def _program():
+def _program(window=STAGES):
     """Use only pinned declarations, guard and read/release body. No boot dispatcher."""
     text=o.read(o.TCL).decode()
     need(hashlib.sha256(text.encode()).hexdigest()==o.PINS[o.TCL],'changed G Tcl')
@@ -120,8 +141,8 @@ def _program():
     # A private, fresh folder. Stop on the first change, still in the stock release catch.
     prefix='''set stage isolation
 set out $::env(READOUT)
-set original [file join [file dirname $out] hi3372-media-stages-20261217 observed-3372]
-if {$out ne {@OUT@} || [file tail $out] ne "hi3372-media-stages-isolation-20261217" ||
+set original [file join [file dirname $out] @PRIOR@ observed-3372]
+if {$out ne {@OUT@} || [file tail $out] ne "@FOLDER@" ||
     [string length $::env(STAGES_EXIT)] != 32 || [info exists ::env(MEDIA_PREFLIGHT)] ||
     [file tail [file dirname $out]] ne "ws63-audio" ||
     $::env(PEER_STAGE) ne $stage || $::env(MEDIA_SIGNED) ne "@SIGNED@" ||
@@ -155,8 +176,9 @@ foreach core {acpu bt} {
             if {[retained_bytes [file join $out "$name.bin"]] ne [retained_bytes [file join $original "$name.bin"]]} {
                 error "changed retired object $name"
             }''')
-    need(re.fullmatch(r'[/a-zA-Z0-9._-]+',str(OUT)),'invalid Tcl path')
-    prefix=prefix.replace('@SIGNED@',o.SIGNED).replace('@OUT@',str(OUT))
+    need(re.fullmatch(r'[/a-zA-Z0-9._-]+',str(window.out)),'invalid Tcl path')
+    prefix=prefix.replace('@PRIOR@',window.trial.name).replace('@FOLDER@',window.out.name)
+    prefix=prefix.replace('@SIGNED@',o.SIGNED).replace('@OUT@',str(window.out))
     guard+='if {[dict get $before allhalted]} {error "unexpected prior halt"}\n'
     program=prefix+declarations+precheck+guard+'echo "STAGES_EXIT=$::env(STAGES_EXIT)"\n'+body+'\necho "PEER_STAGE_OK=$stage"\nshutdown\n'
     need(not any(s in guard+body for s in ('reset','PMU','boot','mww','mwb','write_memory')) and
@@ -164,33 +186,33 @@ foreach core {acpu bt} {
     return program.encode()
 
 
-def _compare(prior):
+def _compare(prior,window=STAGES):
     """The only admissible reread is the exact earlier state with a new probe trace."""
-    need(OUT.resolve()==OUT and OUT.is_dir(),'missing isolation folder')
-    operation=o.get(OUT/'operation.json')
+    need(window.out.resolve()==window.out and window.out.is_dir(),'missing isolation folder')
+    operation=o.get(window.out/'operation.json')
     entry=o.sha(SELF)
-    if OUT==o.ART/'hi3372-media-stages-isolation-20261217':
-        need(o.sha(OUT/'operation.json')=='12f18732301d0d2fee7211a1b64068bb20373fccd1949f71c16273478aef6d29',
+    if window.out==o.ART/'hi3372-media-stages-isolation-20261217':
+        need(o.sha(window.out/'operation.json')=='12f18732301d0d2fee7211a1b64068bb20373fccd1949f71c16273478aef6d29',
              'not the archived read operation')
         entry='e13ae75877c03b2c704907a7dbbba8143d4639ea60eb7430988bddc8c1462bde'
-    fields(operation,**prior,entry_sha256=entry,program_sha256=o.sha(OUT/'records.tcl'))
+    fields(operation,**prior,entry_sha256=entry,program_sha256=o.sha(window.out/'records.tcl'))
     nonce=operation['nonce']
-    need(re.fullmatch('[0-9a-f]{32}',nonce) and o.read(OUT/'records.tcl')==_program(),'invalid read lease')
-    log=o.log_proof(OUT,'isolation')
-    lines=o.read(OUT/'records.log').decode().splitlines()
+    need(re.fullmatch('[0-9a-f]{32}',nonce) and o.read(window.out/'records.tcl')==_program(window),'invalid read lease')
+    log=o.log_proof(window.out,'isolation')
+    lines=o.read(window.out/'records.log').decode().splitlines()
     events=[s.split('=')[0] for s in lines if s.startswith(('BEFORE=','STAGES_EXIT=','AFTER=','PEER_STAGE_OK='))]
     need(events==['BEFORE','STAGES_EXIT','AFTER','PEER_STAGE_OK'] and 'STAGES_EXIT='+nonce in lines,
          'wrong probe operation')
     def times(d):
         return [s.split()[4] for s in (d/'records.log').read_text().splitlines() if s.startswith('dumped ')]
-    stamps=times(OUT)
-    need(len(stamps)==48 and stamps not in (times(OLD),times(o.outdir(TRIAL,'idle'))),'copied read trace')
-    receipt=o.get(OLD/'result.json')
+    stamps=times(window.out)
+    need(len(stamps)==48 and stamps not in (times(window.prior),times(o.outdir(window.trial,'idle'))),'copied read trace')
+    receipt=o.get(window.prior/'result.json')
     hashes={}
     def same(filename,size):
-        p=OUT/filename
+        p=window.out/filename
         raw=o.read(p)
-        need(p.stat().st_nlink==1 and len(raw)==size and raw==o.read(OLD/filename),'changed '+filename)
+        need(p.stat().st_nlink==1 and len(raw)==size and raw==o.read(window.prior/filename),'changed '+filename)
         return hashlib.sha256(raw).hexdigest()
     for name,(_,_,size) in o.layout().items():
         hashes[name+'_sha256']=same(name+'.bin',size)
@@ -201,64 +223,66 @@ def _compare(prior):
     fields(receipt,**hashes)
     need(len(hashes)==48,'missing reread')
     return hashes,dict(prior,snapshot_verified=True,snapshot_log_sha256=log,
-                       operation_sha256=o.sha(OUT/'operation.json'),probe_exit=0)
+                       operation_sha256=o.sha(window.out/'operation.json'),probe_exit=0)
 
 
-def _inventory(final):
+def _inventory(final,window=STAGES):
     names={name+'.bin' for name in o.layout()}|{f'{c}-{s}-code-info.bin'
           for c in ('acpu','bt') for s in ('expected','live')}
     names.update(('operation.json','records.tcl','records.log','records-console.log'))
     if final:
         names.update(('result.json','isolation.json'))
-        if (OUT/'SHA256SUMS').exists():
+        if (window.out/'SHA256SUMS').exists():
             names.add('SHA256SUMS')
-    need(OUT.resolve()==OUT and OUT.is_dir() and {p.name for p in OUT.iterdir()}==names and
-         all(o.iq._file(p).stat().st_nlink==1 for p in OUT.iterdir()),'extra or shared output')
+    need(window.out.resolve()==window.out and window.out.is_dir() and {p.name for p in window.out.iterdir()}==names and
+         all(o.iq._file(p).stat().st_nlink==1 for p in window.out.iterdir()),'extra or shared output')
 
 
-def verify():
+def verify(window=STAGES):
     """Offline recheck of the isolated snapshot and its own receipts."""
-    _inventory(True)
-    hashes,proof=_compare(check())
-    fields(dict(result=o.get(OUT/'result.json'),isolation=o.get(OUT/'isolation.json')),result=hashes,isolation=proof)
+    _inventory(True,window)
+    hashes,proof=_compare(check(window),window)
+    fields(dict(result=o.get(window.out/'result.json'),isolation=o.get(window.out/'isolation.json')),result=hashes,isolation=proof)
     return proof
 
 
-def _installed():
-    need(Path.cwd()==ROOT and OUT.resolve()==OUT and
-         OUT==o.ART/'hi3372-media-stages-isolation-20261217','wrong installed exit path')
-    o.absent(OUT.parent,OUT.name)
+def _installed(window=STAGES):
+    need(Path.cwd()==ROOT and window.out.resolve()==window.out and
+         window==AC2 and window.out==o.ART/'hi3372-media-ac2-isolation-20261217','wrong installed exit path')
+    o.absent(window.out.parent,window.out.name)
+    need(hashlib.sha256(_program(window)).hexdigest()=='20fc992993e12515b0825f897b7ae83c0ac9c37dce85487f785ba08ecb6f20e9',
+         'unreviewed AC2 exit script')
     # Pinned binary, configuration, symbols, readback and loader receipts. All offline.
-    o.static_check(TRIAL)
-    info=o.board_inputs(TRIAL,o.plan(TRIAL)|o.prior()|o.g_install(TRIAL))
-    fields(o.get(OLD/'result.json'),**info,**o.raw_witness(TRIAL,'retired'))
+    o.static_check(window.trial)
+    info=o.board_inputs(window.trial,o.plan(window.trial)|o.prior(window.trial)|o.g_install(window.trial))
+    fields(o.get(window.prior/'result.json'),**info,**o.raw_witness(window.trial,'retired'))
 
 
-def reread():
+def reread(window=STAGES):
     """Explicit one-shot only. A failed attempt keeps its folder and cannot be retried."""
     need(SELF==PEER/'media_stages_exit.py','install reviewed module first')
-    need(OUT!=o.ART/'hi3372-media-stages-isolation-20261217','reread completed and sealed')
+    need(window is AC2,'reread completed and sealed')
     with o.SELF.open('rb') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        prior=check()
-        _installed()
-        program=_program()
+        prior=check(window)
+        _installed(window)
+        program=_program(window)
         nonce=os.urandom(16).hex()
         env=dict(PATH=os.environ['PATH'],LANG='C',LC_ALL='C',PEER_STAGE='isolation',
-                 READOUT=str(OUT),MEDIA_SIGNED=o.SIGNED,STAGES_EXIT=nonce)
+                 READOUT=str(window.out),MEDIA_SIGNED=o.SIGNED,STAGES_EXIT=nonce)
         o.g.require_free_retired_probe()
-        OUT.mkdir(mode=0o700)
+        window.out.mkdir(mode=0o700)
         for core in ('acpu','bt'):
             name=core+'-expected-code-info.bin'
-            with (OUT/name).open('xb') as f:
-                f.write(o.read(OLD/name))
-        script=OUT/'records.tcl'
+            with (window.out/name).open('xb') as f:
+                f.write(o.read(window.prior/name))
+        script=window.out/'records.tcl'
         with script.open('xb') as f:
             f.write(program)
-        o.once(OUT/'operation.json',dict(prior,nonce=nonce,entry_sha256=o.sha(SELF),
+        o.once(window.out/'operation.json',dict(prior,nonce=nonce,entry_sha256=o.sha(SELF),
                                         program_sha256=hashlib.sha256(program).hexdigest()))
-        args=o.g.probe_command(OUT/'records.log',script)
-        with (OUT/'records-console.log').open('xb') as log:
+        args=o.g.probe_command(window.out/'records.log',script)
+        with (window.out/'records-console.log').open('xb') as log:
             need(o.read(script)==program and script.stat().st_nlink==1,'changed Tcl')
             o.g.require_free_retired_probe()
             try:
@@ -266,16 +290,18 @@ def reread():
                     need(proc.wait(timeout=45)==0,'probe failed, confirm return to running')
             finally:
                 o.g.require_free_retired_probe()
-        _inventory(False)
-        need(check()==prior,'changed seal or parent')
-        hashes,proof=_compare(prior)
-        o.once(OUT/'result.json',hashes)
-        o.once(OUT/'isolation.json',proof)
-        return verify()
+        _inventory(False,window)
+        need(check(window)==prior,'changed seal or parent')
+        hashes,proof=_compare(prior,window)
+        o.once(window.out/'result.json',hashes)
+        o.once(window.out/'isolation.json',proof)
+        return verify(window)
 
 
 if __name__=='__main__':
     cli=argparse.ArgumentParser(description=__doc__)
     actions=dict(check=check,verify=verify,reread=reread)
     cli.add_argument('action',choices=actions)
-    print(json.dumps(actions[cli.parse_args().action](),indent=2))
+    cli.add_argument('--ac2',action='store_true',help='select the one frozen AC2 window')
+    args=cli.parse_args()
+    print(json.dumps(actions[args.action](AC2 if args.ac2 else STAGES),indent=2))

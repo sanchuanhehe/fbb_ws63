@@ -11577,7 +11577,8 @@ checks-02 下 51 项部署与回放检查通过，旧 AC1 离线退出 1，报�
 G 源实际运行 882673 µs，首末生成跨度 868564 µs，生成、受理均 88。
 T 首帧至本地停止 988178 µs，生成跨度 968567 µs，提交 98。各向正式有效交付、
 数字消费、补零、已交付尾帧取消均为 0。没有可评价内容、重复或时延的接收样本。
-不能将 88 和 98 都记为无线丢失。G 首两次提交路径次序不完整，G ICB 统计无交付。
+不能将 88 和 98 都记为无线丢失。G 首两次提交的局部次序已保存，整段归还
+存在冲突，严格首序检查未通过。G ICB 统计无交付。详见下文的原始首序复核。
 
 T 的 135 个 RXPD 中 44 个合格但全为空。另 91 个监督统计为 17 个 0x8001/0、
 71 个 0x8010/324、3 个 0x8008/324。首个可读非空拒收在事件 53，原始
@@ -11686,3 +11687,38 @@ done < "$a/hi3372-protection-iob-review-20261217/inputs.sha256"
 (cd "$a/hi3372-g-origin-review-20261217" && python3 -IB ac2.py | cmp - ac2.json)
 (cd "$a/hi3372-ac2-first-data-review-20261217" && python3 -B onset.py | cmp - onset.json)
 ```
+
+### 2026-12-17　MEDIA_AC2 归还次序复核和静止复读条件
+
+**更正局部次序。** 在 AC2 和 MEDIA_STAGES 实板档案的 observed-3372/ 下，
+76 B 的 tx-first-order.bin 逐字节相同，SHA-256
+4093f7951cc99c8c04f14df1cfd7ec2d2a34868c2d0a575f72e888e87e723c86。
+按 tx_handoff.py 的 A4O1 结构，偏移 36 起 10 个小端半字依次为
+0 1 2、1 4 5、3 1 1 0。本地 PSN 0 的进入/退出次序是 1/2，第一次匹配的
+成员事件排在 3，当时进入和退出各 1。PSN 1 在 4/5 进出。仅说明局部顺序。
+不能据此将完成事件分给某个 PSN，或把任一笔视为对端接收。
+
+原始 paired.json 的同成员、次数及首次事件检查为真，clean、deltas 为假。
+最后一笔之前 DOWN 序号 175，176/177 处 pending 1→0、credit 15→16。
+decode_first_order 的失败条件同时检查整段归还。保留 order_error、成员冲突、
+正常 RELEASE 失败和隔离状态。以下只读命令复现首序，原值不变。
+
+```sh
+a=artifacts/ws63-audio
+x=$a/hi3372-media-ac2-20261217/observed-3372/tx-first-order.bin
+cmp "$x" "$a/hi3372-media-stages-20261217/observed-3372/tx-first-order.bin"
+od -An -j36 -N20 -tu2 --endian=little "$x"
+jq '{order_error,checks:.media_completions.checks,tail:.credit_tail.samples}' "$a/hi3372-media-ac2-result-20261217/paired.json"
+```
+
+**只读窗口。** 冻结 AC2 原计划 eac71d4044737c9c85914f5dfe5cc3de71bb13e58af251e04dd113ddcf45b8be
+及上节 202 项原始清单。沿用 media_stages_exit.py，另行指定 --ac2，
+生成 Tcl 的 SHA-256 固定为 20fc992993e12515b0825f897b7ae83c0ac9c37dce85487f785ba08ecb6f20e9。
+与历史静止读取程序相比只替换来源和输出目录。仅方格 HSLink，一次短暂停核
+复读原 46 个对象和两个代码标识，首项不同即退出并尝试恢复。要求启动前探针
+和 P2 空闲、主核运行，结束主核运行，禁用网络调试端口。禁止重试、复位、
+烧录、业务收发、射频采样、变更任何保护字段或读取会话材料。
+即使相同也只能确认两个时间点的快照一致，不证明期间没有活动，不能解除隔离。
+
+主机 26 项通过，含 Tcl 模拟退出、归属、原始证据变更、重复执行拒绝、
+旧 MEDIA_STAGES 复验和 AC2 原封存输入核查。此处尚无二次实读结论。
