@@ -136,6 +136,67 @@ static audio_result phase_model(uint32_t anchor,uint32_t reference)
 #endif
     audio_iob_source_phase_budget b;return audio_iob_source_phase_measure(&request,&b);
 }
+#ifdef WS63_AUDIO_PCM_BODY_PSK4M
+/* Keep the accepted 320 B wire and actual resources. Only the separate
+ * shadow planner sees the high-format request. */
+static void source_gap_review(const ws63_radio_review_record *base)
+{
+    static ws63_radio_planner probe;
+    const unsigned deadline=1u<<AUDIO_ADMIT_DEADLINE;
+    assert(!(base->decisions[1].reasons&deadline));
+    static const struct {uint32_t tx,rx,alternative;int blocked;} cases[]={
+        {5000,5000,0,1}, {5000,5875,0,1}, {5000,6000,0,0},
+        {5000,10000,0,0}, {10000,5000,0,1}, {5000,5000,10000,0}, {5000,5000,5875,1}};
+    for(unsigned i=0;i<sizeof(cases)/sizeof(cases[0]);i++) {
+        audio_business_contract b=base->business;
+        for(unsigned d=0;d<2;d++) {
+            audio_business_direction *v=&b.direction[d];
+            v->sample_rate_hz=48000;v->valid_bits=24;v->channels=2;
+            v->deadline_us=30000;v->playout_target_us=10000;
+            v->period_us[0]=v->preferred_period_us=d?cases[i].rx:cases[i].tx;
+        }
+        if(cases[i].alternative) {
+            b.direction[1].period_count=2;b.direction[1].period_us[1]=cases[i].alternative;
+        }
+        memset(&probe,0,sizeof(probe));
+        const ws63_radio_review_input *in=&base->input;
+        assert(ws63_radio_planner_review(&probe,in,&b)==AUDIO_OK);
+        assert(ws63_radio_planner_finish(&probe,in->snapshot.peer_epoch,in->snapshot.configuration_epoch,
+            in->snapshot.captured_us,1)==AUDIO_OK);
+        const ws63_radio_review_record *r=&probe.records[0];
+        const ws63_radio_review_row *row=&r->rows[1];
+        const unsigned reasons=r->decisions[1].reasons;
+        assert(row->calls==b.direction[1].period_count && !row->feasible && !r->selected && !r->execution_authorized);
+        assert(reasons&(1u<<AUDIO_ADMIT_NATIVE));
+        assert((row->decision==AUDIO_ADMIT_CAPACITY || row->decision==AUDIO_ADMIT_RESOURCE) &&
+            (reasons&(1u<<row->decision)));
+#ifdef WS63_AUDIO_PCM_SOURCE_SLACK
+        /* Local RX is logical direction 1 even on T. A 10 ms alternative
+         * defeats this particular all-period bound, not the native refusal. */
+        assert(!!(reasons&deadline)==cases[i].blocked);
+#else
+        assert(!(reasons&deadline));
+#endif
+    }
+#ifdef WS63_AUDIO_PCM_SOURCE_SLACK
+    /* A favorable, aligned case at exactly the bound. Reuse the real
+     * placement test. Equality allows touching, not overlapping, RX. */
+    audio_iob_source_phase_request req={.opening_latest_us=10000,.cutoff_us=20000,
+        .blocked_begin_us=9000,.blocked_end_us=11500,.rx_earliest_us=15000,
+        .period_us=6000,.minimum_phase_us=250,.preferred_phase_us=2000,.quantum_us=125,
+        .source_work_us=3000,.handoff_us=500,.objective=AUDIO_SOURCE_PHASE_MAX_SLACK};
+    audio_iob_source_phase_budget fit;
+    assert(audio_iob_source_phase_measure(&req,&fit)==AUDIO_OK && fit.source_due_us==11500 &&
+        fit.rx_ready_us==15000 && fit.receive_slack_us==0);
+    --req.period_us;--req.rx_earliest_us;
+    assert(audio_iob_source_phase_measure(&req,&fit)==AUDIO_E_TIMEOUT);
+    req.period_us=5000;req.rx_earliest_us=14000;
+    /* Even zero projection width leaves less than the job needs. */
+    req.blocked_end_us=11000;
+    assert(audio_iob_source_phase_measure(&req,&fit)==AUDIO_E_TIMEOUT);
+#endif
+}
+#endif
 static audio_iob_service_timing open_model_channel(unsigned role,unsigned *initial_opens)
 {
     role_now=role;assert(role_now<2 && initial_opens);now=1000000;
@@ -170,6 +231,9 @@ static audio_iob_service_timing open_model_channel(unsigned role,unsigned *initi
     assert(audio_ws63_pcm_peer_supported(owner.ap,(uint8_t)role_now,&channel.native.wire));
     const ws63_radio_review_record *review=&channel.radio_planner.records[0];
     const ws63_radio_review_row *selected_phy=&review->rows[AUDIO_WS63_FRAME];
+#ifdef WS63_AUDIO_PCM_BODY_PSK4M
+    source_gap_review(review);
+#endif
     assert(review->input.tx_body_input && review->input.tx_maximum_sdu==323 &&
         selected_phy->frame_extent[role_now].body_bytes==323);
     assert(selected_phy->feasible && !review->selected && !review->execution_authorized && !selected_phy->quote.proofs &&

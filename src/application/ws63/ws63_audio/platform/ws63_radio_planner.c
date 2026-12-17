@@ -233,6 +233,22 @@ static audio_result frame_contract(const ws63_radio_review_input *in,uint16_t da
     }
     return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_PCM_SOURCE_SLACK
+/* Same declared +/- projection as source_window() and preceding dispatch
+ * exclusion as ws63_service_timing.c. The serialized job including handoff
+ * must fit after previous_latest + response and before next_earliest.
+ * Logical RX is direction 1 in either radio role. Check only the necessary
+ * width, never infer phase, cutoff, runtime response or chip capability. */
+static int no_host_window(const audio_business_contract *business)
+{
+    const audio_business_direction *rx=&business->direction[1];
+    if(!rx->enabled || !business->direction[0].enabled)return 0;
+    const uint32_t needed=AUDIO_WS63_PERIODIC_SOURCE_WORK_US+AUDIO_WS63_PERIODIC_HANDOFF_US+
+        AUDIO_WS63_PERIODIC_RESPONSE_US+2u*AUDIO_WS63_PERIODIC_CLOCK_US;
+    for(unsigned i=0;i<rx->period_count;i++)if(rx->period_us[i]>=needed)return 0;
+    return 1;
+}
+#endif
 audio_result ws63_radio_planner_review(ws63_radio_planner *p,const ws63_radio_review_input *in,
     const audio_business_contract *business)
 {
@@ -288,7 +304,16 @@ audio_result ws63_radio_planner_review(ws63_radio_planner *p,const ws63_radio_re
     record->result=audio_radio_review(business,candidates,count,&policy,&in->snapshot,in->snapshot.captured_us,
         ws63_radio_candidate_query,p,&p->selection);
     if(record->result==AUDIO_OK) {
+#ifdef WS63_AUDIO_PCM_SOURCE_SLACK
+        /* Only after normalization succeeds. Keep independent earlier
+         * rejections and do not charge another period's failure to this PHY. */
+        int blocked=in->tx_body_input && no_host_window(business);
+#endif
         for(unsigned i=0;i<count;i++) {
+#ifdef WS63_AUDIO_PCM_SOURCE_SLACK
+            if(blocked && candidates[i].bandwidth_mhz==4 && p->selection.candidate[i].evaluated)
+                p->selection.candidate[i].reasons|=1u<<AUDIO_ADMIT_DEADLINE;
+#endif
             if(p->native_body_blocked)p->selection.candidate[i].reasons|=1u<<AUDIO_ADMIT_NATIVE;
             p->selection.candidate[i].reasons|=record->decisions[i].reasons;
             record->decisions[i]=p->selection.candidate[i];

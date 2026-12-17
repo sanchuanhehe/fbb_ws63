@@ -600,3 +600,25 @@ cache/r1/credit/radio change or promotion is authorized by these results.
 High-format/low-latency/AUTO,per-zero identity,STOP drain/security/recovery/SLE,
 RF unique header ownership/third-party/calibrated E2E and all M0–M5 acceptance
 remain ACTIVE/incomplete. A correct model is not a working full audio system.
+
+### 2026-12-17　双向 PSK 4 MHz 的 Host 时间约束
+
+在 SOURCE_SLACK 的单任务串行模型下，上一份 RX 最晚投影加 2000 µs 到下一份
+RX 最早投影之间，必须能连续容纳 3000 µs 生成和 500 µs 交接。若按本地
+±250 µs 预算取满，两份 RX 的周期至少要 6000 µs。边界等于只说明宽度足够，
+仍须查具体相位、量化、父链、预留、无线和截止时间。零投影宽度下 5 ms
+仍少 500 µs。这是当前实现的限制，不能由此断言芯片不支持 5 ms。
+
+在平台业务预评审中，仅对已评估、双向、软件 BODY 的 4 MHz 档，当本地 RX
+的所有备选周期均短于上述预算时增加 AUDIO_ADMIT_DEADLINE 原因。G/T 的本地
+RX 都是逻辑方向 1。保留原先的第一拒因、物理层报价、资源判断及执行权限。
+该位是附加诊断，未启用实际 AUTO。已有较长备选时不以单个短周期否决整档。
+不能据此将 10 ms 现有失败归因为这个必要条件。
+
+主机验证用实际 C 评审和相位函数，覆盖 320 B、48 kHz/24 bit/双声道、非对称、
+多个备选、5875/6000 µs 和 6000/5999 µs。两个池配置各 23/23 通过。
+证据在 artifacts/ws63-audio 下的 gfsk4-host-gap-20261217（含旧实现各两项失败）
+和 psk4-host-budget-integrated-20261217，后者 SHA256SUMS 摘要为
+461ecf577f5d86fb812aa3672088ee1e9a8504baa8c9250c01473003621845bf。
+在仓库根将后者 verify.sh 复制到新的临时目录后用 bash 执行，可重建两组验证。
+未用本改动构建 SDK 或另做板测。此前 READY 不含本补丁。
