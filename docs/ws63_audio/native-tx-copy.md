@@ -3122,6 +3122,54 @@ python3 -B "$c/body_direction_ledger.py" "$c" --tx-frontier --split-clock-sample
 python3 -B "$v/witnesses.py" | cmp - "$v/witnesses.json"
 ```
 
+### 2026-12-17　BIN 两端 SDK 核验
+
+**构建通过，未部署。** 278956dedea4ed3757181cb119e556dc73288042。
+沿用 PRESENCE 两条 build_audio.py 命令，仅改输出名。两端均复查 SDK 清单、
+Controller 归档各成员内容、ELF、签名及 FWPKG 内的两个文件、地址、长度与校验。
+对比实板前版，只变动 ws63_native_work.c 和两份测试。两份候选和所有分析均在
+artifacts/ws63-audio/。保留现有两块板的 PRESENCE，未用本次构建覆盖回读。
+
+|项目|node1 对应 305 G|node2 对应 301 T|
+|---|---|---|
+|ELF SHA-256|20ddd66dae8902909f52a52c6823eb3465f070cc7061ce19e1ba1d0034486b2c|8dd1a5819312ab7cb5693bd296403b869c69742849904cc5992a99c056d62689|
+|签名应用 SHA-256|76b17c4d37a918f18b5d5953a5b24c0f192f9470d0dc2a5f447cebbf69553203|0a0dc262dd96c30df7d04bf425be2d440191fe8274b0a5cefde26cda91108448|
+|FWPKG SHA-256|099a05307ad28e5b3690ce0fd5e809a7fe1df3a7803452736f9707811cb279c7|37f4a4a828274d0d66a4ff5f10155fe88f663a6935aa4d973828a22982ebb818|
+|source_distribution_finish 入口|0x2a5c28|0x2a5ca8|
+|预检写入、累加读回|0x2a5dc0、0x2a5e1c|0x2a5e40、0x2a5e9c|
+
+两个入口各 606 B 指令已按 ELF 装载段、签名及反汇编复核。预检中内联一次
+分桶，更新循环通过 lbu 使用同一下标。原函数 518 B 和独立分类函数 88 B
+合计也是 606 B。函数自身栈帧从 128 B 降至 80 B，未发现追加压栈。
+此前优化的 audio_ws63_host_flush_submissions 保持 518 B，签名内容逐字节相同。
+比较脚本从上次的“扫描实现发生变化”改为要求本次扫描实现长度和字节完全一致，
+见 retain_scan.py、prior-stack-check.txt。未改变板端或交付判据。
+
+每端可比 60 条路径不变，各有 24 条未闭合。增量 .su 各 3 和 2 份。
+音频 SRAM 输入段 184804 B，其中可写 177820 B，未增加。不能由局部栈帧
+下降推定任务峰值下降，或把首次超时、接收准入、播放过期及 4 MHz 高格式
+列为已修复。未追加因果相同的板测或 IQ。下一次评估应分别检查当前源退出
+之后的 Host 余段和下一次唤醒，不将更早已完成的发送计入收益。
+
+|证据目录|项数|SHA256SUMS 的 SHA-256|
+|---|---|---|
+|build-host-relay-bin-node1-20261217|1442|a57cf508176cd373e754641bcc1c75ae85166793fdd84d71d00d613fc13f22bb|
+|build-host-relay-bin-node2-20261217|1441|c01f3e1014052d9ab2e5e470348de1079ba60ff8a1d2a6e5c2db12a6c7964d9b|
+|relay-bin-sdk-20261217|43|6512a6879593c656248707ebd1ac91306f763ae7037ecf3f53568b0262ad0381|
+
+构建原命令与次序见 pair.sh。pin.py 还要求源码身份、原回读和未用目录，
+原地重建将被拒绝。以下离线复核命令只需原件和 Python 3。
+
+```sh
+a=artifacts/ws63-audio
+d=$a/relay-bin-sdk-20261217
+for i in "$d" "$a"/build-host-relay-bin-node[12]-20261217; do
+    (cd "$i" && sha256sum --quiet -c SHA256SUMS) || exit 1
+done
+python3 -B "$d/bin_sites.py" | cmp - "$d/bin-receipts.json"
+python3 -B "$d/stack.py" | cmp - "$d/stack.json"
+```
+
 ### 2026-12-17　区分选组失败与发布过期，消除重复分桶
 
 **实板原判不变。** 复查 PRESENCE 封存 T301 的 ELF、签名及回读。UART 第
