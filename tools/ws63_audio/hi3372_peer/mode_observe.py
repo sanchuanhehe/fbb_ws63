@@ -21,7 +21,7 @@ TOOLS = ROOT/'tools/ws63_audio'
 ART = ROOT/'artifacts/ws63-audio'
 SETUP = ART/'hi3372-protection-setup-20261217'
 T_BUILD = ART/'build-fangge-parent-probe-309-20261217'
-PIN_IQ = 'fc659e467bf85b535ba63009d2fbaaa66e0b80c59b74c548e27485ef659b12d9'
+PIN_IQ = '081161f1c99465fc31358cc7d6c61dc3fd89c87365f7aeddbcf1059df709f5d4'
 IQ_DIR = TOOLS if SELF.parent == TOOLS/'hi3372_peer' else ART/'hi3372-mode-iq-20261217/source'
 if hashlib.sha256((IQ_DIR/'passive_transition.py').read_bytes()).hexdigest() != PIN_IQ:
     raise ValueError('parent-only receiver revision required')
@@ -59,7 +59,7 @@ PINS = {
     t.HS/'ws63.cfg':'b08f077260426dcad829dca1e9cb4d08955c7ccdf9a777453aa3060b9a8ff100',
     t.HS/'jlink.cfg':'a3f2d75edf6acb0b2c0f36067b429294e3ea52fc9623f390a2160579b2ff42fd',
     TOOLS/'configs/devices-coupler-rf.json':'db3e47d2e7bd318d20bfe777050b67c508d05923639d798992777adf490d10fc',
-    TOOLS/'hi3372_peer/observe_309.py':'ed73e58f1952e99e2da7b673b99837d55cdac91ca6707c2c066a5569fae1e3bb',
+    TOOLS/'hi3372_peer/observe_309.py':'c8888282700d5cc110df5ee0e969ef1f1b08d3d03afee61f4afed01e39c0657e',
     TOOLS/'hi3372_peer/observe_3372.py':'b6c9c25888fcc139b5108c1b949ad9328cf666012ecfc05543a139cda1388909',
     TOOLS/'hi3372_peer/loader_boot.py':'2653918a6718eb7a46fa8204ff92cc9c2caebfdbe82f56b66c9e51bb467da064',
     TOOLS/'hi3372_peer/rom_handshake.py':'df3066035ac4024c80d23c6762e73049823cf9fd35cf677a73ce0920d59cfe2f',

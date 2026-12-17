@@ -3585,3 +3585,24 @@ G 端脱离和两端的保护读数。不写正常 ack，不把失败改成成�
 G0 可以引用这份退出证据。G0 计划与命令位于
 `artifacts/ws63-audio/hi3372-protection-setup-20261217/continuation/`，
 被动采集申请改在方格启动后 2.4 秒，仍要求此时 309 尚未连接。
+
+#### G0 退出后的单轮加密媒体
+
+仅适用于 `artifacts/ws63-audio/hi3372-media-stages-20261217` 中的 2f3b9be0
+计划。根目录设置 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer`。
+依赖同批原始 ELF、已签名镜像、G0 回读、P2、原探针、OpenOCD 和 E310。
+`python3 -B tools/ws63_audio/hi3372_peer/media_observe.py check TRIAL` 离线
+核对 ELF、46 个对象、Tcl 与计划。TRIAL 为上述完整路径。
+
+- deploy_309.py media-preimage 在 CPU 运行时只读 AP1。方格安装仅允许原 G0
+  到该媒体配对，保留 1680 字节尾部。media_observe.py idle 短暂停读 G 端并恢复。
+- deploy_309.py media-install 复位并写 309 应用区，观察独立公告退场和完整回读。
+  media-check 只读证据。镜像、命令和读回均须匹配。
+- E310 就绪后 media_observe.py window 先等公告，observe_309.py 的
+  --label-status-parent-window 入口复位 T 并记录原始 UART。G 从实时报文确认
+  公告后仅复位一次。双路被动采集由真实连接回执加 450 ms 触发。
+- 两端与 IQ 进程结束后 media_observe.py retired 校验退场，短暂停读 G 并恢复。
+  decode 只读原始记录，输出 JSON。缺证留存，不能从程序返回 0 单独判断交付。
+- 复现时核对该阶段 Git 版本和 `hi3372-media-stages-setup-20261217` 的命令与
+  哈希，已用观察目录不可重启。历史父链档使用 1291cef0e。主机测试入口
+  `python3 -B -m unittest test_media_observe test_loader_media_stages test_deploy_309`。

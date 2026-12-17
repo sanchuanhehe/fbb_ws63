@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One CDC1 -> parent-only T install. G0 has no T write or reset operation."""
+"""Fixed 309 application installs, plus a read-only reuse for the second parent trial."""
 import argparse
 import fcntl
 import hashlib
@@ -39,13 +39,13 @@ ELF = 'b837986bfa5ea649a6439216ce615e868e5dae2cfc0199bf03be166ea51448b5'
 MANIFEST = 'e6fdf6853ad50b00fee178ffdb883d6c2f0dab42cb3e19b1c097533ed13382d1'
 FLASHER_SHA = '27d051eeefca072824837f659b84486fae336161c4ed003efc0c3f1e24c906be'
 PINS = {
-    TOOLS/'hi3372_peer/observe_309.py': 'ed73e58f1952e99e2da7b673b99837d55cdac91ca6707c2c066a5569fae1e3bb',
+    TOOLS/'hi3372_peer/observe_309.py': 'c8888282700d5cc110df5ee0e969ef1f1b08d3d03afee61f4afed01e39c0657e',
     TOOLS/'runtime_image.py': 'b02b55608c511870132230b87292304ef132693f0b40c0da5439aa2343447de3',
     TOOLS/'coupler_rf.py': '9328acd872cfda9b73652765cb3c2fe191cb2a9b0aaf694f1ddcc670d4577b01',
     TOOLS/'hardware_session.py': 'c3cf4883e44fb15871c09723c230d5adf82d7812f1b2ef14e51e84d42b2fe607',
     TOOLS/'configs/devices-coupler-rf.json': 'db3e47d2e7bd318d20bfe777050b67c508d05923639d798992777adf490d10fc',
     ROOT/'tools/iso_probe/serial_flash.py': '5b814cd713ae097add71ec473cef9f0aa188e296e6cc5e8270ae91fad47727e9',
-    IQ/'passive_transition.py': 'fc659e467bf85b535ba63009d2fbaaa66e0b80c59b74c548e27485ef659b12d9',
+    IQ/'passive_transition.py': '081161f1c99465fc31358cc7d6c61dc3fd89c87365f7aeddbcf1059df709f5d4',
     CDC/'check-owners.sh': '21dfa1e37421425f030dbece6add45306c1a919b852dd290700bf5e4e42942c7',
     CDC/'flash309/metadata.json': '9d3c792814f0886a4d6c00013a57bf8e40b9082055f0afde1375dbea633a3e2d',
     CDC/'readback309/result.json': '39e1963c2124fa2bcc1a8d84e7df45d9d2fe7b5da3ecf1e2e9f11f1c4386ad99',
@@ -92,7 +92,22 @@ import observe_309 as t
 import coupler_rf as rf
 
 
-def images():
+MEDIA = ART / 'hi3372-media-stages-20261217'
+MEDIA_BUILD = ART / 'build-fangge-media-309-ccm-stages-20261217'
+MEDIA_AFTER = '9178f01e40818103d23ffa92f97c601955f07752566386bcecda1eb3696d2748'
+MEDIA_DESCRIPTION = 'FangGe protected 309 T AC1 with three CCM selector boundaries'
+
+
+def target(trial):
+    if trial == MEDIA:
+        import media_observe as g
+        check(g.TRIAL == MEDIA and g.T == MEDIA_BUILD and g.T_FULL == MEDIA_AFTER, 'different media pair')
+        return MEDIA_BUILD, g.T_SIGN, g.T_PKG, 1662464, AFTER, MEDIA_AFTER
+    check(trial in G_FULL, 'unknown deployment')
+    return BUILD, IMAGE, PACKAGE, LENGTH, BEFORE, AFTER
+
+
+def images(trial=None):
     check(HERE == TOOLS/'hi3372_peer' and t.ROOT == ROOT and t.SERIAL == SERIAL,
           'wrong workspace or serial')
     check(iq.TRIALS == ART and Path(iq.__file__) == IQ/'passive_transition.py', 'wrong profile')
@@ -100,34 +115,57 @@ def images():
     prior = t.verified_announcer(CDC)
     match(prior, verified_scope=SCOPE, readback_sha256=BEFORE)
     old = read(CDC/'readback309/application.bin', BEFORE)
-    m = json.loads(read(BUILD/'manifest.json', MANIFEST))
+    media = trial == MEDIA
+    build, image, package, length, before, after = target(G1 if trial is None else trial)
+    manifest = '8df28515ef1f9985b7dc27f600ac0d1b23a7d34771c7644a0ff913d59415991e' if media else MANIFEST
+    m = json.loads(read(build/'manifest.json', manifest))
     match(m, entry='ws63-audio', control_node=2, device_server_version=2,
           device_server_peer_sdk_order='eeef339b8d5c', device_server_address_sdk_order='026300000309',
-          parent_protection_probe_version=1, vendor_ac1_version=1, query_native_auth=True,
+          vendor_ac1_version=1, query_native_auth=True,
           pcm_secure_experiment=True, query_responder_passive_mtu=True)
-    argv = json.loads(read(BUILD/'driver-command.json',
-                           '4d7acdcf613f0167178caa7efc1733e9b049e58def9ed1ed6d3dad0e225b67ed'))['argv']
-    check(argv[-2:] == ['--vendor-ac1', '--parent-protection-probe'], 'not the parent probe')
+    if media:
+        import media_observe as g
+        match(m, vendor_ccm_selector_version=2, pcm_receive_cache_ms=60, query_media=True,
+              vendor_iv_last_version=1, vendor_rxpd_window_version=1, vendor_b2_map_version=1,
+              vendor_tx_retire_version=1, pcm_body_transport_version=0)
+        old = read(G0/'readback309/application.bin', before)
+        driver = 'bfd1499dc094c12c9b1eaec500624ac49c0fc420bfb25c0c3b15bc928ccef726'
+        elf, flag = g.T_ELF, '--vendor-ccm-selector'
+    else:
+        match(m, parent_protection_probe_version=1)
+        driver = '4d7acdcf613f0167178caa7efc1733e9b049e58def9ed1ed6d3dad0e225b67ed'
+        elf, flag = ELF, '--parent-protection-probe'
+    argv = json.loads(read(build/'driver-command.json', driver))['argv']
+    check(argv[-2:] == ['--vendor-ac1', flag], 'wrong diagnostic entry')
 
     def artifact(name, digest):
-        data = read(BUILD/name, digest)
+        data = read(build/name, digest)
         check(m['files'][name] == dict(size=len(data), sha256=digest), f'manifest mismatch {name}')
         return data
 
-    artifact('ws63-audio.elf', ELF)
+    artifact('ws63-audio.elf', elf)
     audit = json.loads(artifact('query-responder-link-audit.json',
                                 'adb5f64998168d225f84ee94cc9fb25b0f848016cd9a336f4a342360ba7ab7fe'))
     check(audit and all(v is True for v in audit.values()), 'link audit failed')
-    raw, package = artifact(APP, IMAGE), artifact(PKG, PACKAGE)
-    check(len(raw) == LENGTH and rf.peer_announcer_interval(len(raw)) == tuple(SCOPE)
-          and package.count(raw) == 1 and package.find(raw) == 31940 and len(package) == 1693140,
+    raw, package = artifact(APP, image), artifact(PKG, package)
+    check(len(raw) == length and rf.peer_announcer_interval(len(raw)) == tuple(SCOPE)
+          and package.count(raw) == 1 and package.find(raw) == 31940 and len(package) == length + 31956,
           'unexpected application package or sector range')
     new = raw.ljust(SPAN, b'\xff')
-    check(sha(new) == AFTER and len(old) == SPAN and old[LENGTH:] == new[LENGTH:], 'bad pad or predecessor')
+    check(sha(new) == after and len(old) == SPAN and old[length:] == new[length:], 'bad pad or predecessor')
     return old, new
 
 
 def plan(trial):
+    if trial == MEDIA:
+        import media_observe as g
+        record = document(MEDIA/'plan.json')
+        match(record, media_t_deploy_sha256=sha(read(HERE/'deploy_309.py')),
+              t_entry_sha256=sha(read(HERE/'observe_309.py')), g_entry_sha256=sha(read(g.SELF)),
+              tcl_sha256=sha(read(g.TCL)), iq_entry_sha256=sha(read(IQ/'passive_transition.py')),
+              ws63_preimage_sha256=AFTER)
+        iq._media_plan(record)
+        return g.plan(trial)['plan_sha256']
     check(trial in G_FULL and trial.resolve() == trial, 'unexpected trial')
     data = read(trial/'plan.json')
     if trial == G1 and iq.closed_integrity_trial(trial):
@@ -163,6 +201,16 @@ def unstarted(trial):
 
 
 def ready(trial, idle=True):
+    if trial == MEDIA:
+        import media_observe as g
+        g.no_abort(trial)
+        absent(*(trial/name for name in ('observe', 'observed-3372', 'passive-transition', 'media-retired')))
+        prior = g.prior()
+        if idle:
+            base = g.plan(trial) | prior | g.g_install(trial)
+            match(document(trial/'hi3372-boot-records/result.json'), **base, stage='idle',
+                  confirmed=True, snapshot_exit=0, snapshot_verified=True, **g.raw_witness(trial, 'idle'))
+        return plan(trial)
     unstarted(trial)
     if idle:
         g_proof(trial, 'idle')
@@ -214,8 +262,8 @@ def boot_status(data):
                 primary_requests=0, uart_sha256=sha(data), confirmed=True)
 
 
-def collect_boot(binding):
-    out = G1/'boot309'
+def collect_boot(binding, trial):
+    out = trial/'boot309'
     out.mkdir(mode=0o700)
     s = t.Session(out, coupler_rf=True)
     s.mapping = {SERIAL: s.mapping[SERIAL]}
@@ -226,15 +274,22 @@ def collect_boot(binding):
     t.receipt(out/'result.json', dict(**status, plan_sha256=binding))
 
 
-def verify_boot():
-    directory = G1/'boot309'
+def verify_boot(trial):
+    directory = trial/'boot309'
     result = document(directory/'result.json')
-    match(result, **boot_status(read(directory/f'{SERIAL}.uart.bin')), plan_sha256=plan(G1))
+    match(result, **boot_status(read(directory/f'{SERIAL}.uart.bin')), plan_sha256=plan(trial))
     check(document(directory/'timeline.json') == [], 'non-passive boot capture')
     check(document(directory/'devices.json') == {SERIAL: rf.mapping()[SERIAL]}, 'wrong boot UART')
 
 
-def flash_identity(binding):
+def flash_identity(binding, trial):
+    if trial == MEDIA:
+        _, image, package, _, before, after = target(trial)
+        return dict(serial=SERIAL, entry='ws63-audio', image_sha256=image, package_sha256=package,
+                    peer_announcer=True, application_begin=SCOPE[0], application_end=SCOPE[1],
+                    candidate_and_package_contract=MEDIA_DESCRIPTION, media_stages_version=1,
+                    vendor_ccm_selector_version=2, plan_sha256=binding, flasher_sha256=FLASHER_SHA,
+                    preimage_sha256=before, expected_readback_sha256=after)
     return dict(serial=SERIAL, entry='ws63-audio', image_sha256=IMAGE, package_sha256=PACKAGE,
                 peer_announcer=True, application_begin=SCOPE[0], application_end=SCOPE[1],
                 candidate_and_package_contract='FangGe passive 309 T AC1 isolated parent protection probe v1',
@@ -242,28 +297,32 @@ def flash_identity(binding):
                 preimage_sha256=BEFORE, expected_readback_sha256=AFTER)
 
 
-def verify_flash():
-    out = G1/'flash309'
+def verify_flash(trial):
+    check(trial in (G1, MEDIA), 'no installation defined here')
+    build, image, package, length, _, _ = target(trial)
+    out = trial/'flash309'
     meta = document(out/'metadata.json')
-    match(meta, **flash_identity(plan(G1)), reset_exit=0, flash_exit=0, phase='finished', terminal=True)
+    match(meta, **flash_identity(plan(trial), trial), reset_exit=0, flash_exit=0, phase='finished', terminal=True)
     old = document(CDC/'flash309/metadata.json')
     check(meta.get('reset') == old['reset'] and not meta.get('coupler_rf'), 'wrong reset or unrelated mode')
     check(document(out/'devices.json') == rf.mapping(), 'changed device mapping')
     flash = meta['flash']
     check(flash[:2] == old['flash'][:2] and re.fullmatch(r'/dev/ttyUSB[0-9]+', flash[2])
-          and flash[3:] == old['flash'][3:-1] + [str(BUILD/PKG)], 'wrong serial package command')
+          and flash[3:] == old['flash'][3:-1] + [str(build/PKG)], 'wrong serial package command')
     reset = read(out/'reset.log').splitlines()
     check([s for s in reset if s.startswith(b'RESET_')] == [b'RESET_ASSERTED', b'RESET_RELEASED'], 'reset proof')
     log = read(out/'flash.log')
     check(b'CRC verification passed' in log and b'Found 2 partition(s)' in log
-          and b'ws63-audio-sign.bin @ 0x00230000 (1661184 bytes)' in log
+          and f'ws63-audio-sign.bin @ 0x00230000 ({length} bytes)'.encode() in log
           and b'Flashing completed successfully!' in log, 'missing successful application flash log')
 
 
-def serial_install(binding):
+def serial_install(binding, trial):
     """The fixed serial_flash.py reset/flash transaction, with only the new FWPKG pair admitted."""
-    out = G1/'flash309'
-    absent(out, G1/'readback309', G1/'boot309')
+    check(trial in (G1, MEDIA), 'no installation defined here')
+    build, image, package, length, _, _ = target(trial)
+    out = trial/'flash309'
+    absent(out, trial/'readback309', trial/'boot309')
     old = json.loads(read(CDC/'flash309/metadata.json', PINS[CDC/'flash309/metadata.json']))
     # The exact CDC1 reset command and first/last serial options are retained.
     reset = old['reset']
@@ -271,16 +330,16 @@ def serial_install(binding):
     for exe in (FLASHER, t.HS/'openocd'):
         check(os.access(exe, os.X_OK), f'not executable: {exe}')
     read(FLASHER, FLASHER_SHA)
-    read(BUILD/APP, IMAGE)
-    read(BUILD/PKG, PACKAGE)
-    verify_ap1(G1, True)
-    check(ready(G1) == binding, 'G1 plan changed')
+    read(build/APP, image)
+    read(build/PKG, package)
+    verify_ap1(trial, True)
+    check(ready(trial) == binding, 'trial plan changed')
     owner_guard()
     out.mkdir(mode=0o700)
     port = Path(rf.mapping(out)[SERIAL]['uart']).resolve(strict=True)
     check(port.is_char_device() and re.fullmatch('/dev/ttyUSB[0-9]+', str(port)), 'unexpected T UART')
-    flash = old['flash'][:2] + [str(port)] + old['flash'][3:-1] + [str(BUILD/PKG)]
-    meta = dict(**flash_identity(binding), reset=reset, flash=flash, phase='prepared', terminal=False)
+    flash = old['flash'][:2] + [str(port)] + old['flash'][3:-1] + [str(build/PKG)]
+    meta = dict(**flash_identity(binding, trial), reset=reset, flash=flash, phase='prepared', terminal=False)
 
     def save():
         t.receipt(out/'metadata.json', meta)
@@ -308,34 +367,38 @@ def serial_install(binding):
                 save()
     check(meta['reset_exit'] == meta['flash_exit'] == 0, 'failed reset or transfer, stop here')
     print('309 transfer ended, listening passively to the first boot for 30 seconds', flush=True)
-    collect_boot(binding)
-    verify_boot()
-    verify_flash()
+    collect_boot(binding, trial)
+    verify_boot(trial)
+    verify_flash(trial)
 
 
 def ap1_receipt(trial, pre, nonce, binding, data, log, rc, expected):
+    _, _, _, length, _, _ = target(trial)
+    origin = (G0 if pre else MEDIA) if trial == MEDIA else (CDC if pre else G1)
     lines = log.decode(errors='replace').splitlines()
     events = [line for line in lines if line.startswith(('CODE_BEGIN=', 'CODE_END=', 'READBACK_FAILED='))
               or re.match(r'[A-Z0-9_]+_AP1=', line)]
-    good = (type(rc) is int and rc == 0 and events == ['CODE_BEGIN=running', marker(pre, binding, nonce),
+    good = (type(rc) is int and rc == 0 and events == ['CODE_BEGIN=running', marker(pre, binding, nonce, trial),
                                                      'CODE_END=running']
             and lines.count('Dump image success!') == 1 and 'READBACK_FAILED' not in '\n'.join(lines))
-    return dict(serial=SERIAL, scope=SCOPE, bytes_read=len(data), signed_image_length=LENGTH,
-                same_signed_image=data[:LENGTH] == expected[:LENGTH],
-                erased_pad=data[LENGTH:] == b'\xff'*(SPAN-LENGTH),
+    return dict(serial=SERIAL, scope=SCOPE, bytes_read=len(data), signed_image_length=length,
+                same_signed_image=data[:length] == expected[:length],
+                erased_pad=data[length:] == b'\xff'*(SPAN-length),
                 whole_range_matches=data == expected, sha256_read=sha(data),
-                cpu_running_before_and_after=good, original_309_deployment=(CDC if pre else G1).name,
+                cpu_running_before_and_after=good, original_309_deployment=origin.name,
                 plan_sha256=binding, nonce=nonce, log_sha256=sha(log), trial=trial.name,
                 original_match=data == expected if pre else False, openocd_exit=rc)
 
 
-def marker(pre, binding, nonce):
+def marker(pre, binding, nonce, trial=None):
     check(re.fullmatch('[a-f0-9]{32}', nonce), 'bad nonce')
+    if trial == MEDIA:
+        return f'MEDIA_STAGES_{"PREIMAGE_" if pre else ""}AP1={binding}-{nonce}'
     return f'PARENT_{"PREIMAGE" if pre else "PROBE"}_AP1={binding}-{nonce}'
 
 
 def ap1_dir(trial, pre):
-    check(trial in G_FULL and (not pre or trial == G1), 'only G1 has a T preimage')
+    check(trial == MEDIA or (trial in G_FULL and (not pre or trial == G1)), 'no T preimage for reuse')
     return trial/('preimage309' if pre else 'readback309')
 
 
@@ -349,13 +412,13 @@ def expected_cfg(out, tag):
 def verify_ap1(trial, pre):
     out = ap1_dir(trial, pre)
     binding = plan(trial)
-    expected = images()[int(not pre)]
+    expected = images(trial)[int(not pre)]
     result = document(out/'result.json')
-    tag = marker(pre, binding, result['nonce'])
+    tag = marker(pre, binding, result['nonce'], trial)
     check(read(out/'readback.cfg') == expected_cfg(out, tag), 'unexpected AP1 command file')
     check(document(out/'command.json') == [str(t.HS/'openocd'), '-s', str(t.HS), '-f', str(out/'readback.cfg')],
           'unexpected AP1 command')
-    data = read(out/'application.bin', BEFORE if pre else AFTER)
+    data = read(out/'application.bin', sha(expected))
     proof = ap1_receipt(trial, pre, result['nonce'], binding, data, read(out/'openocd.log'), 0, expected)
     match(result, **proof)
     check(proof['whole_range_matches'] and proof['cpu_running_before_and_after'], 'failed AP1 evidence')
@@ -365,12 +428,12 @@ def verify_ap1(trial, pre):
 def ap1(trial, pre, binding):
     out = ap1_dir(trial, pre)
     absent(out)
-    expected = images()[int(not pre)]
+    expected = images(trial)[int(not pre)]
     check(ready(trial, idle=not pre) == binding, 'plan changed')
     owner_guard()
     out.mkdir(mode=0o700)
     nonce = secrets.token_hex(16)
-    tag = marker(pre, binding, nonce)
+    tag = marker(pre, binding, nonce, trial)
     command = t.ap1_read_command(SERIAL, {'application': (SCOPE[0], SPAN)}, out, read_commands=('echo '+tag,))
     check(read(out/'readback.cfg') == expected_cfg(out, tag), 'unexpected AP1 command file')
     t.receipt(out/'command.json', command)
@@ -386,9 +449,24 @@ def ap1(trial, pre, binding):
     print(json.dumps(verified, sort_keys=True), flush=True)
 
 
+def media_receipt(trial):
+    check(trial == MEDIA, 'unexpected media trial')
+    import media_observe as g
+    g.no_abort(trial)
+    g.board_inputs(trial, g.plan(trial) | g.prior() | g.g_install(trial))
+    verify_ap1(trial, True)
+    verify_flash(trial)
+    verify_boot(trial)
+    verify_ap1(trial, False)
+    _, image, package, _, _, after = target(trial)
+    return dict(image=image, package_sha256=package, candidate_and_package_contract=MEDIA_DESCRIPTION,
+                verified_scope=SCOPE, readback_sha256=after)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('step', choices=['verify', 'preimage', 'install', 'reuse', 'check-g1', 'check-g0'])
+    parser.add_argument('step', choices=['verify', 'preimage', 'install', 'reuse', 'check-g1', 'check-g0',
+                                           'media-preimage', 'media-install', 'media-check'])
     step = parser.parse_args().step
     images()
     if step == 'verify':
@@ -398,8 +476,8 @@ def main():
         return
     if step in ('check-g1', 'check-g0'):
         verify_ap1(G1, True)
-        verify_flash()
-        verify_boot()
+        verify_flash(G1)
+        verify_boot(G1)
         verify_ap1(G1, False)
         if step == 'check-g0':
             verify_ap1(G0, False)
@@ -408,6 +486,17 @@ def main():
     os.umask(0o077)
     with (HERE/'deploy_309.py').open('rb') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if step.startswith('media-'):
+            if step == 'media-check':
+                print(json.dumps(media_receipt(MEDIA), sort_keys=True))
+                return
+            before = step == 'media-preimage'
+            binding = ready(MEDIA, idle=not before)
+            absent(MEDIA/'readback309', MEDIA/'flash309', MEDIA/'boot309')
+            if not before:
+                serial_install(binding, MEDIA)
+            ap1(MEDIA, before, binding)
+            return
         trial = G0 if step == 'reuse' else G1
         binding = ready(trial, idle=step != 'preimage')
         absent(trial/'readback309')
@@ -417,10 +506,10 @@ def main():
             return
         verify_ap1(G1, True)
         if step == 'install':
-            serial_install(binding)
+            serial_install(binding, G1)
         else:
-            verify_flash()
-            verify_boot()
+            verify_flash(G1)
+            verify_boot(G1)
             verify_ap1(G1, False)
         ap1(trial, False, binding)
 

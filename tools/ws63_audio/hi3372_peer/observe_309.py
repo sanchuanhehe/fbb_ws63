@@ -1563,8 +1563,30 @@ def require_peer_gate(trial):
         raise ValueError("missing or stale FangGe pre-init proof")
 
 
+def media_ready(trial, output, live):
+    """Arm just one encrypted READY/START after both application spans and peer owner verify."""
+    import deploy_309 as dep
+    import media_observe as g
+    if trial != dep.MEDIA or output != trial/'observe' or not live:
+        raise ValueError("wrong staging capture or scope")
+    verified = dep.media_receipt(trial)
+    g.no_abort(trial)
+    og = trial/'observed-3372'
+    gate = dep.document(og/'tcl-preflight.json')
+    now = time.monotonic_ns()
+    dep.match(gate, window=trial.name, flags='media-stages-1', tcl_sha256=g.sha(g.TCL), signed=g.SIGNED,
+              stage='before-init', plan_sha256=g.sha(trial/'plan.json'))
+    armed = dep.document(og/'armed')
+    if type(armed) is not int or armed != gate['armed_ns'] or not 0 <= now-armed < 35_000_000_000:
+        raise ValueError('stale G media preflight')
+    dep.absent(og/'result.json', og/'window.json', og/'mode-g-start.json')
+    return verified
+
+
 def capture(trial, output, label_status_parent_window=False):
-    if trial.name in (TX_WIRE_TRIAL, CCM_DUAL_TRIAL):
+    from passive_transition import MEDIA_TRIAL
+    media = trial.name == MEDIA_TRIAL
+    if trial.name in (TX_WIRE_TRIAL, CCM_DUAL_TRIAL, MEDIA_TRIAL):
         from passive_transition import require_armed
         require_armed(trial)
     if trial.name in (*MEMBER_WINDOWS, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
@@ -1574,18 +1596,24 @@ def capture(trial, output, label_status_parent_window=False):
                        REJECT_TRIAL, MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL, *TX_PD_WINDOWS)
             and (not label_status_parent_window or output != trial / "observe")):
         raise ValueError("map ingress requires its own live parent boundary capture")
-    verified = verified_announcer(trial)
+    verified = (media_ready(trial, output, label_status_parent_window) if media
+                else verified_announcer(trial))
     if not output.is_relative_to(ROOT / "artifacts/ws63-audio"):
         raise ValueError("capture must be under artifacts/ws63-audio")
     output.mkdir(exist_ok=False)
     session = Session(output, coupler_rf=True)
     session.mapping = {SERIAL: session.mapping[SERIAL]}
     (output / "devices.json").write_text(json.dumps(session.mapping, indent=2) + "\n")
-    policy = capture_policy((verified["image"], verified["package_sha256"]))
+    policy = (dict(source_seconds=None, window_seconds=30, query_media=True, nominal_source_ms=3000)
+              if media else capture_policy((verified["image"], verified["package_sha256"])))
     state = dict(serial=SERIAL, **verified, **policy, start_seen=False)
     status_marks = {}
     try:
         with session, (output / "reset.log").open("xb") as log:
+            if media:
+                require_armed(trial)
+                if (trial/'media-abort.json').exists():
+                    raise RuntimeError("cancelled before reset")
             args = reset_command(HS, SERIAL, capture_boundary=True, coupler_rf=True)
             with subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT) as reset:
                 log_path = output / "reset.log"
@@ -1609,6 +1637,8 @@ def capture(trial, output, label_status_parent_window=False):
                     started = data.find(ANNOUNCE, boot)
                     if started >= 0:
                         state["start_seen"] = True
+                        if media:
+                            session.logs[SERIAL].flush()
                         receipt(output / "announce-request.json", dict(
                             serial=SERIAL, receipt_monotonic_ns=time.monotonic_ns(),
                             uart_offset=started, text=ANNOUNCE.decode(),
