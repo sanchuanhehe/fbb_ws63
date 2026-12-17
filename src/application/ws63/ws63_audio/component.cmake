@@ -673,11 +673,34 @@ if("$ENV{WS63_AUDIO_QUERY_PEER_CONTROL}" STREQUAL "1")
                         ${WS63_AUDIO_DIR}/app/audio_service_session.c
                  APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_PEER_CONTROL=1)
 endif()
+if("$ENV{WS63_AUDIO_VENDOR_AC2}" STREQUAL "1")
+    if("$ENV{WS63_AUDIO_VENDOR_AC1}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_GFSK2M_AC1}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PARENT_PROTECTION_PROBE}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_WRONG_KEY_ROLE}" STREQUAL "" OR
+       NOT "$ENV{WS63_AUDIO_CONTROL_NODE}" STREQUAL "2")
+        message(FATAL_ERROR "Stock AC2 requires the isolated, fully protected 309 follower")
+    endif()
+    foreach(required VENDOR_CCM_SELECTOR PARENT_AUTH QUERY_NATIVE_AUTH QUERY_NATIVE_OPEN
+                     PCM_SECURE QUERY_RESPONDER_PASSIVE_MTU QUERY_SOURCE_CONFIG)
+        if(NOT "$ENV{WS63_AUDIO_${required}}" STREQUAL "1")
+            message(FATAL_ERROR "Stock AC2 requires WS63_AUDIO_${required}")
+        endif()
+    endforeach()
+    set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_hci_owner.c
+                        ${WS63_AUDIO_DIR}/platform/ws63_parent_auth.c
+                 APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_AC2=1)
+endif()
 if("$ENV{WS63_AUDIO_VENDOR_CCM_SELECTOR}" STREQUAL "1")
     if("$ENV{WS63_AUDIO_VENDOR_PARENT_IV}" STREQUAL "1")
         message(FATAL_ERROR "CCM selector observations require normal child initialization")
     endif()
-    foreach(required VENDOR_INSTALL QUERY_MEDIA QUERY_PEER_CONTROL VENDOR_AC1 VENDOR_IV_LAST
+    if("$ENV{WS63_AUDIO_VENDOR_AC2}" STREQUAL "1")
+        set(ccm_suite VENDOR_AC2)
+    else()
+        set(ccm_suite VENDOR_AC1)
+    endif()
+    foreach(required VENDOR_INSTALL QUERY_MEDIA QUERY_PEER_CONTROL ${ccm_suite} VENDOR_IV_LAST
                      VENDOR_RXPD_WINDOW VENDOR_TX_RETIRE VENDOR_B2_MAP VENDOR_INSTALL_CHECK VENDOR_LINK_CHECK)
         if(NOT "$ENV{WS63_AUDIO_${required}}" STREQUAL "1")
             message(FATAL_ERROR "CCM selector observation requires WS63_AUDIO_${required}")
@@ -687,7 +710,8 @@ if("$ENV{WS63_AUDIO_VENDOR_CCM_SELECTOR}" STREQUAL "1")
                         ${WS63_AUDIO_DIR}/platform/ws63_parent_crypto.c
                         ${WS63_AUDIO_DIR}/platform/ws63_native_tx.c
                         ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
-                 APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_CCM_SELECTOR=1 WS63_AUDIO_VENDOR_AC1=1)
+                 APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_CCM_SELECTOR=1 WS63_AUDIO_${ccm_suite}=1)
+    unset(ccm_suite)
 endif()
 if("$ENV{WS63_AUDIO_VENDOR_PARENT_IV}" STREQUAL "1")
     foreach(required VENDOR_INSTALL QUERY_MEDIA QUERY_PEER_CONTROL VENDOR_AC1 VENDOR_IV_LAST

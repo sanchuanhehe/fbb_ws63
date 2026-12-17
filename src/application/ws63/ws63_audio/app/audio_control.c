@@ -2772,7 +2772,7 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_QUERY_NATIVE_AUTH
         if(!down && connected && parent_auth.state==WS63_AUTH_WAITING) {
             audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
-#ifdef WS63_AUDIO_VENDOR_AC1
+#if defined(WS63_AUDIO_VENDOR_AC1) || defined(WS63_AUDIO_VENDOR_AC2)
             if(auth==AUDIO_OK)
                 osal_printk("[AUDIOCTRL] QUERY_SUITE_SELECTED version=1 generation=%u conn=%u acb=%u cipher=%u kdf=%u integrity=%u protection=%u irq=0\r\n",
                     generation,conn,native_acb,parent_auth.crypto_algo,parent_auth.key_deriv_algo,
@@ -2872,7 +2872,7 @@ void ws63_audio_control_poll(void *unused)
                 parent_unpair.api_status,parent_unpair.callback_status,parent_unpair.seen,parent_unpair.foreign);
         }
 #endif
-#ifdef WS63_AUDIO_COLD_AC1_RESPONDER
+#if defined(WS63_AUDIO_COLD_AC1_RESPONDER) || defined(WS63_AUDIO_VENDOR_AC2)
         /* One cold responder before publication. There is no policy switch
          * on a live connection, and a failed setter is never retried. */
         if(connected || down || parent_auth.state!=WS63_AUTH_IDLE) {
@@ -2881,11 +2881,17 @@ void ws63_audio_control_poll(void *unused)
         audio_result suite=ws63_native_connection_quiescent();
         if(suite==AUDIO_OK)suite=ws63_native_security_queue_quiescent();
         if(suite==AUDIO_OK)suite=ws63_native_sm_timer_quiescent();
+#ifdef WS63_AUDIO_VENDOR_AC2
+        if(suite==AUDIO_OK)suite=ws63_native_hci_observe_ac2(generation);
+#else
         if(suite==AUDIO_OK)suite=ws63_native_hci_select_ac1(generation);
+#endif
         if(suite==AUDIO_E_BUSY)return;
         if(suite!=AUDIO_OK) { fail("suite_policy",(unsigned)suite);return; }
 #ifdef WS63_AUDIO_PCM_GFSK2M_AC1
         osal_printk("[AUDIOCTRL] PCM_GFSK2M_POLICY version=1 generation=%u query=1c07 status=0 masks=01010302 readback=1 irq=0\r\n",generation);
+#elif defined(WS63_AUDIO_VENDOR_AC2)
+        osal_printk("[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=%u query=1c07 status=0 masks=03030302 readback=1 irq=0\r\n",generation);
 #else
         osal_printk("[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=%u query=1c07 status=0 masks=01010302 readback=1 irq=0\r\n",generation);
 #endif

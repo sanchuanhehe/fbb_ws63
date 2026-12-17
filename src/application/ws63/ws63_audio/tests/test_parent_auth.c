@@ -23,7 +23,11 @@ uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_sed_offset=128;
 void *evt_task_comm_env_get(uint16_t h) { (void)h;return NULL; }
 void *lm_comm_get_desc_env(uint16_t h) { (void)h;return NULL; }
+#ifdef WS63_AUDIO_VENDOR_AC2
+uint8_t em_get_sed_type(uint16_t h) { return h==3?7:0; }
+#else
 uint8_t em_get_sed_type(uint16_t h) { (void)h;return 0; }
+#endif
 void encrypt_set_ccmctr_initial_vector(unsigned a0,uint16_t a1,const uint8_t *a2)
 { (void)a0;(void)a1;(void)a2;assert(0); }
 void encrypt_enable_ccmctr_enc(unsigned a0,unsigned a1,uint16_t a2,unsigned a3,unsigned a4)
@@ -59,7 +63,7 @@ audio_result ws63_crypto_epoch_retire(uint16_t h,uint32_t g) {assert(h==3 && g==
 
 int ws63_native_llcp_parent_alive(uint16_t h,uint32_t gen) { assert(h==3 && gen==9);return alive; }
 audio_result ws63_native_llcp_quiescent(uint16_t h,uint32_t gen) { assert(h==3 && gen==9);return parent_gone; }
-audio_result ws63_native_llcp_peer_quiescent(const uint8_t *p,uint32_t gen)
+audio_result ws63_native_llcp_peer_quiescent(const uint8_t p[6],uint32_t gen)
 { assert(!memcmp(p,peer.addr,6) && gen==9);return peer_gone; }
 audio_result ws63_native_llcp_parent(uint16_t h,uint32_t gen,ws63_iob_parent *out)
 { assert(locks && h==3 && gen==9);if(!snapshot)*out=parent;return snapshot; }

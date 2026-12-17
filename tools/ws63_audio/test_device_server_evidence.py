@@ -99,10 +99,11 @@ class DeviceServerEvidence(unittest.TestCase):
         edge = iv_last + ['--vendor-tx-retire','--vendor-rxpd-window']
         parent_iv = edge + ['--vendor-ac1','--vendor-parent-iv']
         selector = edge + ['--vendor-ac1','--vendor-ccm-selector']
+        stock = edge + ['--vendor-ac2','--vendor-ccm-selector']
         # Stop at the first output operation, before creating files or calling the SDK.
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
             valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links, iv_last,
-                     iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv,selector)
+                     iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv,selector,stock)
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
@@ -143,6 +144,14 @@ class DeviceServerEvidence(unittest.TestCase):
             reject(['--vendor-ccm-selector'])
             reject(edge + ['--vendor-ccm-selector'])
             reject(parent_iv + ['--vendor-ccm-selector'])
+            reject(['--vendor-ac2'])
+            reject(edge + ['--vendor-ac2'])
+            for additional in ('--vendor-ac1', '--vendor-parent-iv', '--parent-protection-probe',
+                               '--pcm-wrong-key-role 1', '--pcm-gfsk2m-ac1'):
+                reject(stock+additional.split())
+            for missing in ('--vendor-iv-last','--vendor-link-check','--vendor-install-check',
+                            '--vendor-rxpd-window','--query-media','--query-responder-passive-mtu'):
+                reject([arg for arg in stock if arg!=missing])
             for missing in ('--pcm-secure','--query-native-auth','--query-media','--vendor-iv-last'):
                 reject([arg for arg in parent_iv if arg!=missing])
             reject(parent_iv+['--pcm-restart'])
@@ -159,6 +168,26 @@ class DeviceServerEvidence(unittest.TestCase):
                               '--iob-open-lead-events 40', '--parent-timeout-ms 2000', '--map-update'):
                     reject(profile+wrong.split())
             mkdir.assert_not_called()
+
+    def test_stock_ac2_requires_unchanged_policy_and_no_setter(self):
+        ready=b'[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=%u query=1c07 status=0 masks='
+        image=ready+b'03030302 readback=1 irq=0\r\n\0[AUDIOCTRL] QUERY_SUITE_SELECTED version=1 '
+        marks=build_audio.vendor_suite_markers
+        self.assertTrue(marks(image,False,True))
+        self.assertTrue(marks(image.replace(b'03030302',b'01010302'),True,False))
+        self.assertTrue(marks(b'',False,False))
+        for ac1,ac2 in ((True,True),(True,False),(False,False)):
+            self.assertFalse(marks(image,ac1,ac2))
+        for bad in (b'',image*2,image[:-1],image.replace(b'03030302',b'01010302')):
+            self.assertFalse(marks(bad,False,True))
+        link=build_audio.ac2_responder_link
+        with patch.object(build_audio,'cold_control_call_witness',return_value=True) as witness:
+            self.assertTrue(all(link('','').values()))
+            for symbol in ('ws63_native_hci_select_ac1','ws63_native_hci_ac1_current',
+                           'uapi_gle_set_secu_params','sapi_gle_set_security_params','gle_sm_set_security_params'):
+                self.assertFalse(all(link('',f'00004400 00000006 T {symbol}.isra.0\n').values()))
+            witness.side_effect=lambda asm,caller,callee: caller!='gle_hci_command_remove'
+            self.assertFalse(all(link('','').values()))
 
     def test_peer_control_link_requires_the_correct_callers_and_sized_instructions(self):
         targets = ('audio_service_properties_query_peer_source', 'audio_service_catalog_peer_control',

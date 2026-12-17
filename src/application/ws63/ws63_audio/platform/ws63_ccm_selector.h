@@ -2,11 +2,15 @@
 #define WS63_CCM_SELECTOR_H
 /* Private single-transaction observer. No runtime choice of addresses or masks. */
 #include "ws63_parent_crypto.h"
-#if WS63_AUDIO_VENDOR_CCM_SELECTOR != 1 || WS63_AUDIO_VENDOR_AC1 != 1 || \
+#if defined(WS63_AUDIO_VENDOR_AC2) && (WS63_AUDIO_VENDOR_AC2 != 1 || defined(WS63_AUDIO_VENDOR_AC1) || \
+    defined(WS63_AUDIO_PARENT_PROTECTION_PROBE) || defined(WS63_AUDIO_PCM_GFSK2M_AC1))
+#error "AC2 observations require the stock protected responder alone"
+#endif
+#if WS63_AUDIO_VENDOR_CCM_SELECTOR != 1 || (!defined(WS63_AUDIO_VENDOR_AC2) && WS63_AUDIO_VENDOR_AC1 != 1) || \
     WS63_AUDIO_VENDOR_IV_LAST != 1 || WS63_AUDIO_VENDOR_LINK_CHECK != 1 || \
     WS63_AUDIO_VENDOR_INSTALL_CHECK != 1 || defined(WS63_AUDIO_VENDOR_PARENT_IV) || \
     defined(WS63_AUDIO_PCM_WRONG_KEY_ROLE)
-#error "CCM1 requires the protected AC1 IV-last T comparison without parent-input substitution"
+#error "CCM1 requires the protected IV-last T comparison without parent-input substitution"
 #endif
 #if !defined(WS63_AUDIO_NATIVE_TEST) && (!defined(WS63_AUDIO_VENDOR_B2_WAKE) || \
     !defined(WS63_AUDIO_VENDOR_INSTALL) || !defined(WS63_AUDIO_PCM_SECURE))

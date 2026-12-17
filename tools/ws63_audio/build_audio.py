@@ -638,6 +638,29 @@ def ac1_responder_link(disassembly):
                 ('ws63_parent_auth_poll','ws63_native_hci_ac1_current'))}
 
 
+def ac2_responder_link(disassembly,nm):
+    """No setter, fallback to the synthetic AC1 policy, or missing cold-query witness."""
+    checks={'stock_suite_'+callee:cold_control_call_witness(disassembly,caller,callee)
+            for caller,callee in (
+                ('gle_hci_command_remove','observe_suite_query'),
+                ('ws63_audio_control_poll','ws63_native_hci_observe_ac2'),
+                ('ws63_parent_auth_poll','ws63_native_hci_ac2_current'))}
+    checks['stock_suite_no_setter']=not re.search(
+        r'\b(?:ws63_native_hci_(?:select_ac1|ac1_current)|uapi_gle_set_secu_params|'
+        r'sapi_gle_set_security_params|gle_sm_set_security_params)\b',nm)
+    return checks
+
+
+def vendor_suite_markers(image,ac1,ac2):
+    ready=b'[AUDIOCTRL] QUERY_SUITE_READY version=1 '
+    selected=b'[AUDIOCTRL] QUERY_SUITE_SELECTED version=1 '
+    if ac1 and ac2 or image.count(ready)!=int(ac1 or ac2) or image.count(selected)!=int(ac1 or ac2):
+        return False
+    masks=ready+b'generation=%u query=1c07 status=0 masks='
+    return (image.count(masks+b'01010302 readback=1 irq=0')==int(ac1) and
+            image.count(masks+b'03030302 readback=1 irq=0')==int(ac2))
+
+
 def cold_control_call_witness(assembly,caller,callee):
     """Actual direct/tail instruction to a defined named source clone only."""
     from stack_audit import instructions
@@ -1300,9 +1323,11 @@ def validate_vendor_install(parser, args):
                                                 profile['vendor_rxpd_window'] = True
                                                 if getattr(args,'vendor_ac1',False):
                                                     profile['vendor_ac1'] = True
+                                                elif getattr(args,'vendor_ac2',False):
+                                                    profile['vendor_ac2'] = True
     if profile.get('vendor_ac1') and getattr(args, 'vendor_parent_iv', False):
         profile['vendor_parent_iv'] = True
-    if profile.get('vendor_ac1') and getattr(args, 'vendor_ccm_selector', False):
+    if (profile.get('vendor_ac1') or profile.get('vendor_ac2')) and getattr(args, 'vendor_ccm_selector', False):
         profile['vendor_ccm_selector'] = True
     if profile.get('vendor_ac1') and getattr(args, 'parent_protection_probe', False):
         profile['parent_protection_probe'] = True
@@ -1443,8 +1468,10 @@ def main():
                    help='observe RXPD words at the first nonzero length on the TX_RETIRE follower')
     p.add_argument('--vendor-ac1',action='store_true',
                    help='one cold protected AC1 negotiation diagnostic on the RX_EDGE 309 follower')
+    p.add_argument('--vendor-ac2',action='store_true',
+                   help='observe normal protected AC2/HA2 negotiation on the CCM v2 309 follower')
     p.add_argument('--vendor-ccm-selector',action='store_true',
-                   help='sample masked parent and child protection on the protected AC1 follower')
+                   help='sample masked parent and child protection on the protected follower')
     p.add_argument('--parent-protection-probe',action='store_true',
                    help='309 T cold parent only, terminal after CM disconnect, no service or media admission')
     p.add_argument('--vendor-parent-iv',action='store_true',
@@ -1638,10 +1665,15 @@ def main():
     if a.vendor_ac1 and not (a.vendor_rxpd_window and a.query_vendor_install and a.query_native_auth
                              and a.pcm_secure and a.control_node==2):
         p.error('--vendor-ac1 requires the protected --vendor-rxpd-window 309 T profile')
+    if a.vendor_ac2 and (a.vendor_ac1 or a.vendor_parent_iv or a.parent_protection_probe or
+                         a.pcm_gfsk2m_ac1 or a.pcm_wrong_key_role is not None or
+                         not (a.vendor_ccm_selector and a.vendor_rxpd_window and a.query_vendor_install and
+                              a.query_native_auth and a.pcm_secure and a.control_node==2)):
+        p.error('--vendor-ac2 requires the stock protected --vendor-ccm-selector 309 T profile alone')
     if a.vendor_parent_iv and not a.vendor_ac1:
         p.error('--vendor-parent-iv requires the isolated --vendor-ac1 synthetic 309 T profile')
-    if a.vendor_ccm_selector and (not a.vendor_ac1 or a.vendor_parent_iv):
-        p.error('--vendor-ccm-selector requires --vendor-ac1 with normal child initialization')
+    if a.vendor_ccm_selector and (not (a.vendor_ac1 or a.vendor_ac2) or a.vendor_parent_iv):
+        p.error('--vendor-ccm-selector requires --vendor-ac1 or --vendor-ac2 with normal child initialization')
     if a.parent_protection_probe and (not a.vendor_ac1 or a.vendor_parent_iv or a.vendor_ccm_selector
                                       or not a.query_responder_passive_mtu):
         p.error('--parent-protection-probe requires the passive AC1 T without child experiments')
@@ -2185,7 +2217,7 @@ def main():
                     parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source,tx_mcs=a.pcm_tx_mcs,period_cost=a.native_period_cost,acb_timeout=a.native_acb_timeout,
                     vendor_b0_tx_length=a.vendor_b0_tx_length,query_media=a.query_media)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
-    if a.vendor_ac1 or a.pcm_gfsk2m_ac1:
+    if a.vendor_ac1 or a.vendor_ac2 or a.pcm_gfsk2m_ac1:
         # prepare_host pins the source archive. Verify the five particular
         # unchanged objects too (archive headers include timestamps).
         from prepare_overlay import HOST_LIB
@@ -2194,7 +2226,7 @@ def main():
                 return subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',path,obj+'.c.obj'])
             original=member(HOST_LIB)
             if not original or member(host_overlay)!=original:
-                raise RuntimeError('Protected AC1 Host ABI drift: '+obj)
+                raise RuntimeError('Protected suite Host ABI drift: '+obj)
     component=ROOT/'src/application/ws63/ws63_audio'
     shutil.copytree(component,out/'source')
     shutil.copytree(Path(__file__).parent,out/'tools',ignore=shutil.ignore_patterns('__pycache__'))
@@ -2384,6 +2416,7 @@ def main():
     env['WS63_AUDIO_VENDOR_TX_RETIRE']=str(int(a.vendor_tx_retire))
     env['WS63_AUDIO_VENDOR_RXPD_WINDOW']=str(int(a.vendor_rxpd_window))
     env['WS63_AUDIO_VENDOR_AC1']=str(int(a.vendor_ac1))
+    env['WS63_AUDIO_VENDOR_AC2']=str(int(a.vendor_ac2))
     env['WS63_AUDIO_VENDOR_PARENT_IV']=str(int(a.vendor_parent_iv))
     env['WS63_AUDIO_VENDOR_CCM_SELECTOR']=str(int(a.vendor_ccm_selector))
     env['WS63_AUDIO_PARENT_PROTECTION_PROBE']=str(int(a.parent_protection_probe))
@@ -2765,9 +2798,8 @@ def main():
         raise RuntimeError('PCM reconfiguration experiment marker mismatch')
     if (b'pcm_period_switch=1' in raw.read_bytes())!=a.pcm_period_switch:
         raise RuntimeError('PCM period-switch experiment marker mismatch')
-    for marker in (b'[AUDIOCTRL] QUERY_SUITE_READY version=1 ', b'[AUDIOCTRL] QUERY_SUITE_SELECTED version=1 '):
-        if (marker in raw.read_bytes())!=a.vendor_ac1:
-            raise RuntimeError('Protected AC1 diagnostic marker mismatch')
+    if not vendor_suite_markers(raw.read_bytes(),a.vendor_ac1,a.vendor_ac2):
+        raise RuntimeError('Protected diagnostic suite marker mismatch')
     from gfsk2m_profile import suite_markers
     if not suite_markers(raw.read_bytes(),a.control_node,a.pcm_gfsk2m_ac1):
         raise RuntimeError('Paired AC1 diagnostic image/role mismatch')
@@ -3176,6 +3208,8 @@ def main():
                             disassembly,'tx_ledger_report','rx_event_report')
                 if a.vendor_ac1:
                     checks.update(ac1_responder_link(disassembly))
+                if a.vendor_ac2:
+                    checks.update(ac2_responder_link(disassembly,nm))
                 if a.query_peer_control:
                     checks.update(query_peer_control_link(disassembly, nm, media=a.query_media))
                     if a.query_media:
@@ -3513,6 +3547,7 @@ def main():
         **({'vendor_tx_retire_version':1} if a.vendor_tx_retire else {}),
         **({'vendor_rxpd_window_version':1} if a.vendor_rxpd_window else {}),
         **({'vendor_ac1_version':1} if a.vendor_ac1 else {}),
+        **({'vendor_ac2_version':1} if a.vendor_ac2 else {}),
         **({'parent_protection_probe_version':1} if a.parent_protection_probe else {}),
         **({'vendor_parent_iv_version':1} if a.vendor_parent_iv else {}),
         **({'vendor_ccm_selector_version':2, 'vendor_slot_trace_version':1} if a.vendor_ccm_selector else {}),

@@ -253,7 +253,15 @@ audio_result ws63_parent_auth_poll(ws63_parent_auth *a,uint64_t now)
             if(a->state==WS63_AUTH_CONFIRMED)r=fail(a,AUDIO_E_SECURITY);
             else r=AUDIO_E_BUSY;
         }
-#if defined(WS63_AUDIO_VENDOR_AC1) || defined(WS63_AUDIO_PCM_GFSK2M_AC1)
+#ifdef WS63_AUDIO_VENDOR_AC2
+        /* Stock CM values are one-based. The native setter row is checked
+         * by the crypto owner at seal and again on the protected child. */
+        if(r==AUDIO_OK && !a->auth_seen)r=AUDIO_E_BUSY;
+        if(r==AUDIO_OK && (a->initiator || a->foreign_callbacks || a->integr_chk_ind ||
+           a->crypto_algo!=SLE_CRYTO_ALGO_AC2 || a->key_deriv_algo!=SLE_KEY_DERIV_ALGO_HA2 ||
+           (a->protection&0x0f00u)!=0x0f00u || !ws63_native_hci_ac2_current(a->generation)))
+            r=AUDIO_E_SECURITY;
+#elif defined(WS63_AUDIO_VENDOR_AC1) || defined(WS63_AUDIO_PCM_GFSK2M_AC1)
         /* A support bitmap or a cached bond cannot establish that this
          * connection actually negotiated the protected diagnostic suite. */
         if(r==AUDIO_OK && !a->auth_seen)r=AUDIO_E_BUSY;

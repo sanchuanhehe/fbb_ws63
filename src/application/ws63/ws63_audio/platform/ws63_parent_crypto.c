@@ -67,6 +67,21 @@ static volatile uint16_t *sed(uint16_t h)
     return (volatile uint16_t *)(EM_BASE+off);
 }
 
+#ifdef WS63_AUDIO_VENDOR_AC2
+#if !defined(WS63_AUDIO_NATIVE_TEST) && !defined(WS63_AUDIO_VENDOR_CCM_SELECTOR)
+#error "Stock AC2 requires the protected CCM observation profile"
+#endif
+/* The pinned 309 ROM dispatches row 1 to the AES setter. Zero selector bits
+ * alone are ambiguous. Require an owned, live and fully protected SED, after
+ * the two native inputs have agreed on one dispatch row. No payload access. */
+static int ac2_enabled(const ws63_parent_crypto *p,const volatile uint16_t *s)
+{
+    return p->bound && !p->retired && p->algorithm==1 && s &&
+        (s[2]&0xf00u)==0xf00u && !(s[7]&0x3c00u) &&
+        (s[2]&0xf00u)==0xf00u && !(s[7]&0x3c00u);
+}
+#endif
+
 #ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
 /* One immutable first observation per phase, across the entire boot. Any
  * missing row or reason bit is inconclusive. Never sample key/vector words. */
@@ -332,6 +347,10 @@ audio_result ws63_parent_crypto_seal(ws63_parent_crypto *p)
     else if(p->fault)r=p->fault;
     else if(!ws63_native_llcp_parent_alive(p->acb,p->generation))r=invalidate(p,AUDIO_E_STALE);
     else if(!p->key_seen || !p->iv_seen || !p->iv_complete)r=invalidate(p,AUDIO_E_SECURITY);
+#ifdef WS63_AUDIO_VENDOR_AC2
+    else if(!ac2_enabled(p,sed(p->acb)) || em_get_sed_type(p->acb)!=7)
+        r=invalidate(p,AUDIO_E_SECURITY);
+#endif
     else p->sealed=1;
     osal_irq_restore(k);return r;
 }
@@ -386,6 +405,9 @@ static audio_result live_parent(uint16_t acb,uint32_t generation)
     if(!ws63_native_llcp_parent_alive(acb,generation))reason=WS63_CRYPTO_PARENT_GONE;
     else if(!s)reason=WS63_CRYPTO_PARENT_SED;
     else if((s[2]&0xf00u)!=0xf00u)reason=WS63_CRYPTO_PARENT_PROTECTION;
+#ifdef WS63_AUDIO_VENDOR_AC2
+    else if(p->algorithm!=1 || (s[7]&0x3c00u))reason=WS63_CRYPTO_PARENT_PROTECTION;
+#endif
     else if(!osal_in_interrupt()) {
         if(gle_sm_link_is_authenticated(acb)!=1)reason=WS63_CRYPTO_PARENT_AUTH;
         else if(gle_sm_link_is_encrypted(acb)!=1)reason=WS63_CRYPTO_PARENT_ENCRYPTION;
@@ -619,6 +641,12 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
             else r=invalidate_reason(p,AUDIO_E_SECURITY,WS63_CRYPTO_CHILD_READBACK);
         }
 #endif
+#ifdef WS63_AUDIO_VENDOR_AC2
+        if(r==AUDIO_OK && (!ac2_enabled(p,sed(acb)) || !ac2_enabled(p,s) ||
+           em_get_sed_type(acb)!=7 || em_get_sed_type(iob)!=9 || (s[0]&31u)!=5u ||
+           evt_task_comm_env_get(iob)!=env))
+            r=invalidate_reason(p,AUDIO_E_SECURITY,WS63_CRYPTO_CHILD_READBACK);
+#endif
         if(r==AUDIO_OK)count(o,&o->installed);
 #ifdef WS63_AUDIO_PCM_GFSK2M_AC1
         if(r==AUDIO_OK)observe_selectors(o,s);
@@ -663,6 +691,9 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
         else if(evt_task_comm_env_get(iob)!=p->iso_env)reason=WS63_CRYPTO_CHILD_ENV_CHANGED;
         else if(em_get_sed_type(iob)!=9)reason=WS63_CRYPTO_CHILD_TYPE;
         else if((s[2]&0xf00u)!=0xf00u)reason=WS63_CRYPTO_CHILD_PROTECTION;
+#ifdef WS63_AUDIO_VENDOR_AC2
+        else if((s[7]&0x3c00u) || (s[0]&31u)!=5u)reason=WS63_CRYPTO_CHILD_PROTECTION;
+#endif
         else if(s[3]!=(uint16_t)mask || s[4]!=(uint16_t)(mask>>16))reason=WS63_CRYPTO_CHILD_SYNCWORD;
 #ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
         else if(!osal_in_interrupt()) {

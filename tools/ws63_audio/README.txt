@@ -10816,3 +10816,21 @@ supplement 单列时间上界、界外位置、允许缺样与留一预测、带
 仅在首个非空观测的角色和事件均满足对应模型时进行条件比对。
 模型冲突、无有效硬件时间、未验证 MIC 和正式交付分开报告。
 复现摘要 2ba908751eb5ddb7023c680673b0caed983cba864691c60c633b6d671b9c0d3b。
+
+原厂默认 AC2/HA2 的 309 响应端
+-----------------------------
+在现有 309 加密媒体构建上将 --vendor-ac1 替换为 --vendor-ac2，
+保留 --vendor-ccm-selector 和完整依赖。只允许原厂能力、设备端、
+节点 2、受保护 MEDIA_STAGES 观察。与父链模式探针、父 IV、
+错误密钥及 AC1 互斥。沿用唯一的 1c07 查询，不能发出策略收窄命令。
+READY 的 03030302 是管理器的回填值，原始 HCI 完成仍须是 03030300。
+从仓库根复用已核对的 AC1 命令重建到新目录，不接设备。
+
+  a=artifacts/ws63-audio
+  jq -r '.argv[3:][]' "$a/build-fangge-media-309-ccm-stages-20261217/driver-command.json" |
+    sed 's/^--vendor-ac1$/--vendor-ac2/' |
+    xargs "$HOME/.hs-fbb/venv/bin/python3" tools/ws63_audio/build_audio.py BUILD_NAME
+
+BUILD_NAME 为未占用的构建名。输出含命令、ELF、镜像、FWPKG、指令审计和
+manifest。--vendor-ac2 只接受原厂已经实际协商并可读回的 AC2/HA2、
+完整保护和有效的父子所有者，不能据零值或版本号宣告选择成功。

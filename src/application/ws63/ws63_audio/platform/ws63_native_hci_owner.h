@@ -25,6 +25,14 @@ void ws63_native_hci_owner_completion(void *node);
 audio_result ws63_native_hci_select_ac1(uint32_t generation);
 int ws63_native_hci_ac1_current(uint32_t generation);
 #endif
+#ifdef WS63_AUDIO_VENDOR_AC2
+#if WS63_AUDIO_VENDOR_AC2 != 1 || defined(WS63_AUDIO_COLD_AC1_RESPONDER) || defined(WS63_AUDIO_PCM_GFSK2M_AC1)
+#error "The stock AC2 responder cannot own an AC1 policy"
+#endif
+/* Only observe the native query and the untouched cold SM policy. */
+audio_result ws63_native_hci_observe_ac2(uint32_t generation);
+int ws63_native_hci_ac2_current(uint32_t generation);
+#endif
 /* Private command identity; claim only a unique selected native node whose
  * initial timer has not yet been published. Never export these to applications. */
 audio_result ws63_native_hci_owner_timer_claim(uint16_t,void **,uint32_t *);
