@@ -24,11 +24,11 @@ unsigned LOS_EventInit(EVENT_CB_S *e){assert(depth);e->bits=0;return LOS_OK;}
 unsigned LOS_EventWrite(EVENT_CB_S *e,unsigned b){assert(depth && b==1);e->bits|=b;return LOS_OK;}
 unsigned LOS_EventRead(EVENT_CB_S *e,unsigned m,unsigned flags,unsigned ticks)
 {(void)e;(void)m;(void)flags;(void)ticks;assert(0);return 0;}
-void fsm_event_func_external(void *p,native_callback run,native_callback cancel,void *a,uint32_t flag)
+void fsm_event_func_external(void *p,native_callback run,native_callback on_cancel,void *a,uint32_t flag)
 {
     assert(!depth && !irq && tid==1 && flag==1 && !queued);
     assert(!ws63_native_work_producer_owned());
-    instance=p;queued=run;cancelled=cancel;argument=a;++posts;
+    instance=p;queued=run;cancelled=on_cancel;argument=a;++posts;
 }
 static void host(void *p)
 {
@@ -36,12 +36,12 @@ static void host(void *p)
     assert(!ws63_native_work_producer_owned());++hosts;
     assert(ws63_native_work_kick()==AUDIO_E_BUSY);
 }
-static void producer(void *p)
+static void relay_fixture_producer(void *p)
 {
     assert(p==&user && tid==1 && !irq && !depth && !queued);
     assert(ws63_native_work_producer_owned());++produces;
     assert(ws63_native_work_kick()==AUDIO_E_BUSY);
-    assert(ws63_native_work_set_producer(producer,p)==AUDIO_E_BUSY);
+    assert(ws63_native_work_set_producer(relay_fixture_producer,p)==AUDIO_E_BUSY);
     assert(ws63_native_work_configure(host,p)==AUDIO_E_BUSY);
     irq=1;assert(!ws63_native_work_producer_owned());
     assert(ws63_native_work_kick()==AUDIO_E_CONTEXT);
@@ -73,9 +73,9 @@ static void start(void)
     assert(ws63_native_work_configure(host,&user)==AUDIO_OK);
     assert(ws63_native_work_signal_enable()==AUDIO_OK);
     assert(ws63_native_work_set_producer(NULL,NULL)==AUDIO_E_ARGUMENT);
-    irq=1;assert(ws63_native_work_set_producer(producer,&user)==AUDIO_E_CONTEXT);irq=0;
-    tid=9;assert(ws63_native_work_set_producer(producer,&user)==AUDIO_E_CONTEXT);tid=1;
-    assert(ws63_native_work_set_producer(producer,&user)==AUDIO_OK);
+    irq=1;assert(ws63_native_work_set_producer(relay_fixture_producer,&user)==AUDIO_E_CONTEXT);irq=0;
+    tid=9;assert(ws63_native_work_set_producer(relay_fixture_producer,&user)==AUDIO_E_CONTEXT);tid=1;
+    assert(ws63_native_work_set_producer(relay_fixture_producer,&user)==AUDIO_OK);
 }
 int main(void)
 {
@@ -84,7 +84,7 @@ int main(void)
     assert(ws63_native_work_producer_reasons(NULL)==AUDIO_E_ARGUMENT);
     assert(!ws63_native_work_producer_owned());start();
     assert(ws63_native_work_kick()==AUDIO_OK && produces==1 && posts==1 && hosts==0);
-    assert(ws63_native_work_set_producer(producer,&user)==AUDIO_E_BUSY);
+    assert(ws63_native_work_set_producer(relay_fixture_producer,&user)==AUDIO_E_BUSY);
     run(0);assert(hosts==1);
     /* Queued cancellation returns custody only after the producer completed. */
     assert(ws63_native_work_kick()==AUDIO_OK && produces==2);run(1);
@@ -100,7 +100,7 @@ int main(void)
     mode=0;g_gle_fsminst=&fsm1;
     assert(ws63_native_work_configure(host,&user)==AUDIO_OK);
     assert(ws63_native_work_kick()==AUDIO_OK);run(0);
-    assert(ws63_native_work_set_producer(producer,&user)==AUDIO_E_BUSY);
+    assert(ws63_native_work_set_producer(relay_fixture_producer,&user)==AUDIO_E_BUSY);
     assert(ws63_native_work_stop()==AUDIO_OK);
     assert(!depth && !irq);puts("relay producer/Host single-slot ownership: pass (FSM/kernel fixtures)");
     return 0;

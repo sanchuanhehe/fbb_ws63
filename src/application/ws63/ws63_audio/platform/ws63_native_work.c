@@ -521,7 +521,7 @@ static inline uint64_t source_service_us(const ws63_source_job_sample *r)
 #endif
 #ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
 static ws63_source_distribution source_distribution;
-static unsigned source_distribution_bin(uint64_t n)
+static uint8_t source_distribution_bin(uint64_t n)
 { return !n?0u:n<250u?1u:n<500u?2u:n<1000u?3u:n<2000u?4u:n<4000u?5u:n<8000u?6u:7u; }
 /* IRQ exclusion is already held by execute's normal return. No extra clock,
  * queue, callback, live-state caching or new media decision. */
@@ -533,21 +533,27 @@ static __attribute__((noinline)) void source_distribution_finish(const ws63_sour
     ++d->jobs;
     if(!r->valid){++d->invalid;return;}
     if(r->phase_mask!=7){++d->partial;return;}
-    const uint64_t at[7]={r->due_us,r->generation_enter_us,r->generated_us,source_service_us(r),
+    const uint64_t at[WS63_SOURCE_PHASES+1u]={r->due_us,r->generation_enter_us,r->generated_us,source_service_us(r),
         r->flush_enter_us,r->flush_return_us,r->host_exit_us};
-    for(unsigned i=0;i<6;i++)if(!at[i] || at[i+1]<at[i]){++d->invalid;return;}
-    if(d->complete==UINT32_MAX || UINT64_MAX-d->sum_job_us<at[6]-at[0]){d->saturated=1;return;}
-    for(unsigned i=0;i<6;i++) {
+    for(unsigned i=0;i<WS63_SOURCE_PHASES;i++)if(!at[i] || at[i+1]<at[i]){++d->invalid;return;}
+    const uint64_t elapsed=at[WS63_SOURCE_PHASES]-at[0];
+    if(d->complete==UINT32_MAX || UINT64_MAX-d->sum_job_us<elapsed){d->saturated=1;return;}
+    /* Keep the chosen bins only for this record. Do not publish an early
+     * phase if a later phase would overflow its counter or total. */
+    uint8_t bucket[WS63_SOURCE_PHASES];
+    for(unsigned i=0;i<WS63_SOURCE_PHASES;i++) {
         uint64_t n=at[i+1]-at[i];const ws63_source_phase_distribution *p=&d->phase[i];
-        if(UINT64_MAX-p->sum_us<n || p->bins[source_distribution_bin(n)]==UINT32_MAX){d->saturated=1;return;}
+        if(UINT64_MAX-p->sum_us<n){d->saturated=1;return;}
+        bucket[i]=source_distribution_bin(n);
+        if(p->bins[bucket[i]]==UINT32_MAX){d->saturated=1;return;}
     }
-    for(unsigned i=0;i<6;i++) {
+    for(unsigned i=0;i<WS63_SOURCE_PHASES;i++) {
         uint64_t n=at[i+1]-at[i];ws63_source_phase_distribution *p=&d->phase[i];
-        p->sum_us+=n;++p->bins[source_distribution_bin(n)];
+        p->sum_us+=n;++p->bins[bucket[i]];
         if(!d->complete || n<p->minimum_us)p->minimum_us=n;
         if(n>p->maximum_us)p->maximum_us=n;
     }
-    ++d->complete;d->sum_job_us+=at[6]-at[0];
+    ++d->complete;d->sum_job_us+=elapsed;
 }
 audio_result ws63_native_work_source_distribution_read(uint32_t parent,uint32_t generation,ws63_source_distribution *out)
 {

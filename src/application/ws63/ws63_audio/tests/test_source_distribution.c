@@ -77,8 +77,47 @@ static void invoke(void)
     fire_source(WS63_SOURCE_TIMER_TOKEN_BIT+4u,1000);
     run(0);
 }
+static void check_distribution_boundaries(void)
+{
+    static const uint64_t delta[]={0,1,249,250,499,500,999,1000,1999,2000,3999,4000,7999,8000,UINT64_C(1)<<32};
+    static const uint8_t expected[]={0,1,1,2,2,3,3,4,4,5,5,6,6,7,7};
+    const unsigned count=sizeof(expected)/sizeof(expected[0]);
+    const unsigned calls=clock_calls;
+    ws63_source_distribution saved=source_distribution;
+    for(unsigned start=0;start<count;start++) {
+        uint64_t at[WS63_SOURCE_PHASES+1u]={123};
+        for(unsigned i=0;i<WS63_SOURCE_PHASES;i++)at[i+1]=at[i]+delta[(start+i)%count];
+        ws63_source_job_sample r={.valid=1,.phase_mask=7,.due_us=at[0],.generation_enter_us=at[1],
+            .generated_us=at[2],.host_enter_us=at[3],.flush_enter_us=at[4],
+            .flush_return_us=at[5],.host_exit_us=at[6]};
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+        r.host_claim_us=at[3];r.host_enter_us=at[0];
+#endif
+        source_distribution=(ws63_source_distribution){0};
+        source_distribution_finish(&r);
+        assert(source_distribution.complete==1 && source_distribution.sum_job_us==at[6]-at[0]);
+        for(unsigned i=0;i<WS63_SOURCE_PHASES;i++) {
+            const ws63_source_phase_distribution *p=&source_distribution.phase[i];
+            const unsigned k=(start+i)%count;
+            assert(p->sum_us==delta[k] && p->minimum_us==delta[k] && p->maximum_us==delta[k]);
+            for(unsigned j=0;j<8;j++)assert(p->bins[j]==(unsigned)(j==expected[k]));
+        }
+        /* Failure in the last interval cannot publish any earlier interval. */
+        const unsigned last=WS63_SOURCE_PHASES-1u,idx=(start+last)%count;
+        if(start%2 && delta[idx])source_distribution.phase[last].sum_us=UINT64_MAX;
+        else source_distribution.phase[last].bins[expected[idx]]=UINT32_MAX;
+        ws63_source_distribution before=source_distribution;
+        source_distribution_finish(&r);
+        assert(source_distribution.jobs==2 && source_distribution.saturated && source_distribution.complete==1);
+        assert(source_distribution.sum_job_us==before.sum_job_us);
+        assert(!memcmp(source_distribution.phase,before.phase,sizeof(before.phase)));
+    }
+    assert(clock_calls==calls);
+    source_distribution=saved;
+}
 int main(void)
 {
+    check_distribution_boundaries();
     g_gle_fsminst=&fsm1;assert(ws63_native_work_configure(measured_host,&model_user)==AUDIO_OK);
     assert(ws63_native_work_set_producer(source_irq_producer,&model_user)==AUDIO_OK);
     fire_source(1u,1000); /* Host token never counts */

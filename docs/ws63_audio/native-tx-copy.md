@@ -3122,6 +3122,48 @@ python3 -B "$c/body_direction_ledger.py" "$c" --tx-frontier --split-clock-sample
 python3 -B "$v/witnesses.py" | cmp - "$v/witnesses.json"
 ```
 
+### 2026-12-17　区分选组失败与发布过期，消除重复分桶
+
+**实板原判不变。** 复查 PRESENCE 封存 T301 的 ELF、签名及回读。UART 第
+902/953 行各 2 笔 busy。按代次差分，第 903/954 行两段复制前拒绝 66/69，
+发布临界区超时撤回 4/0，恰好覆盖发布端 70/69。前者的 4 笔 busy 属 SELECT
+未分组，后者的 4 笔撤回属于 333 笔过期。两者不能相互代换，没有这 4 个
+busy 票据对应的原始选窗记录。保留两个时间边界和首代切换守卫的区分缺口。
+依据为 relay-presence-outcome-20261217/review.md，SHA-256
+ae6ed45b82a0a417946c42cf6924c43b4f337565c77ac0f4848cfa4b604cc104。
+
+**实装指令和计数推导。** G/T 的 jobs 和 complete 分别为 299+300、287+289，
+四段均无 partial、invalid 或 saturated。原分桶调用点 G 为 0x2a5dc4 和
+0x2a5e18，T 为 0x2a5e44 和 0x2a5e98。每次 6 段预查和 6 段提交按同一时间分桶。
+因此 14100 次中有 7050 次重复，未单独计时。双端函数已对照实读镜像，旧栈帧
+均为 128 B。复算目录 relay-presence-distribution-20261217 的清单 SHA-256
+f166ff5679988ffc330d84df14ecd6a48999effb1724ec9fdc2e86d5da4db698。
+
+**实现。** 在 ws63_native_work.c 的 source_distribution_finish 仅于本次
+调用保存 6 个分桶索引。更新前仍检查全段时间、计数和累加上限。末段失败时，
+前五段也不累加。无新增读钟、锁、全局存储或回调。源任务的 host_exit_us
+在此之前已记，非空唤醒跟踪的另一个退出读点和 dirty 唤醒可能在此之后。
+不能据此推断本笔提交更快或交付率提高。时隙、参数协商和媒体策略未动。
+
+**主机。** GCC 及 Clang ASan/UBSan/LSan 各 53/53。覆盖 0、各桶上下界、
+跨 32 位间隔、末段累加和桶溢出、Host 领取、取消及额度。原 GCC 在包含
+生产 C 的模型中遇到两处 -Wshadow，仅重命名夹具回调及其参数，未改告警。
+Clang 沙箱内 LSan 因 ptrace 中止，完整检查在本机通过。原日志保留。
+此提交未做新 SDK 或板测。相对于 1ebe0b9a0 的源补丁及首轮日志见
+relay-bin-host-20261217，364 项清单 SHA-256
+aeea4e6b93c57f064524d2cef3028e1063839cf22f6aa666425d97f55c3c49c6。
+以下均从仓库根运行，重建使用新目录，不写入证据原件。
+
+```sh
+a=artifacts/ws63-audio
+d=$a/relay-presence-distribution-20261217
+python3 -B "$d/replay.py" | cmp - "$d/ledger.json"
+p=$a/relay-bin-host-20261217
+out=$(mktemp -d "$a/rebuild-distribution.XXXXXXXX")
+cp "$p/host.sh" "$p/replay.sh" "$p/source.sha256" "$out/"
+for cc in gcc clang; do bash "$out/host.sh" "$cc" && bash "$out/replay.sh" "$cc" || exit 1; done
+```
+
 ### 2026-12-17　ADJACENT 两端第一次超过发送截止的区间
 
 复用 f11ce763d 的一次 4 MHz 实板失败，未重跑。下表每票仅计首个超时点。
