@@ -1,4 +1,4 @@
-#include "audio_iob_collect.h"
+#include "iob_collect_compare.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -33,9 +33,51 @@ static audio_radio_task_sample sample={.reference={.generation=7,.sequence=4,
     .remote={1288,0},.local_tick=1288,.before_us=989995,.after_us=989999};
 static void reject(audio_iob_sdu_receipt r,uint64_t now,audio_result want)
 {
-    audio_iob_collect_window v,saved;memset(&v,0xa5,sizeof(v));saved=v;
+    audio_iob_collect_window v,saved;memset(&v,0xa5,sizeof(v));memcpy(&saved,&v,sizeof(v));
     assert(audio_iob_collect_assign_received_origin(&wire,1,0,&sample,7,now,&limits,5,1000,&r,&v)==want);
     assert(!memcmp(&v,&saved,sizeof(v)));
+}
+static void nominal(const audio_iob_wire *w,const audio_radio_task_sample *s,uint64_t origin)
+{
+    const audio_radio_task_limits model={1000000,0,17,3};
+    const uint64_t now=1030000,current=origin+4u;
+    for(unsigned first=0;first<2;first++)for(unsigned step=1;step<3;step++) {
+        audio_iob_collect_window v,expected;
+        assert(audio_iob_collect_at_origin(w,first,origin,s,7,now,&model,current+step,1000,&expected)==AUDIO_OK);
+        audio_iob_sdu_receipt r={expected.after_us+1u,expected.after_us+3u};
+        RESET_COUNTS();
+        assert(audio_iob_collect_assign_received_origin(w,first,origin,s,7,now,&model,current,1000,&r,&v)==AUDIO_OK);
+        CHECK_COUNTS(1,3);
+        same_window(&v,&expected);
+    }
+}
+static void nominal_limits(void)
+{
+    /* Group 6 at +24000 and its next opening at +28000. Verify both
+     * distance and task-time endpoints before mutating either window. */
+    const audio_iob_sdu_receipt r={1009000,1009001};
+    const uint64_t now=1010000;
+    audio_radio_task_limits l=limits;
+    audio_iob_collect_window v,saved;
+    memset(&v,0xa5,sizeof(v));memcpy(&saved,&v,sizeof(v));
+    for(unsigned d=23999;d<=28000;d+=4000) {
+        l.max_distance_us=d;
+        assert(audio_iob_collect_assign_received_origin(&wire,1,0,&sample,7,now,&l,5,1000,&r,&v)==AUDIO_E_ARGUMENT);
+        assert(!memcmp(&v,&saved,sizeof(v)));
+    }
+    l.max_distance_us=28000;
+    assert(audio_iob_collect_assign_received_origin(&wire,1,0,&sample,7,now,&l,5,1000,&r,&v)==AUDIO_OK);
+    assert(v.counter==6 && v.next_opening.delta_us==28000);
+    for(unsigned i=0;i<3;i++) {
+        uint64_t offset=UINT64_MAX-(sample.after_us+1u+(i==0?23999u:(i==1?27999u:28000u)));
+        audio_radio_task_sample high=sample;
+        high.before_us+=offset;high.after_us+=offset;high.reference.observed_us+=offset;
+        const audio_iob_sdu_receipt late={r.before_us+offset,r.after_us+offset};
+        memcpy(&v,&saved,sizeof(v));
+        audio_result x=audio_iob_collect_assign_received_origin(&wire,1,0,&high,7,now+offset,&l,5,1000,&late,&v);
+        if(i<2)assert(x==AUDIO_E_DATA && !memcmp(&v,&saved,sizeof(v)));
+        else assert(x==AUDIO_OK && v.counter==6 && v.next_opening.latest_us==UINT64_MAX);
+    }
 }
 static void successors(const audio_iob_wire *w,const audio_radio_task_sample *s,uint64_t origin)
 {
@@ -51,7 +93,7 @@ static void successors(const audio_iob_wire *w,const audio_radio_task_sample *s,
         RESET_COUNTS();
         assert(audio_iob_collect_assign_received_origin(&current_wire,first,origin,s,7,now,&drift,current,1000,&receipt,&v)==AUDIO_OK);
         CHECK_COUNTS(1,3+2*step);
-        assert(!memcmp(&v,&expected,sizeof(v)));
+        same_window(&v,&expected);memcpy(&expected,&v,sizeof(v));
         /* A new receipt at the same addresses still needs fresh admission. */
         if(first)current_wire.first_adaptation=1;else current_wire.second_adaptation=1;
         RESET_COUNTS();
@@ -71,7 +113,7 @@ static void successors(const audio_iob_wire *w,const audio_radio_task_sample *s,
     assert(audio_iob_collect_assign_received_cutover(&t,1,s,7,now,&drift,current,1000,&receipt,&v)==AUDIO_OK);
     /* Old axis, new opening, independent first group on the new axis. */
     CHECK_COUNTS(3,9);
-    assert(!memcmp(&v,&expected,sizeof(v)));
+    same_window(&v,&expected);memcpy(&expected,&v,sizeof(v));
     t.new_tx_ready=0;
     assert(audio_iob_collect_assign_received_cutover(&t,1,s,7,now,&drift,current,1000,&receipt,&v)==AUDIO_E_BUSY);
     assert(!memcmp(&v,&expected,sizeof(v)));
@@ -107,7 +149,7 @@ int main(void)
         if(debug!=AUDIO_OK)fprintf(stderr,"assignment first=%u origin=%llu result=%d\n",first,(unsigned long long)origin,debug);
         assert(debug==AUDIO_OK && v.counter==counter);
         assert(audio_iob_collect_assign_received_cutover(&t,first,&sample,7,1010000,&limits,counter,1000,&r,&v)==AUDIO_OK && v.counter==counter);
-        audio_iob_sdu_receipt new_r={1009000,1009001};audio_iob_collect_window saved=v;
+        audio_iob_sdu_receipt new_r={1009000,1009001};audio_iob_collect_window saved;memcpy(&saved,&v,sizeof(v));
         assert(audio_iob_collect_assign_received_cutover(&t,first,&sample,7,1010000,&limits,counter,1000,&new_r,&v)==AUDIO_E_BUSY && !memcmp(&v,&saved,sizeof(v)));
         t.new_tx_ready=1;
         assert(audio_iob_collect_assign_received_cutover(&t,first,&sample,7,1010000,&limits,counter,1000,&new_r,&v)==AUDIO_OK && v.counter==counter+1u);
@@ -121,15 +163,18 @@ int main(void)
         assert((edge.after_us>v.through_us)==(i==2));
     }
     /* Actual 30-bit radio wrap is not task time or a native counter wrap. */
+    nominal_limits();
+    nominal(&wire,&sample,0);
     successors(&wire,&sample,0);
     wire.instant=AUDIO_RADIO_MASK-399u;sample.remote.coarse=sample.local_tick=sample.reference.remote_tick=sample.reference.local_tick=AUDIO_RADIO_MASK-111u;
     assert(audio_iob_collect_assign_received_origin(&wire,0,0,&sample,7,1010000,&limits,5,1000,&r,&v)==AUDIO_OK && v.group_start.coarse==0 && v.counter==5);
     wire.reference_delay_us=6001;
+    nominal(&wire,&sample,(UINT64_C(1)<<39)-10u);
     successors(&wire,&sample,(UINT64_C(1)<<39)-10u);
     union {audio_iob_collect_window out;audio_iob_wire w;audio_iob_sdu_receipt r;audio_radio_task_sample s;} u,saved;
-    memset(&u,0,sizeof(u));u.r=r;saved=u;
+    memset(&u,0,sizeof(u));u.r=r;memcpy(&saved,&u,sizeof(u));
     assert(audio_iob_collect_assign_received_origin(&wire,0,0,&sample,7,1010000,&limits,5,1000,&u.r,&u.out)==AUDIO_E_ARGUMENT && !memcmp(&u,&saved,sizeof(u)));
-    u.w=wire;saved=u;
+    u.w=wire;memcpy(&saved,&u,sizeof(u));
     assert(audio_iob_collect_assign_received_origin(&u.w,0,0,&sample,7,1010000,&limits,5,1000,&r,&u.out)==AUDIO_E_ARGUMENT && !memcmp(&u,&saved,sizeof(u)));
     puts("Recorded SDU receipt/group assignment MODEL PASS; no native acceptance, calibration or RF claim");return 0;
 }

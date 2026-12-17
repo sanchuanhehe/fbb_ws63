@@ -1,4 +1,4 @@
-#include "audio_iob_collect.h"
+#include "iob_collect_compare.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -9,7 +9,7 @@ static const audio_radio_task_sample sample={.reference={.generation=7,.sequence
     .remote={1288,0},.local_tick=1288,.before_us=989995,.after_us=989999};
 static void reject(const audio_iob_collect_cutover *t,unsigned first,uint64_t current,uint64_t now,audio_result want)
 {
-    audio_iob_collect_window v,saved;memset(&saved,0xa5,sizeof(saved));v=saved;
+    audio_iob_collect_window v,saved;memset(&saved,0xa5,sizeof(saved));memcpy(&v,&saved,sizeof(v));
     assert(audio_iob_collect_select_cutover(t,first,&sample,7,now,&limits,current,1000,&v)==want &&
         !memcmp(&v,&saved,sizeof(v)));
 }
@@ -33,8 +33,8 @@ int main(void)
             assert(v.next_opening.latest_us==(uint64_t)((int64_t)legacy.next_opening.latest_us+phase*125));
             assert(audio_iob_collect_at_cutover(&t,first,&sample,7,1000000,&limits,last+1u,1000,&v)==AUDIO_OK &&
                 v.counter==last+1u && v.group_start.coarse==newer.instant);
-            assert(audio_iob_collect_at_origin(&newer,first,t.new_origin,&sample,7,1000000,&limits,last+1u,1000,&legacy)==AUDIO_OK &&
-                !memcmp(&legacy,&v,sizeof(v)));
+            assert(audio_iob_collect_at_origin(&newer,first,t.new_origin,&sample,7,1000000,&limits,last+1u,1000,&legacy)==AUDIO_OK);
+            same_window(&legacy,&v);
         }
         /* An accepted earlier next opening cuts the LAST OLD load window.
          * No r1/cache/clock is moved to make the gap disappear. */

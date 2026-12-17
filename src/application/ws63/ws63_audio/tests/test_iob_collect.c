@@ -1,4 +1,4 @@
-#include "audio_iob_collect.h"
+#include "iob_collect_compare.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,11 +19,12 @@ static void updated_anchor(void)
         audio_iob_collect_window v,saved;audio_radio_task_window rx;
         assert(audio_iob_collect_at_origin(&w,first,anchor,&sample,7,1000000,&limits,global,1000,&v)==AUDIO_OK &&
             v.counter==global && v.group_start.coarse==group && v.after_us==998000 && v.through_us==1002869);
-        saved=v;
+        memcpy(&saved,&v,sizeof(v));
         assert(audio_iob_collect_select_origin(&w,first,anchor,&sample,7,998000,&limits,global,1000,&v)==AUDIO_E_BUSY &&
             !memcmp(&saved,&v,sizeof(v)));
-        assert(audio_iob_collect_select_origin(&w,first,anchor,&sample,7,1000000,&limits,global,1000,&v)==AUDIO_OK &&
-            !memcmp(&saved,&v,sizeof(v)));
+        assert(audio_iob_collect_select_origin(&w,first,anchor,&sample,7,1000000,&limits,global,1000,&v)==AUDIO_OK);
+        same_window(&saved,&v);
+        memcpy(&saved,&v,sizeof(v));
         assert(audio_iob_collect_next_receive_origin(&w,first,anchor,&sample,7,1000000,&limits,&v,&rx)==AUDIO_OK &&
             rx.earliest_us==1001869 && rx.latest_us==1002000);
         assert(audio_iob_collect_select_origin(&w,first,anchor,&sample,7,1002870,&limits,global,1000,&v)==AUDIO_E_TIMEOUT &&
@@ -32,11 +33,11 @@ static void updated_anchor(void)
             assert(audio_iob_collect_at_origin(&w,first,anchor,&sample,7,1000000,&limits,anchor-1u,1000,&v)==AUDIO_E_STALE &&
                 !memcmp(&saved,&v,sizeof(v)));
             assert(audio_iob_collect_select_origin(&w,first,anchor,&sample,7,1000000,&limits,anchor-1u,1000,&v)==AUDIO_E_STALE);
-            audio_radio_task_window old=rx;v.counter=anchor-1u;
+            audio_radio_task_window old;memcpy(&old,&rx,sizeof(rx));v.counter=anchor-1u;
             assert(audio_iob_collect_next_receive_origin(&w,first,anchor,&sample,7,1000000,&limits,&v,&rx)==AUDIO_E_STALE &&
                 !memcmp(&old,&rx,sizeof(rx)));
         }
-        v=saved;
+        memcpy(&v,&saved,sizeof(v));
         assert(audio_iob_collect_at_origin(&w,first,UINT64_C(1)<<39,&sample,7,1000000,&limits,global,1000,&v)==AUDIO_E_ARGUMENT &&
             !memcmp(&saved,&v,sizeof(v)));
         ++v.group_start.coarse;
@@ -58,7 +59,7 @@ int main(void)
     audio_radio_task_window receive;
     assert(audio_iob_collect_next_receive(&w,1,&sample,7,1000000,&limits,&v,&receive)==AUDIO_OK &&
         receive.earliest_us==1001869 && receive.latest_us==1002000);
-    audio_radio_task_window saved=receive;
+    audio_radio_task_window saved;memcpy(&saved,&receive,sizeof(saved));
     assert(audio_iob_collect_next_receive(&w,1,&sample,8,1000000,&limits,&v,&receive)==AUDIO_E_STALE &&
         !memcmp(&saved,&receive,sizeof(saved)));
     ++v.group_start.coarse;
@@ -73,7 +74,7 @@ int main(void)
     assert(audio_iob_collect_select(&w,1,&sample,7,1002870,&limits,5,1000,&v)==AUDIO_E_TIMEOUT);
     assert(audio_iob_collect_select(&w,1,&sample,7,1007900,&limits,5,1000,&v)==AUDIO_E_BUSY);
     assert(audio_iob_collect_select(&w,1,&sample,7,1008001,&limits,5,1000,&v)==AUDIO_OK && v.counter==6);
-    audio_iob_collect_window old;memset(&v,0xa5,sizeof(v));old=v;
+    audio_iob_collect_window old;memset(&v,0xa5,sizeof(v));memcpy(&old,&v,sizeof(v));
     w.first_period_us=5000;
     assert(audio_iob_collect_select(&w,1,&sample,7,1000000,&limits,5,1000,&v)==AUDIO_E_UNSUPPORTED && !memcmp(&old,&v,sizeof(v)));
     w.first_period_us=10000;w.first_pdu=1000;

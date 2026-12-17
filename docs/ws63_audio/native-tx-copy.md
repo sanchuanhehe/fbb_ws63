@@ -2999,3 +2999,28 @@ python3 -B "$w/body_direction_ledger.py" "$c" --tx-frontier --split-clock-sample
 18 项测试通过，普通方向账和旧版逐字节一致，所有旧 FAIL 保留。
 $a/relay-entry-clock-ledger-20261217 的 8 个文件封存清单 SHA-256
 a06ce9074eae1101f881e4ef0f801e56684c12f18344777aa42f2a804ba0afbb。
+
+### 2026-12-17 同一 SDU 回执内的相邻组选窗
+
+仅改 audio_iob_collect_project_origin。一次同步搜索内，前一个候选已完成、
+组号相邻、同一组轴、同一个无线时间样本且速率误差模型为 0，才平移既有
+group 和 next_opening 的区间。单包准入已验证周期等于组间隔。向后移一组只需
+复核最大距离和两个区间右端点能否安全相加；否则回到原计算并保留原拒绝次序。
+开窗沿用前一个 next_opening。跨切换点从独立投影重新开始。每次新回执、非零
+速差与动态取时保留原处理。未改选窗后第二次取时、发布检查、r1、缓存和 credit。
+零速差只表示本地模型，不是时钟已校准。
+
+* 主机重放与差分见 artifacts/ws63-audio/relay-entry-irq-priority-20261217，
+  56 项清单 772599ad119282aeb451f5f34503778e466c0913d85718db27ed63d5109c28ce。
+  两代的接收组候选按原始回执另算，选取双方第二代共 16 条保留记录，
+  目标、开窗和截止一致，投影 80→48，单包准入仍 16 次。30 万条差分一致。
+  调用下降比例不能换算成实板过期改善。
+* GCC 首轮 8/10。relay-adjacent-projection-20261217 下的 plain-failure.log
+  与 padding/ 保留原断言和失败目标的 memcmp 包装重放。两个独立成功结果
+  的 128 B 对象仅在偏移 60、61、92、93、124、125 不同，均在三个时间
+  窗末尾的填充区。现对成功结果比较全部 17 个语义字段；任何失败输出未变
+  仍用 memcpy 的字节快照以及整块 memcmp 核验。未为通过测试改运行时布局。
+* relay-adjacent-sdk-20261217 的 plain-fields.log、sanitize-host.log 各
+  10/10。隔离环境中 LeakSanitizer 无法跟踪线程的首次运行也留存。复现用
+  bash artifacts/ws63-audio/relay-adjacent-sdk-20261217/host-check.sh plain
+  及相同命令末参 sanitize。本节未判双端 SDK 或实板性能。

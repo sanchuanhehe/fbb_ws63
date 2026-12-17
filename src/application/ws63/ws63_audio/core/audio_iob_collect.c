@@ -11,6 +11,19 @@ static audio_radio_instant shift(audio_radio_instant t,int32_t us)
     if(fine<0){fine+=125;--coarse;}
     return (audio_radio_instant){(t.coarse+(uint32_t)coarse)&AUDIO_RADIO_MASK,(uint16_t)fine};
 }
+/* A completed neighbour has already validated the same sample and reference
+ * in this single synchronous search. Under the offset-only model one group
+ * shifts both bounds by its period, with the same fine phase and margin.
+ * The previous delta was in [-distance,distance]. For a positive increment
+ * only the upper limit and latest endpoint can overflow. */
+static inline int can_advance(const audio_radio_task_window *v,uint32_t period,uint32_t distance)
+{
+    return v->delta_us+(int64_t)period<=distance && v->latest_us<=UINT64_MAX-period;
+}
+static inline void advance_window(audio_radio_task_window *v,uint32_t period)
+{
+    v->delta_us+=period;v->earliest_us+=period;v->latest_us+=period;
+}
 WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result audio_iob_collect_project_origin(const audio_iob_wire *w,unsigned first,uint64_t group_origin,
     const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
     const audio_radio_task_limits *limits,uint64_t counter,uint32_t setup,
@@ -31,17 +44,27 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result audio_
     if(counter<group_origin)return AUDIO_E_STALE;
     out->counter=counter;
     out->group_start=(audio_radio_instant){(uint32_t)((w->instant+(counter-group_origin)*w->group_interval)&AUDIO_RADIO_MASK),0};
-    r=audio_radio_task_project(sample,generation,now,out->group_start,limits,&out->group);
-    if(r!=AUDIO_OK)return r;
-    audio_radio_instant opening=shift(out->group_start,-(int32_t)w->reference_delay_us);
-    if(adjacent)out->opening=*prior_opening;
-    else {
-        r=audio_radio_task_project(sample,generation,now,opening,limits,&out->opening);
+    uint32_t period=first?w->first_period_us:w->second_period_us;
+    if(adjacent && !limits->rate_error_ppm &&
+       can_advance(&out->group,period,limits->max_distance_us) &&
+       can_advance(&out->next_opening,period,limits->max_distance_us)) {
+        out->opening=*prior_opening;
+        advance_window(&out->group,period);
+        advance_window(&out->next_opening,period);
+    } else {
+        /* First/cutover, rate expansion and boundary failures use the
+         * original projections, including their precise rejection order. */
+        r=audio_radio_task_project(sample,generation,now,out->group_start,limits,&out->group);
+        if(r!=AUDIO_OK)return r;
+        audio_radio_instant opening=shift(out->group_start,-(int32_t)w->reference_delay_us);
+        if(adjacent)out->opening=*prior_opening;
+        else {
+            r=audio_radio_task_project(sample,generation,now,opening,limits,&out->opening);
+            if(r!=AUDIO_OK)return r;
+        }
+        r=audio_radio_task_project(sample,generation,now,shift(opening,(int32_t)period),limits,&out->next_opening);
         if(r!=AUDIO_OK)return r;
     }
-    uint32_t period=first?w->first_period_us:w->second_period_us;
-    r=audio_radio_task_project(sample,generation,now,shift(opening,(int32_t)period),limits,&out->next_opening);
-    if(r!=AUDIO_OK)return r;
     if(out->group.earliest_us<setup)return AUDIO_E_DATA;
     out->after_us=out->opening.latest_us;
     out->through_us=out->group.earliest_us-setup;
