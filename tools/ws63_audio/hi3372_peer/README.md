@@ -3421,3 +3421,30 @@ a=artifacts/ws63-audio
 python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --packet-index \
     --joint-routes --local-gaps --edge-report "$a/hi3372-ccm-edges-20261216/audit.json"
 ```
+
+### 309 的逐事件时隙覆盖
+
+仅保护开启的 2 MHz GFSK T 侧诊断构建随 `--vendor-ccm-selector` 增加
+`vendor_slot_trace_version=1`。输出一行 SLOT_SPAN，沿用实际安装的时隙，
+仅读取原有 PHY 快照。按开始调用前后分别累计，不在中断打印。
+现场使用原生安装号、父代次和子 epoch，不能用 SDU 编号、事件号或
+另一次建链的摘要代替。原 CDC1 无该行，旧入口只保留旧范围的结论。
+
+Python 3.10+，沿用本目录依赖。以下命令仅离线验证，不连接、烧录或复位。
+
+```bash
+w=tools/ws63_audio
+PYTHONPATH="$w:$w/hi3372_peer" python3 -B -m unittest test_ccm_selector_packets
+```
+
+`ccm_selector.follower_slot_span(uart, parent, epoch, acb, handle, installation,
+version=manifest['vendor_ccm_selector_version'],
+span_version=manifest['vendor_slot_trace_version'])` 接受单次启动的原始 UART。
+身份由调用者根据已验证的 OPEN 和安装回执提供。它要求两向 PD、选择器
+版本 2、完整时隙记录和同一次安装的正常事件清退，拒绝跨回绕、缺失、重复、
+未结清、错代或越界记录。返回覆盖范围和首个时隙差异。side 为 1/2 表示
+回调前/后，field 按 role、env_group、env_event、env_first、env104、
+env108、env_events、sed100、sed156、sed98、sed62 从 1 开始。仅比较
+sed156 低 9 位、sed62 低 13 位。首末 sed91 单独报告。invalid 位 0/1/2
+表示所有者或读数异常、事件次序或调用失败、计数饱和。观测差异不改变
+协议返回值。该结果不证明射频发送、描述符选中、完整性或正式接收。

@@ -308,7 +308,7 @@ static int observe_phy(binding *b)
 #if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
     vendor_crc_sample(b,s,NULL,0);
 #endif
-#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG) || defined(WS63_AUDIO_VENDOR_SLOT_TRACE)
     o->role=b->env[42];o->env_group=get32(b->env+100);
     o->env104=get32(b->env+104);o->env108=get32(b->env+108);
     o->env_first=get16(b->env+74);o->env_event=get16(b->env+76);o->env_events=get16(b->env+346);
@@ -333,6 +333,53 @@ audio_result ws63_native_iob_phy_read(uint16_t handle,uint32_t generation,ws63_i
  * Only version-controlled, owned follow-parent sessions enter this boundary.
  * No RX sequence fabrication, application callback or allocation in IRQ. */
 #ifdef WS63_AUDIO_LLCP
+#ifdef WS63_AUDIO_VENDOR_SLOT_TRACE
+/* Read only the in-RAM sample produced by observe_phy. The GFSK follower
+ * changes live SED+91 after construction, so retain endpoints but do not
+ * apply the construction-time event-count test to that byte. No scheduling
+ * or cryptographic decisions depend on this receipt. */
+static void slot_sample(binding *b,uint32_t installation,unsigned side,int result)
+{
+    const ws63_native_iob_config *c=&b->config;
+    if(c->role!=1 || c->phy_profile!=WS63_IOB_PHY_GFSK2M)return;
+    ws63_iob_phy_observation *o=&phy_observed[b-slots];
+    ws63_iob_slot_trace *s=&o->slot;
+    if(!s->before && side==1) {
+        s->first=(uint32_t)b->groups_completed;s->installation=installation;s->first91=o->sed91;
+    }
+    if(!installation || installation!=s->installation || o->generation!=c->generation ||
+       o->handle!=b->handle || !o->timing_valid || o->mismatches || !o->checks ||
+       o->checks==UINT32_MAX || o->checks<=s->last_check)s->invalid|=1u;
+    if(b->group_fault || !b->group_pending || result || b->groups_completed!=s->after ||
+       s->before-s->after!=side-1u || (side==2 && o->checks!=s->last_check+1u))s->invalid|=2u;
+    if(b->groups_completed>=UINT32_MAX || s->before==UINT32_MAX || s->after==UINT32_MAX ||
+       s->differences==UINT32_MAX) { s->invalid|=4u;return; }
+    s->last_check=o->checks;
+    if(side==1)++s->before;
+    else { ++s->after;s->last=(uint32_t)b->groups_completed;s->last91=o->sed91; }
+    /* At most one difference per sample, preserving the first field in
+     * this fixed order. Store the complete observed register on mismatch. */
+    unsigned field;
+    uint32_t value;
+    if(o->role!=c->role) { field=1;value=o->role; }
+    else if(o->env_group!=c->group_ticks) { field=2;value=o->env_group; }
+    else if(o->env_event!=c->event_ticks) { field=3;value=o->env_event; }
+    else if(o->env_first!=c->first_offset_ticks) { field=4;value=o->env_first; }
+    else if(o->env104!=c->reservation_ticks) { field=5;value=o->env104; }
+    else if(o->env108!=c->reservation_ticks) { field=6;value=o->env108; }
+    else if(o->env_events!=c->event_count) { field=7;value=o->env_events; }
+    else if(o->sed100!=c->event_ticks) { field=8;value=o->sed100; }
+    else if((o->sed156&511u)!=c->first_offset_ticks) { field=9;value=o->sed156; }
+    else if(o->sed98!=(0x1100u|c->event_count)) { field=10;value=o->sed98; }
+    else if((o->sed62&8191u)!=c->event_count) { field=11;value=o->sed62; }
+    else return;
+    if(!s->differences) {
+        s->bad_side=(uint8_t)side;s->bad_group=(uint32_t)b->groups_completed;
+        s->bad_field=(uint8_t)field;s->bad_value=value;
+    }
+    ++s->differences;
+}
+#endif
 static void group_begin(binding *b,const uint8_t *info)
 {
     if(b->group_fault)return;
@@ -1451,6 +1498,9 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
                 if(r==AUDIO_OK) {
                     group_begin(b,info);counter_owner=b;counter_generation=b->config.generation;
                     counter_installation=map_trace[b-slots].header.installation;
+#ifdef WS63_AUDIO_VENDOR_SLOT_TRACE
+                    slot_sample(b,counter_installation,1,0);
+#endif
                 }
             }
             if(r==AUDIO_OK) {
@@ -1554,6 +1604,9 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
         unsigned index=(unsigned)(counter_owner-slots);
         if(counter_step[index].kind) { (void)counter_fault(counter_owner,AUDIO_E_DATA);result=-1; }
         else if(rx_phase[index].stats.counter_fault)result=-1;
+#ifdef WS63_AUDIO_VENDOR_SLOT_TRACE
+        slot_sample(counter_owner,counter_installation,2,result);
+#endif
         group_finish(counter_owner,result,1,task);
     }
     osal_irq_restore(k);

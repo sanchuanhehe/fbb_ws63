@@ -392,6 +392,16 @@ audio_result ws63_native_iob_period_read(const ws63_iob_schedule_lease *,ws63_io
  * that producer while a T lease is held, no app callback or descriptor free. */
 audio_result ws63_native_iob_schedule_acquire_gate(void *env);
 
+#ifdef WS63_AUDIO_VENDOR_SLOT_TRACE
+/* Only the protected follower diagnostic. Compare already sampled words
+ * at the two native START boundaries. Do not retain data, labels or keys. */
+typedef struct {
+    uint32_t installation,before,after,first,last,last_check;
+    uint32_t differences,bad_group,bad_value;
+    uint8_t bad_field,bad_side,invalid,first91,last91;
+} ws63_iob_slot_trace;
+#endif
+
 /* Bounded task readback, no secret material. For GFSK2M sync[0:2] is the
  * shared GFSK word low/high; for PSK4M sync[] is TX low/high then RX low/high.
  * Counters/last registers survive
@@ -409,13 +419,16 @@ typedef struct {
     uint16_t crc_pre_event,crc_post_event;
     uint8_t crc_valid,crc_saturated;
 #endif
-#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG) || defined(WS63_AUDIO_VENDOR_SLOT_TRACE)
     /* Raw last existing PHY-check boundary, retained after retirement. No
      * extra timer/read transaction and no timing-policy admission from this.
      * sed156 is raw: compare low9 only. sed91 is the raw event-count byte. */
     uint32_t env_group,env104,env108;
     uint16_t env_event,env_first,env_events,sed100,sed156,sed98,sed62;
     uint8_t role,sed91,timing_valid;
+#endif
+#ifdef WS63_AUDIO_VENDOR_SLOT_TRACE
+    ws63_iob_slot_trace slot;
 #endif
 } ws63_iob_phy_observation;
 audio_result ws63_native_iob_phy_read(uint16_t,uint32_t,ws63_iob_phy_observation *);

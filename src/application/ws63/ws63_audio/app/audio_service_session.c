@@ -1151,6 +1151,14 @@ static __attribute__((noinline)) void phy_report_once(void)
         phy.env_event,phy.env_first,phy.env104,phy.env108,phy.env_events,
         phy.sed100,phy.sed156,phy.sed98,phy.sed62,phy.sed91,osal_in_interrupt());
 #endif
+#ifdef WS63_AUDIO_VENDOR_SLOT_TRACE
+    if(!osal_in_interrupt() && channel.native.native_retired && !channel.native.owned) {
+        const ws63_iob_slot_trace *s=&phy.slot;
+        osal_printk("[AUDIOPCM] SLOT_SPAN version=1 generation=%u epoch=%u handle=%u installation=%u result=%d before=%u after=%u first=%u last=%u check=%u differences=%u invalid=%u side=%u event=%u field=%u value=%u first91=%u last91=%u irq=0\r\n",
+            phy.generation,epoch,phy.handle,s->installation,phr,s->before,s->after,s->first,s->last,s->last_check,
+            s->differences,s->invalid,s->bad_side,s->bad_group,s->bad_field,s->bad_value,s->first91,s->last91);
+    }
+#endif
     const ws63_iob_publication_observation *o=&b->publication;
     osal_printk("[AUDIOPCM] PUBLICATION_GUARD generation=%u epoch=%u result=%d checks=%u stage=%u published=%u expected_ref=%u current_ref=%u anchor=%u clock=%u lead=%u expected_coarse=%u expected_fine=%u projected_coarse=%u projected_fine=%u irq=%d\r\n",
         generation,epoch,b->admission,o->checks,o->stage,o->published,o->expected_reference,

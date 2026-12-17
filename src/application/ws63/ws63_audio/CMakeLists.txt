@@ -2805,7 +2805,8 @@ foreach(target IN ITEMS test_vendor_gfsk2m_install test_vendor_gfsk2m_child_map 
         platform/ws63_native_iob_update.c platform/ws63_native_iob_start.c platform/ws63_native_clock.c core/audio_ws63_profile.c)
     target_include_directories(${target} PRIVATE include core platform tests/native_stubs)
     target_compile_definitions(${target} PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
-        WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_VENDOR_GFSK2M=1 WS63_AUDIO_PROFILE_INSTALL_TEST=1 WS63_AUDIO_VENDOR_CRC_TEST=1)
+        WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_VENDOR_GFSK2M=1 WS63_AUDIO_PROFILE_INSTALL_TEST=1 WS63_AUDIO_VENDOR_CRC_TEST=1
+        WS63_AUDIO_VENDOR_SLOT_TRACE=1)
     target_link_libraries(${target} PRIVATE ws63_audio_core)
 endforeach()
 target_compile_definitions(test_vendor_gfsk2m_child_map PRIVATE WS63_AUDIO_VENDOR_CHILD_MAP=1)

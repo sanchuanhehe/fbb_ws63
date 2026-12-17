@@ -712,3 +712,81 @@ def follower_packets(uart: bytes, *, version=1):
                 stable_at_samples=(len(child) == 1 and slots['stable_at_samples']) if complete else None,
                 complete=complete, tx=tx, rx=rx, independent_mic=None, delivery=None,
                 scope='Local descriptor samples only. Native rejects may contain stale metadata.')
+
+
+# Ordered as in ws63_native_iob_config.c:slot_sample. Live SED+91 is not
+# an event-count check. At START, unlike construction, it can already be 0.
+_SLOT_FIELDS = ('role', 'env_group', 'env_event', 'env_first', 'env104', 'env108',
+                'env_events', 'sed100', 'sed156', 'sed98', 'sed62')
+
+
+def _slot_difference(s, budget):
+    require(0 <= s['differences'] <= 2*s['before'], 'invalid slot difference count')
+    if not s['differences']:
+        require(all(s[k] == 0 for k in ('event', 'side', 'field', 'value')), 'spurious first slot difference')
+        return None
+    require(s['side'] in (1, 2) and 0 <= s['event'] <= s['last'] and
+            1 <= s['field'] <= len(_SLOT_FIELDS), 'unbound slot difference')
+    name = _SLOT_FIELDS[s['field']-1]
+    width = 32 if name in ('env_group','env104','env108') else 8 if name == 'role' else 16
+    mask = {'sed156': 511, 'sed62': 8191}.get(name, (1 << width)-1)
+    require(0 <= s['value'] < 1 << width and s['value'] & mask != budget[name] & mask,
+            'invalid first slot readback')
+    # No later observe_phy means the final "after" is the verified budget
+    # itself. It cannot also have supplied one of the differing samples.
+    available = 2*(s['before']-s['event']) - (s['side']-1) - (s['check']==budget['checks'])
+    require(s['differences'] <= available, 'more differences than remaining samples')
+    return dict(event=s['event'], side='before' if s['side']==1 else 'after', field=name, raw=s['value'])
+
+
+def follower_slot_span(uart, parent, epoch, acb, handle, installation, *, version, span_version):
+    """Retired 309 T only. Supply the independently checked owner and manifest versions.
+
+    A continuous range of programmed groups does not identify an RF packet.
+    Wrap, cancellation and receipt gaps are outside this short-window check.
+    """
+    from event_fence_evidence import board
+    from gfsk2m_evidence import _numbers, readback_rows, native_gfsk2m, slot_registers
+    require(type(version) is int and version == 2 and type(span_version) is int and span_version == 1 and
+            type(installation) is int and 0 < installation < 2**32, 'missing covered follower build or installation')
+    stages = follower_points(uart, parent, epoch, acb, handle, version=version)
+    pd = follower_packets(uart, version=version)
+    require(stages['complete'] and pd['complete'], 'incomplete selector or descriptor observations')
+    scope = dict(parent=parent, child=epoch, role=1, handle=handle, installation=installation)
+    fence = board(uart, scope)
+    require(fence['observation_pass'], 'unretired event fence or different owner')
+    n = fence['rows'][0]['normal']
+    require(0 < n == fence['rows'][0]['next'] < 65536, 'non-normal or wrapping group range')
+    s = _numbers(uart, 'SLOT_SPAN', 'version generation epoch handle installation result before after first '
+                  'last check differences invalid side event field value first91 last91 irq')
+    require(s and uart.count(b'SLOT_SPAN') == 1 and s['version'] == span_version and
+            (s['generation'], s['epoch'], s['handle'], s['installation']) == (parent, epoch, handle, installation)
+            and s['result'] == s['irq'] == s['invalid'] == 0, 'invalid or crossed slot span')
+    phy, timing = readback_rows(uart)
+    require(native_gfsk2m(phy) and slot_registers(timing) and
+            all((r['generation'], r['handle'], r['result'], r['irq']) == (parent, handle, 0, 0)
+                for r in (phy, timing)) and timing['valid'] == timing['role'] == timing['env_events'] == 1 and
+            timing['env104'] == timing['env108'] == 30 and timing['env_group'] == 80 and
+            timing['env_event'] == 26 and timing['env_first'] == 13, 'missing installed follower slot reference')
+    # Successful installation and scheduler admission each observe the PHY
+    # before the first START. Additional observations are legal.
+    require(s['before'] == s['after'] == n and s['first'] == 0 and s['last'] == n-1 and
+            2+2*n <= s['check'] <= timing['checks'] == phy['checks'] and
+            all(0 <= s[k] < 256 for k in ('first91','last91')), 'non-contiguous slot observation')
+    require(s['check'] != timing['checks'] or s['last91'] == timing['sed91'],
+            'conflicting final slot sample')
+    hits = {}
+    for direction in ('tx','rx'):
+        rows = pd[direction]['rows']
+        require(rows and all(0 <= r['event'] < n for r in rows), 'descriptor outside observed slots')
+        # This short, single-opportunity diagnostic cannot tell which PD was
+        # used if two observations name one group. Empty groups are legal.
+        require(all(a['event'] < b['event'] for a,b in zip(rows, rows[1:])),
+                'ambiguous descriptor group in short slot span')
+        hits[direction] = dict(samples=len(rows), first=rows[0]['event'], last=rows[-1]['event'],
+                               groups_without_record=n-len(rows))
+    return dict(owner=scope, groups=n, observations=hits, differences=s['differences'],
+                first_difference=_slot_difference(s, timing), first91=s['first91'], last91=s['last91'],
+                after_last=timing['checks']-s['check'], consistent_at_boundaries=not s['differences'],
+                independent_mic=None, selected_pd=None, delivery=None,
+                scope='Programmed groups at both START boundaries. PD records need separate completeness evidence.')

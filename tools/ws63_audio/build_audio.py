@@ -2769,6 +2769,8 @@ def main():
     if (selector_image.count(marker)!=int(a.vendor_ccm_selector) or
             selector_image.count(marker+b'version=2 ')!=int(a.vendor_ccm_selector)):
         raise RuntimeError('FangGe protection selector marker mismatch')
+    if selector_image.count(b'[AUDIOPCM] SLOT_SPAN version=1 ')!=int(a.vendor_ccm_selector):
+        raise RuntimeError('FangGe follower slot observation marker mismatch')
     del selector_image
     for marker in (b'[AUDIOPCM] RX_EDGE_SCOPE version=1 ',b'[AUDIOPCM] RX_EDGE_ROW n='):
         if (marker in raw.read_bytes())!=a.vendor_rxpd_window:
@@ -3501,7 +3503,7 @@ def main():
         **({'vendor_rxpd_window_version':1} if a.vendor_rxpd_window else {}),
         **({'vendor_ac1_version':1} if a.vendor_ac1 else {}),
         **({'vendor_parent_iv_version':1} if a.vendor_parent_iv else {}),
-        **({'vendor_ccm_selector_version':2} if a.vendor_ccm_selector else {}),
+        **({'vendor_ccm_selector_version':2, 'vendor_slot_trace_version':1} if a.vendor_ccm_selector else {}),
         **({'vendor_rx_base_version':1} if a.vendor_rx_base else {}),
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,

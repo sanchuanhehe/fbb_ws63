@@ -1,7 +1,7 @@
 """Synthetic CDC1 metadata only. No device, file, payload or secret inputs."""
 import unittest
 
-from ccm_selector import follower_packets
+from ccm_selector import follower_packets, follower_slot_span
 from test_ccm_selector_follower import line, row
 
 
@@ -28,6 +28,97 @@ def sample(tx, rx, overflow=0, first=None):
     mask = sum(1 << i for i, slot in enumerate(slots) if slot is not None)
     return (line(slots, mask=mask, tx=min(len(tx), 32), rx=min(len(rx), 32))
             + track(1, tx, overflow) + track(0, rx))
+
+
+class FollowerSlotSpanTest(unittest.TestCase):
+    def setUp(self):
+        # Distinct generation/epoch, and a slot count that covers event 44.
+        tx,rx = ([packet(d,n) for n in range(1,33)] for d in (1,0))
+        slots = [row(0,0,0), row(1,13,1), row(2,10,1,0x8090), row(1,44,32), row(2,41,32,0x8000)]
+        selector = line(slots, version=2, mask=31).replace(b'epoch=1 ', b'epoch=7 ')
+        self.frame = (b'[AUDIOCTRL] NATIVE_EVENT_FENCE version=1 parent=1 child=7 role=1 handle=1 '
+                      b'installation=5 result=0 next=45 settled=45 normal=45 late=0 skipped=0 cancelled=0 '
+                      b'active=0 fault=0 pending=0 completed=0 irq=0\r\n'
+                      b'[AUDIOPCM] PHY_OBSERVE result=0 generation=1 profile=2 checks=94 mismatches=0 '
+                      b'format_tx=0 format_rx=0 bw_tx=1 bw_rx=1 sed92=257 sed126=0 sed154=256 sed168=0 '
+                      b'sync0=1 sync1=2 sync2=0 sync3=0 handle=1 irq=0\r\n'
+                      b'[AUDIOPCM] RADIO_BUDGET result=0 generation=1 handle=1 checks=94 role=1 valid=1 '
+                      b'env_group=80 env_event=26 env_first=13 env104=30 env108=30 env_events=1 sed100=26 '
+                      b'sed156=13 sed98=4353 sed62=1 sed91=0 irq=0\r\n')
+        self.span = (b'[AUDIOPCM] SLOT_SPAN version=1 generation=1 epoch=7 handle=1 installation=5 result=0 '
+                     b'before=45 after=45 first=0 last=44 check=93 differences=0 invalid=0 side=0 event=0 '
+                     b'field=0 value=0 first91=1 last91=0 irq=0\r\n')
+        self.pds = selector + track(1,tx) + track(0,rx)
+
+    def parse(self, frame=None, version=2, span_version=1):
+        return follower_slot_span((self.frame+self.span if frame is None else frame)+self.pds,
+                                  1,7,0,1,5,version=version,span_version=span_version)
+
+    def test_exact_coverage_is_neither_packet_selection_nor_mic(self):
+        result = self.parse()
+        self.assertTrue(result['consistent_at_boundaries'])
+        self.assertEqual(result['groups'],45)
+        self.assertEqual(result['observations']['tx']['last'],44)
+        self.assertEqual(result['observations']['rx']['first'],10)
+        self.assertEqual(result['observations']['rx']['groups_without_record'],13)
+        self.assertEqual((result['first91'],result['last91'],result['after_last']), (1,0,1))
+        for name in ('first_difference','selected_pd','independent_mic','delivery'):
+            self.assertIsNone(result[name])
+
+    def test_repeated_descriptor_is_ambiguous_only_in_short_slot_review(self):
+        for tx in (0,1):
+            with self.subTest(tx=tx):
+                pds = [packet(tx,n) for n in range(1,33)]
+                original = track(tx,pds)
+                pds[5][0] = pds[4][0]
+                changed = self.pds.replace(original,track(tx,pds))
+                self.assertNotEqual(changed,self.pds)
+                self.assertTrue(follower_packets(changed,version=2)['complete'])
+                with self.assertRaisesRegex(ValueError,'ambiguous descriptor group'):
+                    follower_slot_span(self.frame+self.span+changed,1,7,0,1,5,version=2,span_version=1)
+
+    def test_first_deviation_survives_later_good_budget(self):
+        altered = self.span.replace(b'differences=0', b'differences=1').replace(
+            b'side=0 event=0 field=0 value=0', b'side=2 event=44 field=9 value=32780')
+        result = self.parse(self.frame+altered)
+        self.assertFalse(result['consistent_at_boundaries'])
+        self.assertEqual(result['first_difference'],dict(event=44,side='after',field='sed156',raw=32780))
+        for old,new in ((b'32780',b'32781'),(b'32780',b'65536'),(b'field=9',b'field=12'),
+                        (b'event=44',b'event=45'),(b'differences=1',b'differences=2'),
+                        (b'check=93',b'check=94')):
+            with self.subTest(old=old),self.assertRaises(ValueError):
+                self.parse(self.frame+altered.replace(old,new))
+
+    def test_last_readback_is_not_always_the_last_paired_sample(self):
+        minimum = self.span.replace(b'check=93',b'check=92')
+        self.assertEqual(self.parse(self.frame+minimum)['after_last'],2)
+        same = self.span.replace(b'check=93',b'check=94')
+        self.assertEqual(self.parse(self.frame+same)['after_last'],0)
+        later = self.frame.replace(b'sed91=0',b'sed91=1')
+        self.assertEqual(self.parse(later+self.span)['after_last'],1)
+        with self.assertRaisesRegex(ValueError,'conflicting final slot sample'):
+            self.parse(later+same)
+        # It is the identity of the read, not the value zero, that matters.
+        self.assertEqual(self.parse(later+same.replace(b'last91=0',b'last91=1'))['after_last'],0)
+
+    def test_receipt_capacity_and_false_joins(self):
+        for old,new in ((b'before=45',b'before=44'),(b'first=0 ',b'first=1 '),(b'child=7 ',b'child=1 '),
+                        (b'normal=45 late=0',b'normal=44 late=1'),(b'installation=5',b'installation=3'),
+                        (b'check=93',b'check=95'),(b'check=93',b'check=89'),(b'invalid=0',b'invalid=1'),
+                        (b'check=93',b'check=90'),(b'check=93',b'check=91'),
+                        (b'field=0',b'field=2'),(b'sed100=26',b'sed100=25'),(b'last91=0',b'last91=256'),
+                        (b'settled=45',b'settled=44'),(b'epoch=7',b'epoch=1')):
+            with self.subTest(old=old),self.assertRaises(ValueError):
+                self.parse((self.frame+self.span).replace(old,new))
+        for frame in (self.frame,self.frame+self.span*2,self.span):
+            with self.assertRaises(ValueError):
+                self.parse(frame)
+        for v,s in ((1,1),(2,0),(2,True)):
+            with self.assertRaises(ValueError):
+                self.parse(version=v,span_version=s)
+        short = (self.frame+self.span).replace(b'=45 ',b'=44 ').replace(b'last=44 ',b'last=43 ')
+        with self.assertRaisesRegex(ValueError, 'outside observed slots'):
+            self.parse(short)
 
 
 class FollowerPacketsTest(unittest.TestCase):

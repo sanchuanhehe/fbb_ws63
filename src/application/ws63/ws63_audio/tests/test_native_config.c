@@ -1295,7 +1295,7 @@ static void child_map_boundaries(const ws63_native_iob_config *c)
     other=*c;other.phy_profile=WS63_IOB_PHY_GFSK1M;
     assert(ws63_iob_child_map(&other,stamp_parent,out)==AUDIO_OK && !memcmp(out,stamp_parent,10));
 }
-static void vendor_child_events(const audio_iob_wire *wire)
+static void vendor_child_events(const audio_iob_wire *wire,unsigned slot_damage)
 {
     const unsigned follower=profile_parent.reference.role;
     const uint8_t *first=follower?stamp_child:stamp_parent;
@@ -1329,6 +1329,12 @@ static void vendor_child_events(const audio_iob_wire *wire)
     assert(!memcmp(copied+50,first,10));
     uint16_t task=build.handle;
     check_child_sed(task,first);
+#ifdef WS63_AUDIO_VENDOR_SLOT_TRACE
+    /* Each run reuses a handle and generation. No previous trace may survive. */
+    ws63_iob_phy_observation retained;
+    assert(ws63_native_iob_phy_read(task,9,&retained)==AUDIO_OK && !retained.slot.before &&
+           !retained.slot.after && !retained.slot.differences);
+#endif
     const ws63_first_map *bound=&plan.config.first_map;
     expected_span=follower?4000u:3500u;
     expected_fine=bound->local_begin.fine_us;
@@ -1357,7 +1363,18 @@ static void vendor_child_events(const audio_iob_wire *wire)
 #endif
         }
         ws63_event_map parent=selected;
-        in_irq=1;int rc=evt_task_gle_iob_start_cbk(&task,info);in_irq=0;
+        /* Flip one scheduling bit on only one side of group 1. The final
+         * retained word at group 2 is good in every case. */
+        if(n==1 && slot_damage) {
+            event_corrupt_word=slot_damage==1?50u:78u;
+            event_corrupt_mask=1;
+            if(slot_damage==1)sed(task)[50]^=1u;
+        }
+        in_irq=1;int rc=evt_task_gle_iob_start_cbk(environments[task],info);in_irq=0;
+        if(n==1 && slot_damage) {
+            event_corrupt_mask=0;
+            if(slot_damage==2)sed(task)[78]^=1u;
+        }
         ws63_iob_map_status status;
         assert(!memcmp(&selected,&parent,sizeof(parent)) && first_checks==1 && map_queries==n+1);
         assert(ws63_native_iob_map_status(task,9,&status)==AUDIO_OK);
@@ -1384,6 +1401,21 @@ static void vendor_child_events(const audio_iob_wire *wire)
     }
     assert(witness_calls==1 && !memcmp(plan.config.first_map.sed_map,stamp_parent,10));
     stop(task);assert(ws63_native_iob_unbind(task)==AUDIO_OK);
+#ifdef WS63_AUDIO_VENDOR_SLOT_TRACE
+    assert(ws63_native_iob_phy_read(task,8,&retained)==AUDIO_E_STATE);
+    assert(ws63_native_iob_phy_read(task,9,&retained)==AUDIO_OK);
+    const ws63_iob_slot_trace *span=&retained.slot;
+    if(follower) {
+        /* The fourth event fails its map fence before the native call. */
+        assert(span->installation==build.map_installation && span->installation && !span->invalid &&
+               span->before==3 && span->after==3 && span->first==0 && span->last==2 &&
+               span->last_check+1==retained.checks && !retained.mismatches &&
+               retained.sed100==26 && (retained.sed156&511u)==13);
+        assert(span->differences==(slot_damage?1u:0u) && span->bad_side==slot_damage);
+        if(slot_damage)assert(span->bad_group==1 && span->bad_field==(slot_damage==1?8u:9u) &&
+                             span->bad_value==(slot_damage==1?27u:(retained.sed156^1u)));
+    } else assert(!span->installation && !span->before && !span->after);
+#endif
     profile_first_map=NULL;profile_validations=0;next_id=1;
     expected_span=12750;expected_begin=999;expected_fine=20;
 }
@@ -1472,11 +1504,17 @@ static void profile_installation(void)
             assert(!memcmp(plan.config.sed_map,initial,10) && !memcmp((uint8_t *)plan.legacy+50,initial,10));
             if(!damage) {
                 if(role)child_map_boundaries(&plan.config);
-                vendor_child_events(&received);
+                vendor_child_events(&received,0);
+#ifdef WS63_AUDIO_VENDOR_SLOT_TRACE
+                if(role) {
+                    vendor_child_events(&received,1);
+                    vendor_child_events(&received,2);
+                }
+#endif
 #ifdef WS63_AUDIO_VENDOR_B2_MAP
                 if(role) {
                     group_check=AUDIO_E_UNSUPPORTED;
-                    vendor_child_events(&received);
+                    vendor_child_events(&received,0);
                     group_check=AUDIO_OK;
                 }
 #endif
