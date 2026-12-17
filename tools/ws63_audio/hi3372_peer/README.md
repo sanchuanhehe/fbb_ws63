@@ -3552,3 +3552,22 @@ G0 空闲后核对同一应用区，不写、不复位。check-g1、check-g0 只
 离线复核从仓库根设置 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer`
 并运行 `python3 -B -m unittest test_loader_download test_loader_protection test_deploy_309`。
 后者需要原始 T UART 和候选目录，含模拟串口、AP1 和受控失败。
+
+#### 对照窗口和结果
+
+`python3 -B tools/ws63_audio/hi3372_peer/mode_observe.py STAGE TRIAL`
+按上述两版 G 的真实 ELF 检查 5 个记录与两个镜像见证。TRIAL 为仓库内
+artifacts/ws63-audio/hi3372-protection-integrity-20261217 或
+hi3372-protection-combined-20261217 的完整路径。完整性在先，各一次。
+
+- check 离线检查摘要、地址及 Tcl，不访问 USB。需两份 SDK 产物、readelf 和 tclsh。
+- idle 在安装后的 G 首启已结束扫描后停读并恢复，保留原镜像比对。随后才安装或复核 T。
+- prepare 在 T、G 静止后登记本次计划及入口。另启已记录的 E310 被动接收器。
+- window 仅在本轮双通道已就绪时允许复位 T，等待本轮公告确认后发送一次 G PMU 复位。
+  记录 T 原始 UART 与 G 串口，保持 30 秒。脚本不写 Flash、不发送应用命令。
+- retired 停读已退出的 G，释放后核实运行，失败回合也保留原始资料。ack 要求
+  两端和接收器均安全退出，单独登记。失败不会自动重试或视作已通过。
+
+模拟验证运行 `python3 -B -m unittest test_mode_observe`。Tcl 模型、
+原始串口合成记录和时钟夹具不替代硬件。实际板上终端为正式 CM 断开，
+未授权的媒体门控需证实已取消和释放。
