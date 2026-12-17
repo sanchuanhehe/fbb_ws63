@@ -11757,3 +11757,43 @@ python3 -B -m unittest test_media_stages_exit test_media_observe test_media_ac2
 python3 -B "$p/media_stages_exit.py" verify --ac2 | cmp - "$a/hi3372-ac2-park-verify-20261217/live.log"
 python3 -B "$p/media_stages_exit.py" verify | cmp - "$a/hi3372-ac2-park-verify-20261217/legacy.json"
 ```
+
+### 2026-12-17　从原始 AP0 回显补回双向路径和原厂角色
+
+**实板原始记录再分析。** 20261213 的 TX_PD、TX_WIRE_GATED、B2_MAP、
+RX_LEAD、TX_DISPATCH、RX_HISTORY、INSTALL_CHECK 各有两个读点。
+14/14 都是成员 0x00a2，父 1、子 2，外部组 8、槽 0。两向路径均为
+DLI 0，子 SED+180 为 0x040d，角色位 10 为 1、低九位 13。
+每次首末事件相差 1～2，原子样本 0。不能据此关闭 AC1、AC2 当前
+成员、引擎方向、载荷计数、实际发射、MIC 或交付的验收。
+
+**字节来源及静态依据。** live_map.tcl 的 AP0 以整字读取后截取字段。
+以 hi3372-tx-pd-window-20261213/observed-3372/normal-restart.log 为例，
+第 234、426 行含 0xa601aa20 的成员 +420…423，字节 1、2 分别给出
++421 TX 与 +422 RX。第 266、458 行为 0x598139f4，对应 SED+180。
+不能把两个地址混用。各布局均重放同样的 Tcl 取数顺序，重建的 14 条
+LIVE_MAP_SAMPLE 与原文一致，前后成员表、反向引用和事件夹读按原工具核对。
+
+固定 bmic 79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36
+在 0x3e4fa/4fe 将路径初值设为 3。0x55ad0、0x55b08 所调例程在
+0x3f9e6、0x3fa2e 写入成员路径，0x4e73e、0x3f986 分别使用。
+0x3e2ee～0x3e300 对另一字段设置或清除角色位。与双 WS63 的 G 角色
+投影一致。未发现足以调整方向或路径 ID 的差异。
+AC1、AC2 的 +422 有实读，+421 仅有 0x4e73e 的准入与组 +71、
+成员 +354 的间接证据，见 hi3372-host-path-delta-20261217/README.md。
+保留之前的零回调失败。无需为七轮已回显的字节单独重做实板。
+
+**复核。** 仓库根执行，输出目录均相对 artifacts/ws63-audio。
+hi3372-route-observation-20261217 的 8 项清单 SHA-256 为
+603c96b6355b6f2fb0c4bb39cb4ec7bb64cb8a889e45139955c82c274d0993a2。
+主机 78 项通过。没有新固件、实板、IQ 或独立 MIC 样本。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+v=artifacts/ws63-audio/hi3372-route-observation-20261217
+export PYTHONPATH=tools/ws63_audio:$p
+(cd "$v" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$p/iob_control_evidence.py" --member-routes | cmp - "$v/routes.json"
+python3 -B "$v/echo.py" | cmp - "$v/replay.log"
+python3 -B -m unittest test_iob_control_evidence test_live_map test_media_ac2 test_media_stages_exit
+```

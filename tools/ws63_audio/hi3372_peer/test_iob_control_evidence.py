@@ -16,7 +16,7 @@ from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_
                                   source_ticks, member_segments, member_clock_comparison,
                                   member_history, rejection_review, review, review_history, RX_CLASS,
                                   rx_class_program, RX_LENGTH, rx_length_field, rx_length_program, schedule_position,
-                                  timing_controls, unpack_control)
+                                  route_fields, timing_controls, unpack_control)
 
 
 class Selector(unittest.TestCase):
@@ -802,6 +802,23 @@ class ControlWords(unittest.TestCase):
             self.assertEqual((row['tx_mic_enabled'], row['rx_mic_enabled']), (tx, rx))
             self.assertEqual(row['crc_low16'], 0xcafe)
             self.assertEqual(row['event_bracket'], [7, 9])
+
+    def test_distinguish_member_lanes_and_sed_role(self):
+        words, _, _, timing = self.example(0x2f42)
+        timing.update(member48=13, group36=26, group38=27)
+        words[20:23] = [0x1234000d, 27 << 16 | 26, 0xdead040d]
+        for tx, rx in ((0, 0), (1, 0), (0, 2), (3, 3), (255, 1)):
+            words[14] = 0xde0000ad | tx << 8 | rx << 16
+            r = route_fields(words, 175, timing)
+            self.assertEqual((r['member_tx421'], r['member_rx422']), (tx, rx))
+            self.assertEqual(r['both_dli'], tx == rx == 0)
+            self.assertEqual((r['route_line'], r['sed_line']), (234, 266))
+            self.assertEqual((r['sed180'], r['role_bit10'], r['offset_ticks']), (1037, 1, 13))
+        words[22] = 13
+        self.assertEqual(route_fields(words, 175, timing)['role_bit10'], 0)
+        for k in ('member48', 'group36', 'group38'):
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                route_fields(words, 175, dict(timing, **{k: timing[k] ^ 1}))
 
     def test_truncation_wrong_owner_or_offset(self):
         words, *fields = self.example(0x2f42)

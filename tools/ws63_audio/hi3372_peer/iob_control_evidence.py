@@ -156,7 +156,21 @@ def checked_read(words, owner, member, timing, bracket=None, history=None):
     return result
 
 
-def read_pair(trace, ap, *, bracket=False):
+def route_fields(words, pos, timing):
+    """Public lanes of an already checked AP0 record. pos is the zero-based CSW line."""
+    # live_field(m+422,1) and live_field(sed+180,2) perform aligned 32-bit reads.
+    # The two preceding TAR/CSW echoes and the restored TAR are not register data.
+    require(words[20] & 0xffff == timing['member48'] and
+            words[21] == timing['group36'] | timing['group38'] << 16,
+            'unbound member position or group timing')
+    tx, rx = words[14] >> 8 & 255, words[14] >> 16 & 255
+    sed = words[22] & 0xffff
+    return dict(route_line=pos+14*4+3, sed_line=pos+22*4+3,
+                member_tx421=tx, member_rx422=rx, both_dli=tx == rx == 0,
+                sed180=sed, role_bit10=sed >> 10 & 1, offset_ticks=sed & 511)
+
+
+def read_pair(trace, ap, *, bracket=False, routes=False):
     lines = trace.decode().splitlines()
     route = 'LIVE_MAP_ROUTE code0=0x0c451503 code1=0xd80395be'
     require(lines.count(route) == 1, 'AP0 route not unique')
@@ -172,10 +186,14 @@ def read_pair(trace, ap, *, bracket=False):
     reads = []
     for i in range(2):
         pos = start + i*width*4
-        row = checked_read(live_map.ap0_words(lines, pos, width), ap['reads'][i],
-                           ap['member_rx']['reads'][i], ap['tx_pd']['reads'][i],
+        words = live_map.ap0_words(lines, pos, width)
+        timing = ap['tx_pd']['reads'][i]
+        row = checked_read(words, ap['reads'][i],
+                           ap['member_rx']['reads'][i], timing,
                            ap['rx_brackets'][i] if bracket else None,
                            history[i] if history is not None else None)
+        if routes:
+            row['route'] = route_fields(words, pos, timing)
         row['raw_word_lines'] = [pos+25*4+3, pos+26*4+3]
         reads.append(row)
     return reads
@@ -1083,7 +1101,7 @@ def unicast_labels():
                 scope='Per-window outbound member observer. No inbound, global HCI or air attribution.')
 
 
-def replay(trial, *, edges=False, lead=False, dispatch=False, history=False):
+def replay(trial, *, edges=False, lead=False, dispatch=False, history=False, routes=False):
     from coupler_ft1 import binding
     manifest = (trial/'SHA256SUMS').read_bytes()
     require(not (lead and edges) and (not dispatch or lead), 'separate source orders')
@@ -1118,7 +1136,8 @@ def replay(trial, *, edges=False, lead=False, dispatch=False, history=False):
             and retired['id'] == identity['pid'] and retired['acb'] == live['identity']['t_acb']
             and retired['role'] == child['role'] and retired['iob'] == child['handle']
             and retired['installed'] == retired['retired'] == 1, 'unbound T retirement')
-    reads = read_pair((trial/'observed-3372/normal-restart.log').read_bytes(), live['ap0'], bracket=bracket)
+    reads = read_pair((trial/'observed-3372/normal-restart.log').read_bytes(), live['ap0'],
+                      bracket=bracket, routes=routes)
     for r in reads:
         r['matches_t_crc_low16'] = r['crc_low16'] == identity['crc_inputs']['installed'] & 65535
     extra = {}
@@ -1160,6 +1179,32 @@ def replay(trial, *, edges=False, lead=False, dispatch=False, history=False):
                 **extra,
                 errors=live['errors'], both_enabled_all_reads=all(r['tx_mic_enabled'] and
                     r['rx_mic_enabled'] for r in reads), packet_binding=None, mic_valid=None)
+
+
+def member_routes(root=ARTIFACTS, sdk=SDK):
+    """Replay the three pinned read layouts. Do not upgrade the original sample verdict."""
+    image, _, pin, _ = history_image(sdk)
+    # Member initialization, TX/RX setters, consumers and the separate role writes.
+    for pc, code in ((0x3e4fa, 'a302a41a2313a41a'), (0x3f9e6, 'a302951a'),
+                     (0x3fa2e, '2303951a'), (0x4e73e, '0345551a'), (0x3f986, '83c6641a'),
+                     (0x3e2ee, '0315440b1365054029a00355440b1375f5bf231aa40a')):
+        require(image.read(pc, len(code)//2).hex() == code, 'bmic route instruction changed')
+    windows = []
+    for name in (*START_MANIFESTS, *DISPATCH_MANIFESTS, live_map.RX_HISTORY_TRIAL,
+                 live_map.INSTALL_CHECK_TRIAL):
+        history = name in (live_map.RX_HISTORY_TRIAL, live_map.INSTALL_CHECK_TRIAL)
+        r = replay(root/name, routes=True, lead=name not in START_MANIFESTS,
+                   edges=name in START_MANIFESTS, dispatch=name not in START_MANIFESTS,
+                   history=history)
+        require((r['g']['external_set'], r['g']['member_slot'], r['g']['g_connection'],
+                 r['g']['g_handle']) == (8, 0, 1, 0xa2), 'unexpected G binding')
+        reads = [dict(**s['route'], event_bracket=s['event_bracket'], h=s['h'])
+                 for s in r['observed']]
+        windows.append(dict(trial=name, manifest=r['manifest'], g=r['g'], t=r['t'],
+                            atomic=r['atomic'], reads=reads))
+    return dict(bmic=pin, windows=windows, actual_direction=None, packet_binding=None,
+                mic_valid=None, scope='Historical task-independent AP0 observations only. '
+                'No AC1/AC2 coverage, role-to-engine inference, peer delivery or updated verdict.')
 
 
 def review_history(root=ARTIFACTS, sdk=SDK, *, installation=False):
@@ -1392,6 +1437,7 @@ if __name__ == '__main__':
     mode.add_argument('--rx-lead', action='store_true', help='only the RX-first diagnostic and its two endpoint records')
     mode.add_argument('--dispatch-order', action='store_true', help='compare both sealed RX-first windows and post-DOWN evidence')
     mode.add_argument('--member-history', action='store_true', help='replay the separate AP0 error-history window')
+    mode.add_argument('--member-routes', action='store_true', help='recover both G path IDs and the SED role field from checked AP0 reads')
     mode.add_argument('--install-check', action='store_true', help='replay the isolated 309 owner checks and raw RX lengths')
     mode.add_argument('--rx-class', action='store_true', help='verify receive status consumers in bmic and ROM')
     mode.add_argument('--rx-length', action='store_true', help='verify clean and rejected G RX descriptor boundaries')
@@ -1411,9 +1457,11 @@ if __name__ == '__main__':
             args.unicast_label or args.member_cadence or args.member_clock) and (
             args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
         parser.error('comparison requires the original sealed windows and no export')
-    if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
+    if (args.control_order or args.rx_rejection or args.member_history or args.install_check or args.member_routes) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.protection_request:
+    if args.member_routes:
+        report = member_routes(args.root, args.sdk)
+    elif args.protection_request:
         if args.export:
             parser.error('protection review does not export data')
         from ccm_selector import protection_request

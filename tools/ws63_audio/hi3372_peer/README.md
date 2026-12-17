@@ -3687,3 +3687,20 @@ E310 双路接收环境。只在仓库根目录使用，`p=tools/ws63_audio/hi33
 - `python3 -B "$p/media_stages_exit.py" verify --ac2` 离线核对 56 个封存文件、
   原件和实读回执。两套命令行入口均只接受 check 或 verify。快照相符时
   仍须看到 quarantine=true、normal_release=false 和 same_boot_reuse=false。
+
+### 复读历史方格 G 成员路径和角色
+
+从仓库根执行，Python 3 与原签名 SDK、七份 20261213 原始记录为输入。
+无需硬件，不触发烧录、复位或新采样。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/iob_control_evidence.py" --member-routes
+python3 -B -m unittest test_iob_control_evidence test_live_map
+```
+
+JSON 中 route_line 与 sed_line 是每份 normal-restart.log 从 1 开始计的
+原始 DRW 行号。使用 48、56 或 80 字读取的原有归属证明。先校验签名镜像、
+脚本身份、两次所有者、成员、时钟和原读数，再分开取成员路径与子 SED 角色。
+保留不一致值、非原子性及旧结论。不能用于判定 CCM 引擎的实际方向或单包成功。
