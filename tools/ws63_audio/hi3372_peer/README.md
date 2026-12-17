@@ -3497,3 +3497,37 @@ env108、env_events、sed100、sed156、sed98、sed62 从 1 开始。仅比较
 sed156 低 9 位、sed62 低 13 位。首末 sed91 单独报告。invalid 位 0/1/2
 表示所有者或读数异常、事件次序或调用失败、计数饱和。观测差异不改变
 协议返回值。该结果不证明射频发送、描述符选中、完整性或正式接收。
+
+### 两端 CM 保护观测，独立于音频服务
+
+`build.py ../hi3372/headset OUT --target-309-address 026300000309 --parent-protection 1 -j6`
+使用单独 SDK 副本生成方格 G 的 ELF、map、签名应用和 manifest，不写设备。
+把 1 改为 0 得加密加完整性对照。只在固定 bmic 和原厂 Host 组合上使用。
+真实请求的 +20 为模式，+18、+19 是已减一的算法、派生选择。连接锁只
+授权一次首次配对。仅完整性请求不配置 SSAP、ISO 或音频。无密钥记录。
+AA 返回须另查配对、认证、前后两次控制位与断开，不是 Controller 完成。
+
+在仓库根用 Clang、两份 SDK 头文件运行离线测试，不连接板子。
+
+```bash
+set -eu
+sdk=../hi3372/headset
+p=tools/ws63_audio/hi3372_peer
+a=src/application/ws63/ws63_audio
+d=$(mktemp -d)
+for mode in 1 0; do
+  flags=(-std=gnu11 -fsanitize=address,undefined -Wall -Wextra -Werror
+    -DHI3372_PROTECTION_REQUEST=1 -DHI3372_PROTECTION_MODE=$mode
+    -DHI3372_DISCOVER_SERVICES -DHI3372_NATIVE_PARENT_10MS
+    -I"$sdk/include" -I"$sdk/include/osal" -I"$sdk/include/middleware/services/bts/sle"
+    -I../hi3372/microphone/include/middleware/services/bts/sle -I"$a/core" -I"$a/include")
+  files=("$p/test_peer_protection_services.c" "$p/peer_protection_request.c"
+    "$p/peer_connect.c" "$a/core/audio_device_info.c" "$a/core/audio_service_wire.c" "$a/core/audio_pcm.c")
+  clang "${flags[@]}" "$p/test_peer_protection_request.c" "$p/peer_protection_request.c" -o "$d/aa"
+  "$d/aa"
+  clang "${flags[@]}" -DHI3372_TARGET_309_BYTES=2,0x63,0,0,3,9 "${files[@]}" -o "$d/cm"
+  for n in {0..29}; do "$d/cm" "$n"; done
+  clang "${flags[@]}" -DHI3372_TARGET_309_BYTES=2,0x63,0,0,3,8 "${files[@]}" -o "$d/other"
+  "$d/other" 30
+done
+```

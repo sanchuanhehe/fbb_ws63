@@ -1,4 +1,12 @@
 #include "peer_connect.h"
+#ifdef HI3372_PROTECTION_REQUEST
+#if HI3372_PROTECTION_REQUEST != 1 || !defined(HI3372_PROTECTION_MODE) || \
+    !defined(HI3372_DISCOVER_SERVICES) || !defined(HI3372_TARGET_309_BYTES) || \
+    defined(HI3372_STOCK_PEER_SCHEDULE) || defined(HI3372_MEMBER_REMOTE_FEATURES)
+#error "Requires the single directed G parent diagnostic"
+#endif
+#include "peer_protection_request.h"
+#endif
 #ifdef HI3372_DISCOVER_SERVICES
 #include "peer_services.h"
 #endif
@@ -90,6 +98,22 @@ static bool target_address(uint8_t type, const uint8_t *address)
 {
     return type == target.type && address && memcmp(target.addr, address, sizeof(target.addr)) == 0;
 }
+
+#ifdef HI3372_PROTECTION_REQUEST
+static const uint8_t protection_peer[6] = {0x02, 0x63, 0, 0, 3, 9};
+
+bool hi3372_parent_protection_live_locked(uint32_t generation, uint16_t handle)
+{
+    return generation == 1 && handle == 1 && record.generation == generation &&
+           record.connected_generation == generation && record.conn_id == handle &&
+           record.phase == CONNECTED && record.slot != UINT32_MAX && record.connected == 1 &&
+           !record.disconnected && !record.unmatched_callbacks && !record.pair_requests_rejected &&
+           record.register_rc == ERRCODE_SUCC && record.connect_rc == ERRCODE_SUCC &&
+           record.pair_state_at_connect == SLE_PAIR_NONE &&
+           target_address(record.address_type, record.address) &&
+           target_address(SLE_ADDRESS_TYPE_PUBLIC, protection_peer);
+}
+#endif
 
 #ifdef HI3372_MEMBER_REMOTE_FEATURES
 
@@ -225,6 +249,9 @@ static void state_changed(uint16_t conn_id, const sle_addr_t *address, sle_acb_s
 #endif
     } else {
         ++record.unmatched_callbacks;
+#ifdef HI3372_PROTECTION_REQUEST
+        hi3372_protection_revoke_locked();
+#endif
     }
     osal_irq_restore(irq);
     /* A completion can arrive even after the timeout task returned. Submit one
@@ -235,6 +262,10 @@ static void state_changed(uint16_t conn_id, const sle_addr_t *address, sle_acb_s
 static void decline_pair(uint16_t conn_id, const sle_addr_t *address)
 {
     unsigned int irq = osal_irq_lock();
+#ifdef HI3372_PROTECTION_REQUEST
+    /* Only locally initiated, fresh pairing is eligible. */
+    hi3372_protection_revoke_locked();
+#endif
     bool owned = address && target_address(address->type, address->addr) &&
                  (record.phase == CONNECTED || record.phase == DISCONNECTING) && conn_id == record.conn_id;
     osal_irq_restore(irq);
@@ -285,6 +316,13 @@ void hi3372_peer_connect_after_scan(bool scan_complete, uint32_t matched_slot)
         osal_irq_restore(irq);
         return;
     }
+#ifdef HI3372_PROTECTION_REQUEST
+    if (!target_address(SLE_ADDRESS_TYPE_PUBLIC, protection_peer)) {
+        record.phase = NO_MATCH;
+        osal_irq_restore(irq);
+        return;
+    }
+#endif
     if (!scan_complete || matched_slot == UINT32_MAX) {
         record.phase = scan_complete ? NO_MATCH : SCAN_INCOMPLETE;
         osal_irq_restore(irq);

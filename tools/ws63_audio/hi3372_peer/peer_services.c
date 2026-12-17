@@ -6,6 +6,250 @@
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
+#ifdef HI3372_PROTECTION_REQUEST
+#if HI3372_PROTECTION_REQUEST != 1 || !defined(HI3372_PROTECTION_MODE) || \
+    defined(HI3372_NATIVE_INCOMING_CONTROL) || defined(HI3372_READ_CAPABILITIES) || \
+    defined(HI3372_CONFIGURE_SOURCE) || defined(HI3372_PUBLISH_SOURCE) || \
+    defined(HI3372_PEER_CONTROL) || defined(HI3372_NATIVE_MEDIA) || defined(HI3372_MEMBER_AUTH)
+#error "The parent-only diagnostic cannot own SSAP or audio"
+#endif
+#include "peer_protection_request.h"
+
+/* This exclusive profile reuses the CM lifecycle. It registers no service
+ * client or server and does not exchange, find or access any attributes. */
+enum parent_phase { P_IDLE, P_LINK, P_PAIR, P_OBSERVE, P_COMPLETE, P_FAILED, P_TIMEOUT, P_LOST };
+enum parent_issue { P_OK, P_OWNER, P_ROLE, P_BEFORE, P_REQUEST, P_PAIRING, P_AUTH, P_CALLBACK,
+                    P_AFTER, P_BUDGET, P_DROPPED };
+enum { P_STEP_MS = 10, P_WAIT_MS = 10000, P_HOLD_MS = 500 };
+_Static_assert(HI3372_PROTECTION_MODE == 0 || HI3372_PROTECTION_MODE == 1, "MIC required");
+_Static_assert(sizeof(hi3372_parent_protection_record) == 160, "parent diagnostic v1");
+_Static_assert(offsetof(sle_auth_info_evt_t, crypto_algo) == 16 &&
+               offsetof(sle_auth_info_evt_t, key_deriv_algo) == 17 &&
+               offsetof(sle_auth_info_evt_t, integr_chk_ind) == 18, "CM public metadata");
+hi3372_parent_protection_record hi3372_pcm_parent_protection_record;
+#define diag hi3372_pcm_parent_protection_record
+static sle_addr_t pairing_peer;
+
+static void fail_locked(enum parent_issue issue)
+{
+    hi3372_protection_revoke_locked();
+    if (!diag.issue) {
+        diag.issue = issue;
+        diag.phase = issue == P_BUDGET ? P_TIMEOUT : (issue == P_DROPPED ? P_LOST : P_FAILED);
+    }
+}
+
+static bool parent_live_locked(enum parent_phase phase)
+{
+    return diag.active && diag.phase == (uint32_t)phase && !diag.issue &&
+           !hi3372_pcm_protection_record.revoked && !hi3372_pcm_protection_record.invalid &&
+           hi3372_parent_protection_live_locked(diag.generation, (uint16_t)diag.handle);
+}
+
+static bool expected_locked(uint16_t conn, const sle_addr_t *peer, uint32_t seen)
+{
+    if (!seen && parent_live_locked(P_PAIR) && conn == diag.handle && peer &&
+        peer->type == pairing_peer.type && !memcmp(peer->addr, pairing_peer.addr, sizeof(peer->addr))) return true;
+    if (diag.stale != UINT32_MAX) ++diag.stale;
+    fail_locked(P_CALLBACK);
+    return false;
+}
+
+static void paired(uint16_t conn, const sle_addr_t *peer, errcode_t status)
+{
+    unsigned irq = osal_irq_lock();
+    if (expected_locked(conn, peer, diag.paired)) {
+        diag.paired = 1;
+        diag.pair_status = status;
+        if (status) fail_locked(P_PAIRING);
+    }
+    osal_irq_restore(irq);
+}
+
+static void authenticated(uint16_t conn, const sle_addr_t *peer, errcode_t status, const sle_auth_info_evt_t *info)
+{
+    unsigned irq = osal_irq_lock();
+    if (expected_locked(conn, peer, diag.authenticated)) {
+        diag.authenticated = 1;
+        diag.auth_status = status;
+        if (!status && info) {
+            /* CM publishes pre-command metadata. It cannot attest the SED. */
+            const volatile sle_auth_info_evt_t *fields = info;
+            diag.crypto = fields->crypto_algo;
+            diag.kdf = fields->key_deriv_algo;
+            diag.auth_mode = fields->integr_chk_ind;
+        }
+        if (status || !info || diag.crypto != SLE_CRYTO_ALGO_AC1 || diag.kdf != SLE_KEY_DERIV_ALGO_HA1 ||
+            diag.auth_mode != SLE_ENCRYPTION_ENABLE_INTEGRITY_CHK_ENABLE) fail_locked(P_AUTH);
+    }
+    osal_irq_restore(irq);
+}
+
+void hi3372_services_init(sle_connection_callbacks_t *callbacks)
+{
+    diag.magic = 0x50525031;
+    diag.version = 1;
+    diag.size = sizeof(diag);
+    diag.mode = HI3372_PROTECTION_MODE;
+    diag.handle = diag.initial_pair = diag.role_rc = diag.role = diag.pair_rc = UINT32_MAX;
+    diag.pair_status = diag.auth_status = diag.crypto = diag.kdf = diag.auth_mode = UINT32_MAX;
+    /* Leave the connection owner's incoming-pair rejection in place. */
+    callbacks->pair_complete_cb = paired;
+    callbacks->auth_complete_cb = authenticated;
+}
+
+bool hi3372_services_prepare(void)
+{
+    unsigned irq = osal_irq_lock();
+    bool ready = !diag.issue && !diag.generation && !hi3372_pcm_protection_record.calls &&
+                 !hi3372_pcm_protection_record.revoked;
+    if (!ready) fail_locked(P_OWNER);
+    osal_irq_restore(irq);
+    return ready;
+}
+
+void hi3372_services_up(uint32_t generation, uint16_t conn, const sle_addr_t *peer, sle_pair_state_t pair)
+{
+    if (diag.generation || diag.issue) {
+        fail_locked(P_OWNER);
+        return;
+    }
+    diag.generation = generation;
+    diag.handle = conn;
+    diag.initial_pair = pair;
+    if (generation != 1 || conn != 1 || !peer || pair != SLE_PAIR_NONE) {
+        fail_locked(P_OWNER);
+        return;
+    }
+    pairing_peer = *peer;
+    diag.active = 1;
+    diag.phase = P_LINK;
+}
+
+void hi3372_services_down(void)
+{
+    diag.active = 0;
+    ++diag.down;
+    if (diag.phase != P_COMPLETE) fail_locked(P_DROPPED);
+    hi3372_protection_revoke_locked();
+}
+
+void hi3372_services_retire(void)
+{
+    unsigned irq = osal_irq_lock();
+    hi3372_protection_revoke_locked();
+    if (diag.active || diag.retired || !diag.down) fail_locked(P_OWNER);
+    ++diag.retired;
+    osal_irq_restore(irq);
+}
+
+/* Same AP0 aliases and image markers as peer_install_check.h. The single
+ * live parent handle 1 selects base 0x3778 + 228. No table walk, dynamic
+ * context, private material, child slot or unmasked register is recorded. */
+#ifndef HI3372_PARENT_PROTECTION_FIXTURE
+#define P_BMIC8(a) (*(const volatile uint8_t *)(uintptr_t)(0xa6000000u + (a)))
+#define P_BMIC32(a) (*(const volatile uint32_t *)(uintptr_t)(0xa6000000u + (a)))
+#define P_SED16(i) (((const volatile uint16_t *)(uintptr_t)0x5981385cu)[i])
+#elif UINTPTR_MAX == UINT32_MAX
+#error "The diagnostic fixture is for offline host tests only"
+#endif
+
+static bool pinned_parent(void)
+{
+    return P_BMIC32(0x3cd18) == 0x0c451503u && P_BMIC32(0x3c54c) == 0xd80395beu &&
+           P_BMIC8(0x8a0) > 2 && P_BMIC32(0x92c) == 0x3778;
+}
+
+static bool sample_parent(unsigned index, enum parent_phase phase)
+{
+    hi3372_parent_protection_point p = {.state = 2};
+    unsigned irq = osal_irq_lock();
+    bool live = parent_live_locked(phase) && diag.generation == 1 && diag.handle == 1 &&
+                diag.role_rc == 0 && diag.role == SLE_LINK_ROLE_G && !diag.points[index].state;
+    osal_irq_restore(irq);
+    /* Never mask interrupts over a cross-core read. Loss on either side
+     * of this bracket consumes the point without another attempt. */
+    if (live && !osal_in_interrupt() && pinned_parent()) {
+        p.protect_first = P_SED16(2) & 0x0f00u;
+        p.selector_first = P_SED16(7) & 0x3c00u;
+        p.selector_last = P_SED16(7) & 0x3c00u;
+        p.protect_last = P_SED16(2) & 0x0f00u;
+        if (pinned_parent())
+            p.state = p.protect_first == p.protect_last && p.selector_first == p.selector_last ? 1 : 3;
+    }
+    irq = osal_irq_lock();
+    if (!parent_live_locked(phase)) p.state = 2;
+    diag.points[index] = p;
+    osal_irq_restore(irq);
+    return p.state == 1 && (!index ? p.protect_first == 0 :
+        (p.protect_first == (HI3372_PROTECTION_MODE ? 0x0c00u : 0x0f00u) && p.selector_first == 0x1400u));
+}
+
+void hi3372_services_observe(void)
+{
+    unsigned irq = osal_irq_lock();
+    bool live = parent_live_locked(P_LINK);
+    uint16_t handle = (uint16_t)diag.handle;
+    if (!live) fail_locked(P_OWNER);
+    osal_irq_restore(irq);
+    if (!live) return;
+    uint8_t role = UINT8_MAX;
+    errcode_t rc = sle_get_connect_role(handle, &role);
+    irq = osal_irq_lock();
+    diag.role_rc = rc;
+    diag.role = role;
+    if (rc || role != SLE_LINK_ROLE_G || !parent_live_locked(P_LINK)) fail_locked(P_ROLE);
+    live = !diag.issue;
+    osal_irq_restore(irq);
+    if (!live) return;
+    bool before = sample_parent(0, P_LINK);
+    irq = osal_irq_lock();
+    if (!before || !parent_live_locked(P_LINK)) fail_locked(P_BEFORE);
+    else if (!hi3372_protection_arm_locked(diag.generation, handle, diag.mode)) fail_locked(P_REQUEST);
+    else diag.phase = P_PAIR;
+    live = !diag.issue;
+    osal_irq_restore(irq);
+    if (!live) return;
+
+    rc = sle_pair_remote_device(&pairing_peer);
+    irq = osal_irq_lock();
+    diag.pair_rc = rc;
+    if (rc) fail_locked(P_PAIRING);
+    while (parent_live_locked(P_PAIR) && diag.wait_ms < P_WAIT_MS &&
+           !(diag.paired && diag.authenticated && hi3372_protection_submitted_locked())) {
+        osal_irq_restore(irq);
+        osal_msleep(P_STEP_MS);
+        irq = osal_irq_lock();
+        diag.wait_ms += P_STEP_MS;
+    }
+    if (!parent_live_locked(P_PAIR)) fail_locked(P_REQUEST);
+    else if (!diag.paired || !diag.authenticated || !hi3372_protection_submitted_locked()) fail_locked(P_BUDGET);
+    else diag.phase = P_OBSERVE;
+    live = !diag.issue;
+    osal_irq_restore(irq);
+    if (!live) return;
+
+    bool first = sample_parent(1, P_OBSERVE);
+    irq = osal_irq_lock();
+    if (!first) fail_locked(P_AFTER);
+    while (parent_live_locked(P_OBSERVE) && diag.hold_ms < P_HOLD_MS) {
+        osal_irq_restore(irq);
+        osal_msleep(P_STEP_MS);
+        irq = osal_irq_lock();
+        diag.hold_ms += P_STEP_MS;
+    }
+    live = parent_live_locked(P_OBSERVE);
+    osal_irq_restore(irq);
+    bool last = live && sample_parent(2, P_OBSERVE);
+    irq = osal_irq_lock();
+    if (!last || !parent_live_locked(P_OBSERVE) || !hi3372_protection_submitted_locked()) fail_locked(P_AFTER);
+    else diag.phase = P_COMPLETE;
+    hi3372_protection_revoke_locked();
+    osal_irq_restore(irq);
+    /* The connection owner issues its normal disconnect on return. */
+}
+
+#else
 #ifdef HI3372_READ_CAPABILITIES
 #include "peer_capabilities.h"
 #endif
@@ -355,3 +599,4 @@ void hi3372_services_retire(void)
     if (data.client != UINT32_MAX && data.unregister_rc == UINT32_MAX)
         data.unregister_rc = ssapc_unregister_client((uint8_t)data.client);
 }
+#endif

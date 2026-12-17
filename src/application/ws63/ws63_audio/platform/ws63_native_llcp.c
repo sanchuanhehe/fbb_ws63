@@ -1456,6 +1456,29 @@ static audio_result snapshot_locked(binding *b,ws63_iob_parent *out)
     *out=p;return AUDIO_OK;
 }
 
+#ifdef WS63_AUDIO_PARENT_PROTECTION_PROBE
+/* Task-only diagnostic. Read just the two public control masks, never the
+ * surrounding descriptor. Neither an authentication nor an admission API. */
+audio_result ws63_native_parent_control(uint16_t acb,uint32_t generation,
+    uint16_t *protection,uint16_t *selector)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!protection || !selector || !generation || protection==selector)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();binding *b=NULL;
+    audio_result r=parent_binding(acb,generation,&b);
+    if(r==AUDIO_OK) {
+        uint32_t off=(uint32_t)g_em_comm_sed_offset+196u*b->acb;
+        if((off&1u) || off>g_em_size || g_em_size-off<196u)r=AUDIO_E_STATE;
+        else {
+            const volatile uint16_t *s=(const volatile uint16_t *)(EM_BASE+off);
+            uint16_t p=s[2]&0xf00u,a=s[7]&0x3c00u;
+            if(p!=(s[2]&0xf00u) || a!=(s[7]&0x3c00u))r=AUDIO_E_BUSY;
+            else {*protection=p;*selector=a;}
+        }
+    }
+    osal_irq_restore(k);return r;
+}
+#endif
 audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t generation,ws63_iob_parent *out)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;

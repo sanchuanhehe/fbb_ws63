@@ -11289,3 +11289,45 @@ r=artifacts/ws63-audio/hi3372-negotiation-rom-20261217
 python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --protection-request | cmp - "$r/verified.json"
 python3 -B -m unittest test_observe_3372.ProtectionWitness test_iob_control_evidence.Selector
 ```
+
+### 2026-12-17　父链对照的两端候选与准入
+
+原始指令复核 76fc3bcc2。先仅验证父链协商。模式 1 保持真实配对和双向完整性，
+不提供保密性。模式 0 保持配对、加密和完整性。与 T/XS 30022 §11.2 需要
+0x00 的媒体分开，未改变 SSAP 授权、媒体准入、IV 或已建立的会话。
+限制在 G 方格和 T 026300000309，正常 CM 及 80 tick 父链。从同一原厂 SM
+调用的入参中确认首个连接、算法与原始模式后只在模式 1 变更唯一指示。
+不读出密钥，不持有请求对象，不接管释放，不在回调中发起服务。
+
+G 的两个隔离构建见 tools/ws63_audio/hi3372_peer/README.md。临时目录
+artifacts/ws63-audio/hi3372-protection-setup-20261217 记为 setup。
+g1-initial、g0-initial 是用 prebuild 树构建的原件。两份 manifest 的
+overlay 与正式文件逐字节相同。hi3372-mode-g-link-20261217/check.py
+复核两个真实调用点、原 AA 21 字节消息与 6 个加载段。实机结果另记。
+
+|候选|ELF SHA-256|签名体 SHA-256|
+|---|---|---|
+|G1|fb046198bda132abeed12e204948e961eaf57444b59d704587da4724702e0a8b|b0e9f44a782c5c1d503e923a8a9eefe96930fa0cafd97069d2b17ab279f19343|
+|G0|7354e1af17744082f8feb282aaeb99a3d49d37e98941eed7cf880b86af57c3e1|a0589223995baca5ea662ff30645768a8f5a6f85c54abce0e63d2af025de7f56|
+|T 共用|b837986bfa5ea649a6439216ce615e868e5dae2cfc0199bf03be166ea51448b5|c644cf11af5ce0e0b8d8466a225290b059fff99d41b316e9db7626333b9595ee|
+
+T 的 build-fangge-parent-probe-309-20261217 来自 2cb05f7e5 加 setup/t-initial.patch。
+四个组件输入及 build_audio.py 与构建快照逐字节一致。重建时换未使用的输出名。
+
+```bash
+python3 -B tools/ws63_audio/build_audio.py build-fangge-parent-probe-309-replay --control-node 2 --service-db --service-properties --service-config --service-channel --pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 --device-discovery --peer-discovery --device-server --device-server-peer eeef339b8d5c --query-responder --query-responder-passive-mtu --query-source-config --query-peer-source --query-native-parent --query-native-auth --query-native-open --pcm-secure --device-server-address 026300000309 --query-vendor-context --query-vendor-install --query-peer-control --query-media --vendor-child-map --vendor-rx-base --vendor-tx-pd --vendor-b2-map --vendor-install-check --vendor-link-check --vendor-iv-last --vendor-tx-retire --vendor-rxpd-window --vendor-ac1 --parent-protection-probe
+```
+
+FWPKG f96364b8109dda45f50bfaa4ccbda649bc7691321cbea0503f138908264547ed。
+T 的控制任务 0x254e1c 调 0x254150，0x254248 调 0x287f82，原生绑定
+校验后对 SED+4 与 +14 两次半字读取，仅报告 0xf00 与 0x3c00 掩码。
+第 17 阶段不进入服务阶段。正常断开后显式取消未授权的媒体门控，核对
+PARTIAL_CONTROL_RETIRED、材料清除及队列退休。保留原错误，不合成服务成功。
+
+主机结果见 setup/verify-integrated-final.log 前两行。两档 AA 与各 31 个
+CM 夹具（含另编译的错误目标）通过 ASan/UBSan。首次 ptrace 和以正确地址
+误跑第 30 项的原始失败分别保留在 verify-host.log、verify-integrated.log。
+该日志末尾的 Python 测试目录错误另由 tests-python.log 复核。短测不证明
+实际模式。需同时看到 AA、同代次 CM 双端成功、两次稳定读数、真实断开。
+模式 1 的期望保护掩码 3072，模式 0 为 3840，两端算法选择均需 5120。
+CM 的旧指示只作交叉记录。该对照没有媒体，不能将 0x8010 为零当作修复。

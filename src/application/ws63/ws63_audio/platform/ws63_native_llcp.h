@@ -298,6 +298,10 @@ typedef struct {
  * live LM/SED configuration disagrees; STALE for old radio time.
  * Procedure absence does NOT prove queued Host requests/timers are retired.
  * Output untouched on failure. Never latch the idle radio clock. */
+#ifdef WS63_AUDIO_PARENT_PROTECTION_PROBE
+audio_result ws63_native_parent_control(uint16_t acb,uint32_t generation,
+    uint16_t *protection,uint16_t *selector);
+#endif
 audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t generation,
     ws63_iob_parent *out);
 /* Re-read identity/configuration and return the latest radio reference only

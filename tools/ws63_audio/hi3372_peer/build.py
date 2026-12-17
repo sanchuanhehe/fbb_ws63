@@ -34,7 +34,24 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
           local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
           retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
-          member_history=False, member_queue=False, member_auth=False, ccm_selector=False):
+          member_history=False, member_queue=False, member_auth=False, ccm_selector=False,
+          parent_protection=None):
+    if parent_protection is not None:
+        if (type(parent_protection) is not int or parent_protection not in (0, 1)
+                or target_309_address != "026300000309" or any((
+                    ssap_db, host_sdu, discover, capabilities, configure, publish_source, configure_sink,
+                    native_parent, native_group, native_controller_group, native_fixed_group, native_open_control,
+                    trace_member_hci, native_label_control, native_standard_create, native_incoming_control,
+                    local_feature_control, standard_fixed_group, stock_acb_offset, stock_acb_offset_phase_control,
+                    stock_peer_schedule_control, stock_peer_gfsk_2m, observe_incoming_label, incoming_member_readiness,
+                    incoming_label_response, local_label_update, peer_control, native_media, rx_lead, tx_dispatch,
+                    retire_host_drop, check_group_install, member_clock, member_remote_features, member_history,
+                    member_queue, member_auth, ccm_selector))):
+            raise ValueError('isolated parent protection requires only the dedicated 309 peer and MIC')
+        bt = sdk / 'interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin'
+        if sha(bt) != '79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36':
+            raise ValueError('unexpected parent Controller')
+        discover = True  # reuse CM ownership, no SSAP in the dedicated branch
     if ccm_selector and (not member_auth or target_309_address != "026300000309" or not stock_peer_gfsk_2m):
         raise ValueError("selector requires the 2 MHz MEMBER_AUTH G with the fixed 309 peer")
     if member_auth and (not member_queue or native_incoming_control):
@@ -182,7 +199,18 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
             initializer = ', '.join(f'0x{byte:02x}' for byte in bytes.fromhex(target_309_address))
             add_at(main / 'peer_connect.c', '#include "peer_connect.h"',
                    f'#define HI3372_TARGET_309_BYTES {initializer}\n#include "peer_connect.h"')
-        if native_parent:
+        if parent_protection is not None:
+            for name in ('peer_protection_request.c', 'peer_protection_request.h'):
+                shutil.copyfile(HERE / name, main / name)
+            add_at(main / 'CMakeLists.txt', '    ${CMAKE_CURRENT_SOURCE_DIR}/peer_services.c',
+                   '    ${CMAKE_CURRENT_SOURCE_DIR}/peer_services.c\n'
+                   '    ${CMAKE_CURRENT_SOURCE_DIR}/peer_protection_request.c')
+            for source in ('peer_connect.c', 'peer_services.c', 'peer_protection_request.c'):
+                path = main / source
+                path.write_text('#define HI3372_PROTECTION_REQUEST 1\n'
+                                f'#define HI3372_PROTECTION_MODE {parent_protection}\n' + path.read_text())
+            flags.append('-Wl,--wrap=gle_aa_enable_encryption')
+        if native_parent or parent_protection is not None:
             add_at(main / "peer_connect.c", '#include "peer_connect.h"',
                    '#define HI3372_NATIVE_PARENT_10MS 1\n#include "peer_connect.h"')
         if native_group:
@@ -354,7 +382,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
                  observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
                  peer_control, native_media, rx_lead, tx_dispatch, retire_host_drop, check_group_install, member_clock,
-                 member_remote_features, member_history, member_queue, member_auth, ccm_selector)
+                 member_remote_features, member_history, member_queue, member_auth, ccm_selector, parent_protection)
 
 
 def compile_in(main):
@@ -392,7 +420,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
              local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
              retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
-             member_history=False, member_queue=False, member_auth=False, ccm_selector=False):
+             member_history=False, member_queue=False, member_auth=False, ccm_selector=False, parent_protection=None):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -516,6 +544,13 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         sources += [HERE / n for n in ("peer_connect.c", "peer_connect.h")]
     if discover:
         sources += [HERE / n for n in ("peer_services.c", "peer_services.h")]
+    if parent_protection is not None:
+        sources += [HERE / n for n in ('peer_protection_request.c', 'peer_protection_request.h')]
+        linked = (built / 'application.map').read_text()
+        for name in ('hi3372_pcm_protection_record', 'hi3372_pcm_parent_protection_record',
+                     '__wrap_gle_aa_enable_encryption', 'hi3372_pcm_native_parent_record'):
+            if name not in linked:
+                raise ValueError('missing parent protection diagnostic symbol ' + name)
     if capabilities:
         sources += [HERE / n for n in ("peer_capabilities.c", "peer_capabilities.h")]
     if configure:
@@ -550,7 +585,10 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
     manifest["connect_309"] = connect_309
     if connect_309:
         manifest["target_309_address_sdk_order"] = target_309_address or "026300000002"
-    manifest["discover_services_309"] = discover
+    manifest["discover_services_309"] = discover and parent_protection is None
+    if parent_protection is not None:
+        manifest['parent_protection'] = dict(version=1, mode=parent_protection, mic=True,
+                                             parent_interval_ticks=80, ssap=False, media=False)
     if local_feature_control:
         manifest["local_features_dli"] = "0x0403"
     if capabilities:
@@ -652,6 +690,8 @@ if __name__ == "__main__":
     p.add_argument("--target-309-address", metavar="12HEX",
                    help="address of the isolated test peer, six bytes in SLE SDK array order")
     p.add_argument("--discover-services-309", action="store_true", help="enable native pairing and remote primary-service discovery after connection")
+    p.add_argument('--parent-protection', type=int, choices=(0,1),
+                   help='isolated pre-service 309 pairing only, combined (0) or integrity only (1)')
     p.add_argument("--read-capabilities-309", action="store_true", help="read authenticated AP and PCM capabilities on the discovered peer")
     p.add_argument("--configure-source-309", action="store_true", help="discover and configure the authenticated peer's selected PCM source")
     p.add_argument("--publish-source-identity", action="store_true", help="also publish encrypted and authenticated source identity on the same native SSAP stack")
@@ -725,4 +765,4 @@ if __name__ == "__main__":
           a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness,
           a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media, a.rx_lead,
           a.tx_dispatch, a.retire_host_drop, a.check_group_install, a.member_clock, a.member_remote_features,
-          a.member_history, a.member_queue, a.member_auth, a.ccm_selector)
+          a.member_history, a.member_queue, a.member_auth, a.ccm_selector, a.parent_protection)

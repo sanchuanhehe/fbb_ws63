@@ -1603,6 +1603,63 @@ static __attribute__((noinline)) audio_result query_native_auth_arm(uint16_t con
      * service owner is bound, while the pre-media security gate is empty. */
     return query_native_auth_is_initiator()?AUDIO_OK:query_native_auth_start(conn);
 }
+#ifdef WS63_AUDIO_PARENT_PROTECTION_PROBE
+/* One cold peer, no media admission. Stage 17 never enters service-owner
+ * stages 16/8 or marks an authentication object CONFIRMED. The SDK remains
+ * the sole pairing owner. Record the actual controls independently of the
+ * mode reported by its callbacks, including negative observations. */
+static struct {
+    uint32_t n,changes,busy,span;
+    uint64_t first_ms;
+    uint16_t first,selector,last,latest;
+    unsigned authenticated,encrypted;
+} mode_probe;
+
+static __attribute__((noinline)) void probe_parent_mode(uint16_t conn,unsigned down,unsigned connected,uint64_t t)
+{
+    ws63_parent_auth *a=&parent_auth;
+    if(t>=deadline) { fail("parent_probe_timeout",(unsigned)AUDIO_E_TIMEOUT);return; }
+    if(a->generation!=generation || a->acb!=native_acb || a->connection!=conn ||
+       a->initiator || native_role!=1 || a->peer.type || memcmp(a->peer.addr,pcm_peer,6) ||
+       pcm_attached || attempt_acquired!=ACQUIRED_LLCP) {
+        fail("parent_probe_owner",(unsigned)AUDIO_E_STATE);return;
+    }
+    if(!down && connected) {
+        unsigned k=osal_irq_lock();
+        if(mailbox.connected && !mailbox.down && a->state==WS63_AUTH_WAITING &&
+           a->auth_seen && !a->auth_status && a->pair_seen && !a->pair_status &&
+           !a->notification_error && !a->foreign_callbacks) {
+            uint16_t p=0,s=0;
+            audio_result r=ws63_native_parent_control(native_acb,generation,&p,&s);
+            if(r==AUDIO_OK) {
+                if(!mode_probe.n) {
+                    mode_probe.first_ms=t;mode_probe.first=p;mode_probe.selector=s;
+                } else if(p!=mode_probe.last || s!=mode_probe.latest)++mode_probe.changes;
+                ++mode_probe.n;mode_probe.last=p;mode_probe.latest=s;
+                mode_probe.span=(uint32_t)(t-mode_probe.first_ms);
+                mode_probe.authenticated=gle_sm_link_is_authenticated(native_acb);
+                mode_probe.encrypted=gle_sm_link_is_encrypted(native_acb);
+            } else ++mode_probe.busy;
+        }
+        osal_irq_restore(k);return;
+    }
+    if(!down || connected)return;
+    /* Cancel the never-authorized media gate only after the real link is
+     * down. Release through the existing LLCP, SSAP and security fences. */
+    if(a->state==WS63_AUTH_WAITING)(void)ws63_parent_auth_cancel(a);
+    retire_prehost_control(conn);
+    if(!fault_control_retired || parent_auth_retired()!=AUDIO_OK)return;
+    stage=98;
+    osal_printk("[AUDIOCTRL] PARENT_MODE version=1 gen=%u conn=%u acb=%u n=%u span_ms=%u first=%u last=%u selector=%u end=%u changes=%u busy=%u auth=%u enc=%u irq=0\r\n",
+        generation,conn,native_acb,mode_probe.n,mode_probe.span,mode_probe.first,mode_probe.last,
+        mode_probe.selector,mode_probe.latest,mode_probe.changes,mode_probe.busy,
+        mode_probe.authenticated,mode_probe.encrypted);
+    osal_printk("[AUDIOCTRL] PARENT_MODE_END gen=%u pair=%u auth=%u cipher=%u kdf=%u indicated=%u invalid=%u foreign=%u retired=%u cleared=%u gate=%d attached=%u irq=0\r\n",
+        generation,a->pair_seen,a->auth_seen,a->crypto_algo,a->key_deriv_algo,a->integr_chk_ind,
+        a->notification_error,a->foreign_callbacks,a->state==WS63_AUTH_RETIRED,
+        (unsigned)ws63_parent_crypto_cleared(&a->material),a->fault,pcm_attached);
+}
+#endif
 #endif
 #ifdef WS63_AUDIO_QUERY_NATIVE_PARENT
 static __attribute__((noinline)) void query_native_parent(uint16_t conn)
@@ -2708,6 +2765,9 @@ void ws63_audio_control_poll(void *unused)
 #endif
     uint64_t t=now();
 #ifdef WS63_AUDIO_QUERY_RESPONDER
+#ifdef WS63_AUDIO_PARENT_PROTECTION_PROBE
+    if(stage==17) {probe_parent_mode(conn,down,connected,t);return;}
+#endif
     if(stage==16) {
 #ifdef WS63_AUDIO_QUERY_NATIVE_AUTH
         if(!down && connected && parent_auth.state==WS63_AUTH_WAITING) {
@@ -2896,6 +2956,9 @@ void ws63_audio_control_poll(void *unused)
             if(stage!=99)fail("query_native_auth_arm",(unsigned)auth);
             return;
         }
+#ifdef WS63_AUDIO_PARENT_PROTECTION_PROBE
+        stage=17;deadline=t+12000;return;
+#endif
 #endif
         CONTROL_TIME(PARENT);
         ACQUISITION_PROBE(0);

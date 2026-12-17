@@ -10774,3 +10774,11 @@ READY_PROJECT、60 ms 缓存、2 ms 派发期限和每次 START 一个 RX 代次
 最后一代再与选时有效性计数比对。混合故障、来源不符或缺证时退出非零。
 分项包含中断和调度时间，不提供逐票据、空口或 MIC 结论。只读本地归档，
 不连接设备。
+
+309 T 独立父链保护观测
+在受保护 AC1 309 T 的构建参数中选择 --parent-protection-probe，
+与 --vendor-parent-iv、--vendor-ccm-selector 互斥。完整 build_audio.py
+参数见 docs/ws63_audio/hi3372-interop.md 的父链对照。仅构建和签名。
+T 在真实 CM 交接后只读同一代次的父 SED 控制位，保留原密钥材料所有者
+和实际断开后的回收屏障。PARENT_MODE 与 PARENT_MODE_END 只报告有限观测，
+未进入服务、子链或播放阶段，不作正式媒体入口。

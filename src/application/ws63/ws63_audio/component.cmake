@@ -700,6 +700,19 @@ if("$ENV{WS63_AUDIO_VENDOR_PARENT_IV}" STREQUAL "1")
                         ${WS63_AUDIO_DIR}/platform/ws63_parent_crypto.c
                  APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_PARENT_IV=1)
 endif()
+if("$ENV{WS63_AUDIO_PARENT_PROTECTION_PROBE}" STREQUAL "1")
+    foreach(required VENDOR_AC1 QUERY_RESPONDER_PASSIVE_MTU QUERY_NATIVE_AUTH PARENT_AUTH QUERY_SOURCE_CONFIG)
+        if(NOT "$ENV{WS63_AUDIO_${required}}" STREQUAL "1")
+            message(FATAL_ERROR "CM-only observer requires WS63_AUDIO_${required}")
+        endif()
+    endforeach()
+    if("$ENV{WS63_AUDIO_VENDOR_PARENT_IV}" STREQUAL "1" OR "$ENV{WS63_AUDIO_VENDOR_CCM_SELECTOR}" STREQUAL "1")
+        message(FATAL_ERROR "No child experiment in a parent-only observation")
+    endif()
+    set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_control.c
+                        ${WS63_AUDIO_DIR}/platform/ws63_native_llcp.c
+                 APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PARENT_PROTECTION_PROBE=1)
+endif()
 if("$ENV{WS63_AUDIO_VENDOR_AC1}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_VENDOR_RXPD_WINDOW}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PARENT_AUTH}" STREQUAL "1" OR
