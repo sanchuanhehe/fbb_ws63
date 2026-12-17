@@ -2511,3 +2511,59 @@ do (cd "$d" && sha256sum --quiet -c SHA256SUMS)
 done
 bash "$a/relay-cursor-pair-20261217/review.sh"
 ```
+
+### 2026-12-17 CURSOR 实装及取时分账
+
+按 df813145d 固定 b3c873e79，G305 和 T301 各实装一次。各自从旧镜像读回、
+应用写入、签名映像加尾部和整区逐字节核对均完成。范围 [0x230000,0x3e6000)，
+每端 1,794,048 B。G305 整区 SHA-256 为
+55bbcfccad01e3e8278833fb23aade8eeb1494a068f1353f7de9004f65d402b4，
+T301 为 9264ecc6ae214118fb1298ead7ad0adfe3be3c0c2d8b3ccd46f9eaf5164c0ec6。
+ELF、签名应用、FWPKG、旧区和范围详见下述 analysis/installed.json。
+
+一次正常加密 4 MHz 周期 BODY320，两段之间 STOP 后原通道重启，无重试。
+源跨度为本板最后生成减首次生成，分母为实际生成，60 秒仅为观察上限。
+
+|方向|两段实际源跨度 µs|正式有效回调|数字消费|补零|跳过播放槽|
+|---|---|---|---|---|---|
+|G305 → T301|2989823 / 2989931|213+213 / 600|211+212|169|5|
+|T301 → G305|3030191 / 3029978|151+189 / 555|151+189|248|0|
+
+G 600 次提交，96 过期，1 次本地取时失败，503 次原生接受。T 503 次周期
+准入中 2 次投影失败、75 次已过本地目标。3 帧正式交付后过期，未计消费。
+T 源网格 608，跳过 53，生成 555，2 次在传输前取消。553 次传输尝试中
+204 过期、3 忙、346 次原生接受。G 端对应的 5 次差额包括原生到提供之间
+2 次 UNKNOWN、1 次原生受阻、2 次已停止。341 次周期准入，1 次派发超时。
+两方向 2 ms 回调门槛分别超出 8、9 次，属于回调子集。补零没有逐次归因。
+503 和 346 次原生接受的 TX 结果均为 UNCONFIRMED。无 RF 或单向延迟结论。
+
+原始检查退出 1。公开接收过期仍会造成旧清退判据失败。两侧 STOP 记录中
+G 待排空 1+4，T 待排空 1+2，均已消费，无尾部超时。两次停止时每板
+公共 credit 和原生空槽各 2，首段仍关联，末段 RELEASE，终态静止。
+新领取路径按代分别接受 13+5 和 17+7，无该路径计数溢出。旧 CLAIM
+同序两方向有效回调为 463/599、308/601。样本量和源数不同，不能据一轮判断优化。
+保留旧门槛的原始 FAIL 和全量验收未过状态。
+
+离线修订只涉及两个已复核 core 摘要及本机父级取时增量。归档源码
+ws63_service_timing.c 的接收投影和发送最终取时失败都增加 clock_errors。
+G 第二代本地 TX_REJECT 中 clock 和 clock_sample 均为 1，父累计增量 1，
+RX_CLOCK_SCOPE 全程 341/341 成功。按同板同代扣掉发送项后仍逐项复核
+准入和全程 RX。第一版的源码拒绝和旧的混账拒绝见 original.err、basic.err。
+两个第二代的过期细分仍未通过。G 含额外 CLOCK_SAMPLE，T 有 1 条未分类
+publish。保留 directions.err、first-cross.log 和 bounds.json 的未决项，
+未放宽旧的四样本领取时限和 --tx-frontier 拒绝条件。
+
+```bash
+a=artifacts/ws63-audio
+w=$a/relay-cursor-window-20261217
+c=$a/control-relay-cursor-g305-20261217-r1
+for dir in "$w" "$c"
+do (cd "$dir" && sha256sum --quiet -c SHA256SUMS)
+done
+bash "$w/analysis/replay.sh"
+```
+
+摘要清单分别为 4a8a774225ac15f4016660d45116b4eac67d008ba30c19606a947a1e4d787e28
+和 bdb61cff9b84b47cd7a064ce9639ac2698f0666ab0c8cadcbb798c2f3d9448cf。
+前者含 board/final.json 和 analysis/{claim,refined,bounds}.json，后者含原始
+UART 和 control-result.json。17 项离线测试通过，旧 RAMMAP/CLAIM 账本逐字节复现。

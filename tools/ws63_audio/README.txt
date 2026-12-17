@@ -10737,6 +10737,11 @@ body_direction_ledger.py 只离线读取 301/305 的完整归档、UART、构建
 签名应用和对应源码。依赖 Python 3.10+ 与本目录的控制验收模块。无硬件访问，
 不更改原判据。仅接受已核对的加密 PSK 4 MHz、320 B/10 ms 单片周期 BODY、
 READY_PROJECT、60 ms 缓存、2 ms 派发期限和每次 START 一个 RX 代次。
+父连接 clock_errors_total 同时计入本机 RX 和 TX。仅对已核对的时序源码，
+在同板、同代 CLOCK 拒绝数等于 CLOCK_SAMPLE 数且 STOP 计数一致时，
+从父累计差扣除此项，若非零则另报 local_tx_clock_errors。剩余量必须同时
+匹配周期准入和全程 RX 取时记录。该字段是反向发送的子集，不再加进丢帧。
+--tx-frontier 仅在拒绝能完整分摊时生成，CURSOR 的两段第二代仍无法细分。
 
     a=artifacts/ws63-audio
     w=tools/ws63_audio

@@ -19,6 +19,9 @@ def require(condition, message):
         raise ValueError(message)
 
 
+TIMING_SHA256 = '543ba656b44922a09910f8f13f981b90296b06ce19a598bb5df314733f194fe1'
+
+
 def check_expiry_source(build):
     """Pin the two audited increment sites and the CONSUMPTION reporting expression."""
     source = Path(build) / 'source'
@@ -28,8 +31,11 @@ def check_expiry_source(build):
     require(report.count(marker) == 1, 'ambiguous CONSUMPTION site')
     start = report.index(marker)
     statement = report[start:report.index(b');\n', start)+3]
-    require(hashlib.sha256(core).hexdigest() ==
-            '88c5667ef8fa068ee08ff576ca9d692735271caecde11e012921b010ca559300' and
+    # CLAIM and CURSOR share both post-callback expiry sites and the reporting
+    # expression. The latter changes only the equivalent cursor arithmetic.
+    require(hashlib.sha256(core).hexdigest() in (
+            '88c5667ef8fa068ee08ff576ca9d692735271caecde11e012921b010ca559300',
+            '6ed51f39c5b64ead75d1b854d37cc3c24c610a875f75e8d7e12213dae59e7df5') and
             hashlib.sha256(statement).hexdigest() ==
             'a8fc991da8db445b2ac9f5d6df0f18ccb72d4689307caa74ab92d248ddef9995',
             'unreviewed core or CONSUMPTION mapping')
@@ -182,7 +188,17 @@ def segment(source, target, i):
     app = target['timing']['app_distributions'][i]
     snapshots = target['native']['records']['CYCLE_TRANSPORT']
     current, previous = snapshots[i], snapshots[i-1] if i else {}
-    clock = current['clock_errors_total'] - previous.get('clock_errors_total', 0)
+    # clock_errors_total is a *local parent* counter. In addition to failed
+    # RX projections, the same timing object increments it on a final TX
+    # acquisition failure. Only separate proven, local CLOCK_SAMPLE results.
+    local = target['stopped_tx_reject_archive']['records'][i]
+    total, prior = current['clock_errors_total'], previous.get('clock_errors_total', 0)
+    require(all(type(x) is int and 0 <= x < 2**32-1 for x in
+                (total, prior, local['clock'], local['clock_sample'], local['rejected'])) and
+            (local['index'], local['generation']) == (i, rx['generation']) and
+            local['clock_sample'] == local['clock'] <= local['rejected'] == current['tx_rejected']
+            and total >= prior + local['clock'], 'unresolved parent clock or local TX sample')
+    clock = total - prior - local['clock']
     mapped = current['rx_mapped_total'] - previous.get('rx_mapped_total', 0)
     require(owner['next'] == owner['skipped'] + owner['generated'] and
             owner['accepted'] == owner['generated'] == src['generated'] >= tx['attempts'] and not owner['rejected'],
@@ -210,8 +226,11 @@ def segment(source, target, i):
     require(counts['source_grid'] == sum(counts[k] for k in
             ('skipped','before_transport','tx_expired','tx_busy','tx_other','native_minus_push','clock_reject',
              'r1_reject','dispatch_late','cancel_after','expire_after','consumed')), 'source grid closure')
-    return dict(index=i, tx_generation=src['generation'], rx_generation=rx['generation'],
-                source_span_us=src['last_us']-src['first_us'], counts=counts)
+    row = dict(index=i, tx_generation=src['generation'], rx_generation=rx['generation'],
+               source_span_us=src['last_us']-src['first_us'], counts=counts)
+    if local['clock']:
+        row['local_tx_clock_errors'] = local['clock']  # opposite direction, not another loss
+    return row
 
 
 def direction(s, r, raw, boards, local, expected):
@@ -221,6 +240,10 @@ def direction(s, r, raw, boards, local, expected):
                                last_good_version=expected[r]['pcm_rx_last_good_version'])
     require(ledger['observation_pass'], 'unresolved native custody, clock, formal or geometry evidence')
     segments = [segment(sender, receiver, i) for i in range(2)]
+    if any('local_tx_clock_errors' in row for row in segments):
+        timing = Path(expected[r]['build'])/'source/platform/ws63_service_timing.c'
+        require(hashlib.sha256(timing.read_bytes()).hexdigest() == TIMING_SHA256,
+                'unreviewed parent clock source')
     for row, bounds in zip(segments, local[r]['expiry']['windows']):
         row['after_expiry'] = bounds
     totals = {k: sum(x['counts'][k] for x in segments) for k in segments[0]['counts']}
@@ -283,7 +306,7 @@ def tx_frontier(data, board, build):
     # properties. Keep the ordinary direction ledger usable on other builds.
     root = Path(build)
     for file, digest in (
-            ('ws63_service_timing.c', '543ba656b44922a09910f8f13f981b90296b06ce19a598bb5df314733f194fe1'),
+            ('ws63_service_timing.c', TIMING_SHA256),
             ('ws63_native_tx.c', '8b822a75053e051b05f5d3377157d6841451584f1af6acf264ce5c317aa28963')):
         require(hashlib.sha256((root/'source/platform'/file).read_bytes()).hexdigest() == digest,
                 'unreviewed TX cutoff source '+file)

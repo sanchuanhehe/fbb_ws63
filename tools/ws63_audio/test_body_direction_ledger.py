@@ -100,11 +100,42 @@ class Segments(unittest.TestCase):
         self.causes = dict(push_attempts=16, push_other=1, push_late=3, push_accepted=12,
                            dispatches=12, dispatch_valid=11, dispatch_late=1)
         transport = [dict(rx_mapped_total=100, clock_errors_total=4),
-                     dict(rx_mapped_total=115, clock_errors_total=5)]
+                     dict(rx_mapped_total=115, clock_errors_total=5, tx_rejected=2)]
+        self.local = dict(index=1, generation=21, clock=0, clock_sample=0, rejected=2)
         self.rx = dict(timing=dict(records=dict(CYCLE_RX=[None, self.core],
                                                 CYCLE_REJECT=[None, dict(host_late=1)]),
                                    app_distributions=[None, dict(samples=11, cutoff=4)]),
+                       stopped_tx_reject_archive=dict(records=[None, self.local]),
                        native=dict(deltas=[None, self.causes], records=dict(CYCLE_TRANSPORT=transport)))
+
+    def test_only_same_board_tx_sample_is_excluded_from_rx_delta(self):
+        self.tx['stopped_tx_reject_archive']['records'][1].update(clock=2, clock_sample=2)
+        self.assertNotIn('local_tx_clock_errors', segment(self.tx, self.rx, 1))
+        self.local.update(clock=1, clock_sample=1)
+        current = self.rx['native']['records']['CYCLE_TRANSPORT'][1]
+        with self.assertRaises(ValueError):
+            segment(self.tx, self.rx, 1)  # no extra clock error to partition
+        current['clock_errors_total'] = 6
+        row = segment(self.tx, self.rx, 1)
+        self.assertEqual((row['local_tx_clock_errors'], row['counts']['clock_reject']), (1, 1))
+        current['clock_errors_total'] += 1
+        with self.assertRaises(ValueError):
+            segment(self.tx, self.rx, 1)  # unexplained remainder
+
+    def test_clock_requires_exact_generation_and_unsaturated_counts(self):
+        self.rx['native']['records']['CYCLE_TRANSPORT'][1]['clock_errors_total'] = 6
+        for field, value in (('clock', True), ('clock_sample', 0), ('generation', 11),
+                             ('index', 0), ('rejected', 0), ('rejected', 2**32-1)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                candidate = copy.deepcopy(self.rx)
+                local = candidate['stopped_tx_reject_archive']['records'][1]
+                local.update(clock=1, clock_sample=1)
+                local[field] = value
+                segment(self.tx, candidate, 1)
+        self.rx['native']['records']['CYCLE_TRANSPORT'][0]['clock_errors_total'] = 2**32 - 2
+        self.rx['native']['records']['CYCLE_TRANSPORT'][1]['clock_errors_total'] = 2**32 - 1
+        with self.assertRaises(ValueError):
+            segment(self.tx, self.rx, 1)
 
     def test_partition_keeps_overlapping_observations_separate(self):
         r = segment(self.tx, self.rx, 1)
