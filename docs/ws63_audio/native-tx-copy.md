@@ -2631,3 +2631,52 @@ UART、ELF 和反汇编。以 CURSOR T301 的 source_owner_account 为例，
 
 证据在 artifacts/ws63-audio/relay-note-copy-20261217，复现见 README.md。
 24 项清单 SHA-256 e80b014f05cd2290690b03648f43777e0748e065611c3db10f98c6c44ecfa874。
+
+### 2026-12-17 NOTE 两角色固件和 CURSOR 对照冻结
+
+**源码 7d59cd68c。** 两角色仍使用 CURSOR 的参数和同一份加密 4 MHz
+BODY320 配置。归档源码共 9 处文件差异，包括单独的 309 观测、主机用例
+和构建文件。两个构建均未启用原厂兼容诊断开关，签名应用中均未找到
+SLOT_SPAN、CCM_SELECTOR_RETIRED，ELF 无 slot_sample。启动器和应用
+逐项核对。构建清单计 1512、1412 项。两份链接审计文件在原清单生成后
+产出，外层归档清单也覆盖它们。
+
+| 角色 | 签名应用 B | SHA-256 |
+|---|---:|---|
+| G305 | 1791488 | 7ce9efbe28cc0f51d07719e319f3fca37df8d9cbb62a028c770d45c3ccfcd683 |
+| T301 | 1791616 | a0953c380477165e5b6d7eb5bb6374ee9241e13d21998a0cdabd1442c0dc26a6 |
+
+**链接证据。** note.py 逐项检查两版本的 source_owner_account 与
+ws63_native_work_source_external 的 ELF、签名应用和指令。
+G、T 原来在 0x267654、0x2676d4 通过局部跳板清零 240 B。新路径分别在
+0x26767a、0x2676fa 复制 88 B 的定时记录，0x2676da、0x26775a 发布。
+246 B 有效字段各写一次，含 73 B 零初始化，10 B 填充不参与判定。
+锁内 256 B 独立副本保留。此项不证明节省了多少实际时间。
+
+两端函数自身栈帧 192→96 B。选取的 owner 和 close 路径分别
+208→112、224→128 B，Host_auth_note 仍为 480 B。每版仅 G 新生成该函数
+的编译器报告，T 的增量构建只生成两个其他报告。两端独立核对 push、两种
+返回及附加 SP 调整。保留初版要求 T 也生成报告的失败和重放导入路径错误。
+不代表任务完整峰值。生产者定时记录和实际提交的顺序核对通过，每角色
+均拒绝三个反例。设备入口替身仅核对离线准入。
+
+**仅冻结一次新的 G305／T301 双段实板对照。** 对照为封存的 CURSOR。
+新条件是实际生效的源记录赋值。各板至少一次 Host 领取和对应提交，核对
+两代头四笔留存和稳态、源跳号、过期、有效交付、消费、尾帧和额度。
+缺项不判通过。原始媒体判据保留，不从单轮推定性能因果。两次正常 START
+各名义 3 s，60 s 为记录上限，原 10 ms、60 ms、2 ms 门槛、信用额度、
+无线时隙、看门狗、正常鉴权、加密和 MIC 均保留。零重试。核对原静止
+资源、设备排他、映像、复位历史、分区、尾扇区复读和恢复包。只写原
+应用区 [0x230000,0x3e6000)，单板终态和整区比对后才允许配对观察。
+出现不一致先停。不操作方格、309 或 E310。
+
+**复现。** 位于 artifacts/ws63-audio。构建见 relay-note-sdk-20261217 的
+pair.sh，复建需新输出名。check.json 记录签名应用、ELF、包和源差异。
+离线重放用 bash artifacts/ws63-audio/relay-note-sdk-20261217/replay.sh。
+该目录清单 45bf2ca085f754d3205a604f497a5308ad202c5a598ce2523ee97d95a9f735ce。
+两份 build-host-relay-note-node{1,2}-20261217 清单分别为
+3d3ade6fafcd7f01d7fbc6a752d8c745aca482740b8e9c8344149d3aa28cd97f、
+bfb3eeaa7d5734b685cee36827450f5186465aa702ccb9034a485c80ec3ef8dd。
+relay-note-window-20261217/build/plan.json 与 tools.sha256 摘要分别为
+543ce191da388807c1091dafc04f2f3aa5a37ccee4df31e38888d3cfd0c878b0、
+83a37d182981d9f99cfff29a8ebc0c5511c82927c6655ae720563745218e1acc。
