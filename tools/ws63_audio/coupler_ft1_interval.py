@@ -31,17 +31,20 @@ def valid(p):
             and not p['reserved'] and not p['empty'])
 
 
+def discriminator(part, mhz):
+    z = np.ascontiguousarray(part, dtype='f').view('c8').ravel()
+    mix = np.exp(-2j*np.pi*(mhz-2441)*np.arange(16)/16).astype('c8')
+    y = np.convolve(z*np.resize(mix,len(z)), ft.KERNEL, 'same')
+    return np.angle(y[1:]*y[:-1].conj())*(8/np.pi)
+
+
 def fixed_word(channel, row, first, identity):
     """Independent fixed-phase check. No peak search, CRC-guided tuning or interpolation."""
     scans = row['frame_scans']
     require(first >= 64 and first+scans+64 <= len(channel)
             and row['inspected_scans'] == scans and abs(row['cfo_khz']) < 250,
             'incomplete ADC support or unbound carrier correction')
-    part = channel[first-64:first+scans+64]
-    z = np.ascontiguousarray(part, dtype='f').view('c8').ravel()
-    mix = np.exp(-2j*np.pi*(row['centre_mhz']-2441)*np.arange(16)/16).astype('c8')
-    y = np.convolve(z*np.resize(mix,len(z)), ft.KERNEL, 'same')
-    f = np.angle(y[1:]*y[:-1].conj())*(8/np.pi)
+    f = discriminator(channel[first-64:first+scans+64], row['centre_mhz'])
     # Mean of each original eight-sample symbol. Keep the view's measured CFO.
     hard = (f[64:64+scans].reshape(-1,ft.SPS).mean(axis=1) > row['cfo_khz']/1000)
     sync = identity['sync']
@@ -53,8 +56,9 @@ def fixed_word(channel, row, first, identity):
     return hard
 
 
-def bound_groups(primary, channels, identity):
-    """Allow one isolated one-scan interval. Reject ties, chains and partial or conflicting data."""
+def bound_groups(primary, channels, identity, *, pair_count=1):
+    """Require the declared isolated intervals and verify both ADC views at both starts."""
+    require(type(pair_count) is int and pair_count in (1, 2), 'unsupported interval count')
     rows = primary['observations']
     views = {key(v):v for v in rows}
     require(len(views) == len(rows), 'duplicate view')
@@ -81,11 +85,14 @@ def bound_groups(primary, channels, identity):
                      a['start']-1 <= v['start'] <= b['start']+1]
             require(len(peers) == 2, 'ambiguous or conflicting ADC views')
             pairs.append((i,j))
-    require(len(pairs) == 1, 'need exactly one isolated one-scan pair')
-    lo,hi = pairs[0]
-    require(hi == lo+1, 'interleaved candidate')
-    a,b = items[lo],items[hi]
-    items[lo:hi+1] = [(a[0]+b[0],a[1]+b[1])]
+    require(len(pairs) == pair_count, 'need exactly one isolated one-scan pair' if pair_count == 1
+            else 'need exactly two isolated one-scan pairs')
+    end = len(items)
+    for lo, hi in reversed(pairs):
+        require(hi == lo+1 and hi < end, 'interleaved candidate')
+        a, b = items[lo], items[hi]
+        items[lo:hi+1] = [(a[0]+b[0], a[1]+b[1])]
+        end = lo
     require(sum(len(v) for _,v in items) == sum(valid(v) for v in rows), 'missing source view')
     for _,source in items:
         reference = None

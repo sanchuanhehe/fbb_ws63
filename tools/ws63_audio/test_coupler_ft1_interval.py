@@ -24,17 +24,17 @@ class Interval(unittest.TestCase):
         self.meta = dict(samples=ft.SCANS,sample_loss='unknown')
         self.enterContext(patch.object(ft,'first_pd',return_value=[]))
 
-    def fixture(self, *, distance=1, skew=0):
+    def fixture(self, *, distance=1, skew=0, paired=(1,)):
         sync, crc = self.ident['sync'], self.ident['crc_inputs']
         iq = {ch:np.zeros((600000,2),dtype='<i2') for ch in (1,2)}
         for e in range(4):
             payload = bytes((i*17+e)&255 for i in range(324))
             bits = frame(sync,64+16*e,payload,crc['installed'])
             start = 160000*e+26000*(e%2)+(skew if e==1 else 0)
-            for ch in ((1,2) if e==1 else (1,)):
+            for ch in ((1,2) if e in paired else (1,)):
                 iq[ch][start:start+30000] = waveform(sync,bits,1024+(ch-1)*distance,0,tone=3.01)
         rows = [dict(v,channel=ch) for ch,x in iq.items() for v in ft.scan_channel(x,2444,sync,crc)]
-        self.assertEqual([v['status'] for v in rows],['crc24']*5)
+        self.assertEqual([v['status'] for v in rows],['crc24']*(4+len(paired)))
         return it.c.summarize(rows,self.table,None), iq
 
     def compare(self,main,iq):

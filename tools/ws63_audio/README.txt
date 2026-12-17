@@ -10862,3 +10862,17 @@ MEDIA_AC2 固定的双路证据重放
 首项保留 RXPD 全覆盖门槛，事件 134 详细记录无效时拒绝。第二项必须明确指定
 AC2，独立核对原始双路、CRC 与接收记录缺口，输出 JSON。它不认证描述符归属、
 首包、MIC 或交付。严格位置与原始双通道观测数量均不等于独立包数。
+
+方格 AC2 两对相邻视图与同频后发窗口（独立补充）
+  w=tools/ws63_audio
+  python3 -B "$w/coupler_ft1_media.py" --ac2 --rf-only --two-pairs --workers 2
+  python3 -B -m unittest discover -s "$w" -p 'test_coupler_ft1*.py'
+
+沿用上述 Python、NumPy、SciPy 和已封存输入。只读本地档案，标准输出为
+JSON，不联网、不控制设备、不发送数据。需同时指定 --ac2 --rf-only。
+supplement.two_pairs 是独立解释，原 primary 和原单对模型保留。每个相邻
+区间在两路的两个原始起点重解整个码字。indices 指全体 packets 中的位置，
+包含其它控制视图。00、01、10、11 分别选择各区间早或晚端，交叉直接和
+折叠预测。following 只对主频格作连续条件预测，另需所有 RX1 空头与数据
+方向一致，按 G 起点 +13 tick ±125 µs 在 RX2 搜索同频前导。记录所有匹配、
+削顶字数和 8 µs 分块峰值。无命中不证明未发射，未提供真实设备归属或 MIC。

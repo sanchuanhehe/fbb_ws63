@@ -2,6 +2,7 @@
 """Offline FT1 replay of either sealed media window. Public observations only."""
 import argparse
 from collections import Counter
+from itertools import product
 import json
 
 import numpy as np
@@ -285,13 +286,97 @@ def analyze(population, channels, ident, table, *, ac2=False):
     return fit_groups(groups, table, ac2=False)
 
 
-def fit_groups(groups, table, *, ac2):
+def following_window(iq, start, event, mhz, sync):
+    """Look for all matching preambles. Never use a payload or a local PD to choose a start."""
+    gap = (ft.nominal_us(event, 'T') - ft.nominal_us(event, 'G')) * gaps.SCANS_US
+    centre = start + gap
+    lo, hi = centre - gaps.GATE - 64, centre + gaps.GATE + ft.PREFIX*ft.SPS + 65
+    require(0 <= lo < hi <= len(iq) and mhz in ft.CENTRES, 'missing following-slot support')
+    raw = iq[lo:hi]
+    hits, _ = ft.acquire(interval.discriminator(raw, mhz), ft.prefix(sync))
+    block = gaps.SCANS_US*8
+    x = raw[64:-64]
+    power = np.var(x[:len(x)//block*block].astype('d').reshape(-1,block,2), axis=1).sum(axis=1)
+    return dict(event=event, g_scan=start, bin_mhz=mhz, nominal_scan=centre,
+                rails=int(np.count_nonzero((raw == -2048) | (raw == 2047))),
+                peak_rms=round(float(np.sqrt(power.max())),3),
+                hits=[dict(scan=lo+i, offset_us=(lo+i-start)/gaps.SCANS_US,
+                           preamble_errors=pe, sync_errors=se)
+                      for _,i,_,pe,se in hits if abs(lo+i-centre) <= gaps.GATE])
+
+
+def following_slots(population, groups, iq, table, sync):
+    """Conditional, continuous primary-grid interpretation. No attribution to either device."""
+    controls = [v for v in population['observations'] if v['channel'] == 1 and v['status'] == 'empty_control']
+    require(controls and all(not v['reserved'] for v in controls), 'missing or reserved RX1 control')
+    reference = None
+    for _, series in assignments(groups, True):
+        merged = sorted(series+controls, key=lambda v: v['start'])
+        require(all(a['start'] < b['start'] for a,b in zip(merged,merged[1:])), 'overlapping controls')
+        for folded in (False, True):
+            data = ft.align(series, table, folded=folded)
+            fits = ft.align(merged, table, folded=folded)
+            require(len(data) == len(fits) == 1 and data[0]['policy'] == fits[0]['policy'],
+                    'no consistent continuous assignment')
+            slots = fits[0]['assignment']
+            require([identity.slot(s) for s in slots if s['scan'] in {v['start'] for v in series}] ==
+                    [identity.slot(s) for s in data[0]['assignment']], 'control changed data assignment')
+            require(len({identity.slot(s) for s in slots}) == len(slots), 'non-unique event and role')
+            proof = [(identity.slot(s), v['start'] if s['role']=='G' else None, v['length'])
+                     for v, s in zip(merged,slots,strict=True)]
+            require(reference in (None, proof), 'role, frequency or initial start differs')
+            reference = proof
+    first = [(e,start,mhz,n) for (e,role,mhz),start,n in reference if role=='G']
+    require(first and all(table[e]['event']==e and 2402+table[e]['t_rf']==mhz
+                          for e,_,mhz,_ in first), 'non-matching response bins')
+    return dict(controls=len(controls), sample_loss='unknown', continuous_assumption=True,
+                windows=[dict(following_window(iq,start,e,mhz,sync), first_length=n) for e,start,mhz,n in first])
+
+
+def paired_intervals(population, channels, ident, table, *, following=False):
+    """Independent AC2 supplement. No role selection from receiver status or local timing."""
+    result = dict(strict_positions=population['installed_candidates'], positions=None, pairs=[],
+                  conditional_slots=[], hardware_joins=0, mic_verified=None)
+    try:
+        items = interval.bound_groups(population, channels, ident, pair_count=2)
+        groups = [views for _, views in items]
+        require(all(a[-1]['start'] < b[0]['start'] for a,b in zip(groups, groups[1:])),
+                'non-unique ADC position')
+        require(table and table[0]['g_rf'], 'no event model')
+        pairs = [dict(indices=index, starts=[v['start'] for v in views], bin_mhz=views[0]['centre_mhz'],
+                      symbols=views[0]['frame_scans']//ft.SPS, full_words_equal=True)
+                 for index, views in items if len(index) == 2]
+        result.update(fit_groups(groups, table, ac2=True, independent=True), pairs=pairs)
+        if following:
+            try:
+                result['following'] = following_slots(population, groups, channels[2], table, ident['sync'])
+            except ValueError as exc:
+                result['following'] = dict(unavailable=str(exc))
+    except ValueError as exc:
+        return dict(result, unavailable=str(exc))
+    return result
+
+
+def assignments(groups, independent):
+    if not independent:
+        for name, side in (('early', 0), ('late', -1)):
+            yield name, [g[side] for g in groups]
+        return
+    variable = [i for i, g in enumerate(groups) if g[0]['start'] != g[-1]['start']]
+    require(len(variable) == 2, 'need two distinct interval endpoints')
+    for ends in product((0, 1), repeat=2):
+        series = [g[0] for g in groups]
+        for i, side in zip(variable, ends, strict=True):
+            series[i] = groups[i][-1 if side else 0]
+        yield ''.join(map(str, ends)), series
+
+
+def fit_groups(groups, table, *, ac2, independent=False):
     models = {p: list(ft.locations(table, p)) for p in table[0]['g_rf']}
     bound = limit(groups, models)
     n = sum(g[0]['start'] <= bound['upper_scan_inclusive'] for g in groups)
     solutions, outcomes, endpoints = [], {}, []
-    for name, side in (('early', 0), ('late', -1)):
-        series = [g[side] for g in groups]
+    for name, series in assignments(groups, independent):
         prefix = series[:n]
         for mode, folded in (('direct', False), ('folded', True)):
             fits = ft.align(prefix, table, folded=folded)
@@ -359,8 +444,9 @@ def histogram(views):
                 b0_crc_passes=sum(v.get('crc24', {}).get('b0', False) for v in views))
 
 
-def replay(workers, *, ac2=False, rf_only=False):
+def replay(workers, *, ac2=False, rf_only=False, two_pairs=False):
     require(not rf_only or ac2, 'RF-only mode requires the AC2 archive')
+    require(not two_pairs or rf_only, 'two pairs require the separate AC2 RF-only review')
     archive = Archive(ac2=ac2)
     plan = archive.row('plan.json')
     channels, instrument = receiver(archive, plan)
@@ -383,13 +469,18 @@ def replay(workers, *, ac2=False, rf_only=False):
                    folded_fits=len(main['modulo16_fits']))
     bounded = analyze(main, channels, ident, table, ac2=ac2)
     extra = ft.dual_scan(channels, ident, workers, edge_review=True)
-    combined = analyze(edges.populations(views, extra), channels, ident, table, ac2=ac2)
+    with_edges = edges.populations(views, extra)
+    combined = analyze(with_edges, channels, ident, table, ac2=ac2)
     first = None if rf_only else compare_first(bounded['conditional_slots'], views, valid[0] if valid else None, mapped)
     supplement = dict(primary_intervals=bounded, edge_only=dict(bins=ft.EDGE_BINS, **histogram(extra)),
                       with_edges=combined, first_t_nonempty=first,
                       t_rx_signatures=None if rf_only else Counter(hex(r['signature']) for r in valid))
     if ac2:
         report.update(suite_both_ac2=True, g_readback_trial=stage.TRIAL.name, g_live_code_verified=True)
+        if two_pairs:
+            supplement['two_pairs'] = {
+                name: paired_intervals(pop, channels, ident, table, following=name=='primary')
+                for name, pop in (('primary', main), ('with_edges', with_edges))}
         supplement['same_bound'] = (None if not bounded['bound'] or not combined['bound']
                                     else bounded['bound'] == combined['bound'])
     else:
@@ -403,5 +494,7 @@ if __name__ == '__main__':
     cli.add_argument('--workers', type=int, choices=range(1, 5), default=2)
     cli.add_argument('--ac2', action='store_true', help='use only the separately sealed AC2 window')
     cli.add_argument('--rf-only',action='store_true',help='AC2 only: no descriptor or payload attribution')
+    cli.add_argument('--two-pairs',action='store_true',help='AC2 RF-only: audit both intervals in all four combinations')
     args = cli.parse_args()
-    print(json.dumps(replay(args.workers, ac2=args.ac2, rf_only=args.rf_only), indent=2, allow_nan=False))
+    print(json.dumps(replay(args.workers, ac2=args.ac2, rf_only=args.rf_only, two_pairs=args.two_pairs),
+                     indent=2, allow_nan=False))

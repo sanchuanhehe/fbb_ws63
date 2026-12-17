@@ -154,6 +154,53 @@ class Media(unittest.TestCase):
                 self.assertEqual(partial['strict_positions'], 5)
                 self.assertFalse(partial['conditional_slots'])
 
+    def test_two_intervals_require_every_independent_assignment(self):
+        main, channels, ident, table = self.fixture(paired=(1, 3))
+        old = media.analyze(main, channels, ident, table, ac2=True)
+        self.assertIn('one isolated', old['unavailable'])
+        result = media.paired_intervals(main, channels, ident, table)
+        self.assertEqual((result['strict_positions'], result['positions']), (6, 4))
+        self.assertEqual(len(result['pairs']), 2)
+        self.assertEqual(set(result['models']),
+                         {f'{ends}_{mode}' for ends in ('00', '01', '10', '11') for mode in ('direct', 'folded')})
+        self.assertEqual([r['event'] for r in result['conditional_slots']], list(range(4)))
+        self.assertEqual(old, media.analyze(main, channels, ident, table, ac2=True))
+        self.assertEqual(result['hardware_joins'], 0)
+        self.assertIsNone(result['mic_verified'])
+        self.assertNotIn('opaque', json.dumps(result))
+        groups = [[{'start': n}, {'start': n+1}] for n in (100, 300)]
+        self.assertEqual([[v['start'] for v in s] for _, s in media.assignments(groups, True)],
+                         [[100, 300], [100, 301], [101, 300], [101, 301]])
+
+    def test_each_interval_needs_both_original_words(self):
+        for pair in (0, 1):
+            main, channels, ident, table = self.fixture(paired=(1, 3))
+            view = [r for r in main['observations'] if r['channel']==2][pair]
+            channels[2][view['start']:view['start']+256] = 0
+            result = media.paired_intervals(main, channels, ident, table)
+            self.assertIn('unavailable', result)
+            self.assertEqual((result['strict_positions'], result['pairs'], result['conditional_slots']), (6, [], []))
+        with self.assertRaisesRegex(ValueError, 'two pairs'):
+            media.replay(1, ac2=True, two_pairs=True)
+
+    def test_following_window_requires_coverage_and_uses_only_preamble(self):
+        sync = 0x1517339b
+        iq = fixtures.waveform(sync, fixtures.frame(sync, 64, b'', 0x89734b), 27024, 0, tone=3.01)
+        hit = media.following_window(iq,1024,1,2444,sync)
+        self.assertEqual(hit['nominal_scan'],27024)
+        self.assertEqual(len(hit['hits']),1)
+        self.assertLess(abs(hit['hits'][0]['offset_us']-1625),4)
+        with self.assertRaisesRegex(ValueError,'missing following-slot support'):
+            media.following_window(iq[:29000],1024,1,2444,sync)
+        self.assertEqual(media.following_window(iq*0,1024,1,2444,sync)['hits'],[])
+
+    def test_no_control_evidence_does_not_remove_data_positions(self):
+        main, channels, ident, table = self.fixture(paired=(1,3))
+        result = media.paired_intervals(main, channels, ident, table, following=True)
+        self.assertEqual(result['positions'],4)
+        self.assertIn('unavailable', result['following'])
+        self.assertNotIn('windows',result['following'])
+
     def test_ac2_no_crc_unmatched_first_or_insufficient_timing(self):
         main, channels, ident, table = self.fixture(distance=0)
         first = main['observations'][0]
