@@ -63,6 +63,22 @@ MEMBER_HISTORY_RELEASE = "stock-native-media-member-history-309"
 MEMBER_QUEUE_RELEASE = "stock-native-media-member-queue-309"
 MEMBER_AUTH_RELEASE = "stock-native-media-member-auth-309"
 CCM_SELECTOR_RELEASE = "stock-native-media-ccm-selector-309"
+# The isolated parent pair reuses the exact CDC1 span. Neither candidate
+# belongs to the media chain or introduces an erase-window expansion.
+PROTECTION_ONE = "stock-parent-protection-1-309"
+PROTECTION_ZERO = "stock-parent-protection-0-309"
+PROTECTION_PREDECESSORS = {PROTECTION_ONE: CCM_SELECTOR_RELEASE, PROTECTION_ZERO: PROTECTION_ONE}
+PROTECTION_SUCCESSORS = {prior: name for name, prior in PROTECTION_PREDECESSORS.items()}
+PROTECTION_WINDOWS = {
+    CCM_SELECTOR_RELEASE: "376e14e3008e50409f497296c87a342bf64b8ff8ba5b7c6f402c4b05303c1b39",
+    PROTECTION_ONE: "983ca6fef96a8729cceed6af7ffa5105ca473043c6f2815c94d12f6c26a2e0a3",
+    PROTECTION_ZERO: "c650dbd465d7bb4dd248262785285fe6b402fc2a2ea43b0b266e6a06082cb697",
+}
+PROTECTION_PACKAGES = {
+    CCM_SELECTOR_RELEASE: "6a6846604694630c97025416d5be4b335cbf6ae876429496b2b12d6da9126a2c",
+    PROTECTION_ONE: "44eeafeb83849aea43e14fa6cf02ae9462443ae0d5fc2102e00a9e751b94eb8e",
+    PROTECTION_ZERO: "b0a36dc4973c767ef5eb9b7cd7ef50bd93a8c562b7efe175982789e641fa7723",
+}
 MEDIA_EXPANSIONS = {HOST_TAIL_SPAN: HOST_TAIL_RELEASE, HOST_START_SPAN: HOST_START_RELEASE,
                     GROUP_INSTALL_SPAN: GROUP_INSTALL_RELEASE, CCM_SELECTOR_SPAN: CCM_SELECTOR_RELEASE}
 PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN,
@@ -107,7 +123,8 @@ def controller_followup(profiles, candidate, predecessor=None):
     digest = sha(candidate)
     for release, label in ((MEMBER_CLOCK_RELEASE, "member clock"), (MEMBER_HISTORY_RELEASE, "member history"),
                            (MEMBER_QUEUE_RELEASE, "member queue"), (MEMBER_AUTH_RELEASE, "member auth"),
-                           (CCM_SELECTOR_RELEASE, "CCM selector")):
+                           (CCM_SELECTOR_RELEASE, "CCM selector"), (PROTECTION_ONE, "G1 parent"),
+                           (PROTECTION_ZERO, "G0 parent")):
         if profiles.get(release, {}).get("signed_sha256") == digest:
             required(all(name == release or profile.get("signed_sha256") != digest
                          for name, profile in profiles.items()), f"ambiguous {label} signed release")
@@ -127,7 +144,8 @@ def controller_followup(profiles, candidate, predecessor=None):
                  "vendor-fixed-address-isolated-309", "vendor-open-capture-309", "stock-acb-offset-309-r2",
                  "stock-acb-offset-phase-309", "stock-acb-offset-phase-309-r2", "stock-peer-schedule-309-r1",
                  "stock-peer-gfsk-2m-309-r1", "stock-local-update-309", "stock-host-path-309",
-                 "stock-host-path-guard-309", "stock-native-media-309", *MEDIA_SAME_WINDOW, *MEDIA_EXPANSIONS.values()):
+                 "stock-host-path-guard-309", "stock-native-media-309", *MEDIA_SAME_WINDOW, *MEDIA_EXPANSIONS.values(),
+                 *PROTECTION_PREDECESSORS):
         if profiles.get(name, {}).get("signed_sha256") == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
@@ -200,10 +218,15 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "stock-peer-gfsk-2m-from-local-update": MEMBER_TRACE_SPAN,
                         "stock-local-update-309": MEMBER_TRACE_SPAN, "stock-host-path-309": HOST_PATH_SPAN,
                         "stock-host-path-guard-309": HOST_PATH_SPAN, "stock-native-media-309": MEDIA_SPAN,
+                        **{child: CCM_SELECTOR_SPAN for child in PROTECTION_PREDECESSORS},
                         **{child: window for window, child in MEDIA_EXPANSIONS.items()},
                         **{child: MEDIA_RESTORE_SPANS[parent] for child, parent in MEDIA_SAME_WINDOW.items()}}
     window = expected_windows.get(name, SPAN)
-    if name in MEDIA_SAME_WINDOW:
+    if name in PROTECTION_PREDECESSORS:
+        required(same_window and target["predecessor"] == PROTECTION_PREDECESSORS[name] and
+                 target.get("preserve_predecessor_window") is True and target.get("predecessor_window_sha256"),
+                 "parent diagnostic requires the complete pinned predecessor")
+    elif name in MEDIA_SAME_WINDOW:
         required(same_window and target["predecessor"] == MEDIA_SAME_WINDOW[name] and
                  target.get("predecessor_window_sha256") and not target.get("preserve_predecessor_window"),
                  "native media requires its exact same-window predecessor")
@@ -235,12 +258,57 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
         required(len(before) == parent_window, "predecessor differs from the approved erase window")
     before += original[parent_window:]
     after = candidate + before[len(candidate):]
+    if name in PROTECTION_PREDECESSORS:
+        check_protection_window(target["predecessor"], before, sha(after), sha(candidate), sha(predecessor),
+                                window - len(candidate), profiles)
     if name in PINNED_MEDIA_SUCCESSORS.values():
         check_media_window(target["predecessor"], sha(before), sha(after), sha(candidate),
                            sha(predecessor), window - len(candidate), profiles)
     if name in MEDIA_EXPANSIONS.values():
         check_expanded_window(before, sha(after), sha(candidate), sha(predecessor), window - len(candidate))
     return before, after
+
+
+def check_protection_window(restore_target, before, after_sha, candidate_sha, predecessor_sha, tail, profiles=None):
+    """Accept only CDC1 -> G1 -> G0. Recover by restoring the preceding full B4 image."""
+    if profiles is None:
+        profiles = json.loads(RELEASES.read_text())
+    required(restore_target in PROTECTION_SUCCESSORS, "unknown parent diagnostic predecessor")
+    name = PROTECTION_SUCCESSORS[restore_target]
+    target, parent = profiles[name], profiles[restore_target]
+    mode = int(name == PROTECTION_ONE)
+    required(len(before) == CCM_SELECTOR_SPAN == 296 * SECTOR and START == 0x2d000 and
+             target["predecessor"] == restore_target and target.get("preserve_predecessor_window") is True and
+             "extra_sector" not in target and type(target.get("parent_protection_mode")) is int and
+             target["parent_protection_mode"] == mode and target["signed_bytes"] == 1145376 and
+             parent["signed_bytes"] == (1208976 if mode else 1145376) and
+             sha(before[:parent["signed_bytes"]]) == predecessor_sha == parent["signed_sha256"] and
+             sha(before) == target["predecessor_window_sha256"] == parent["installed_window_sha256"] ==
+             PROTECTION_WINDOWS[restore_target] and candidate_sha == target["signed_sha256"] and
+             after_sha == target["installed_window_sha256"] == PROTECTION_WINDOWS[name] and
+             type(tail) is int and tail == len(before) - target["signed_bytes"] == 67040 and
+             sha(before[-tail:]) == target["preserved_tail_sha256"],
+             "wrong parent diagnostic image, predecessor, mode, or inherited tail")
+    return dict(version=1, mode=mode, mic=True, ssap=False, media=False,
+                preserved_tail_sha256=target["preserved_tail_sha256"])
+
+
+def check_protection_packages(restore_target, items):
+    required(items == {action: dict(fwpkg=PROTECTION_PACKAGES[name], transferred=PROTECTION_WINDOWS[name])
+                       for action, name in (("install", PROTECTION_SUCCESSORS[restore_target]),
+                                            ("restore", restore_target))},
+             "wrong parent install or restore FWPKG")
+
+
+def check_protection_readback(path, expected):
+    # In particular, a generated prediction of the G1 tail cannot stand
+    # in for the complete G1 installation receipt or an independent export.
+    from loader_boot import receipt
+    from loader_upload import verify_export
+    if path.name == "after.bin":
+        receipt(path.parent, path.with_name("before.bin").read_bytes(), expected, CCM_SELECTOR_SPAN)
+    else:
+        check_readback(verify_export(path, START, CCM_SELECTOR_SPAN), expected, "parent diagnostic predecessor")
 
 
 def check_expanded_window(original, installed_sha, candidate_sha, predecessor_sha, tail):
@@ -284,7 +352,8 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
     parent_window = window if same_window_predecessor else PARENT_WINDOWS.get(window, SPAN)
     required(not same_window_predecessor or
              ((window in (SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, HOST_PATH_SPAN) or
-               window == MEDIA_RESTORE_SPANS.get(same_window_predecessor)) and
+               window == MEDIA_RESTORE_SPANS.get(same_window_predecessor) or
+               (window == CCM_SELECTOR_SPAN and same_window_predecessor in PROTECTION_SUCCESSORS)) and
               extension_readback is None and not offline),
              "predecessor must match the same whole application window")
     required(expanded or (not offline and extension_readback is None), "extra evidence applies only to an expanded candidate")
@@ -309,7 +378,12 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
     elif predecessor is not None:
         required(predecessor_readback is not None, "complete loader readback of installed predecessor required")
         check_readback(predecessor_readback, original, "predecessor readback")
-    if same_window_predecessor in PINNED_MEDIA_SUCCESSORS:
+    if same_window_predecessor in PROTECTION_SUCCESSORS:
+        required(predecessor and original.startswith(predecessor) and installed == candidate + original[len(candidate):],
+                 "wrong signed parent predecessor or inherited bytes")
+        protection = check_protection_window(same_window_predecessor, original, sha(installed), sha(candidate),
+                                             sha(predecessor), window - len(candidate))
+    elif same_window_predecessor in PINNED_MEDIA_SUCCESSORS:
         required(window == MEDIA_RESTORE_SPANS[same_window_predecessor] and
                  predecessor is not None and original.startswith(predecessor) and
                  installed == candidate + original[len(candidate):], "wrong full media predecessor or preserved tail")
@@ -331,6 +405,8 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
         result["signed_predecessor_sha256"] = sha(predecessor)
         result["predecessor_readback_sha256"] = sha(predecessor_readback) if predecessor_readback is not None else None
         result["restore_target"] = same_window_predecessor or RESTORE_RELEASES[window]
+        if same_window_predecessor in PROTECTION_SUCCESSORS:
+            result["parent_protection"] = protection
         if expanded:
             result["offline_only"] = offline
             result["readback_bytes"] = len(predecessor_readback) if predecessor_readback is not None else 0
@@ -356,6 +432,8 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
             packed = pkg.read_bytes()
             package_image(packed, data, window)
             result["items"][action] = {"fwpkg": sha(packed), "transferred": sha(data)}
+    if same_window_predecessor in PROTECTION_SUCCESSORS:
+        check_protection_packages(same_window_predecessor, result["items"])
     (out / "manifest.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
@@ -469,6 +547,10 @@ def transmit(line, image, note, scratch=False, window=SPAN):
 def verify_package_manifest(result, original, action, packed, after, *, same_window_predecessor=None):
     window = len(original)
     observed = original
+    diagnostic = same_window_predecessor in PROTECTION_SUCCESSORS
+    required(diagnostic == ("parent_protection" in result) and
+             diagnostic == (result.get("restore_target") in PROTECTION_SUCCESSORS),
+             "parent diagnostic requires an explicit matching profile")
     if any(result.get("restore_target") == RESTORE_RELEASES[n] for n in MEDIA_EXPANSIONS):
         required(window in MEDIA_EXPANSIONS and result["restore_target"] == RESTORE_RELEASES[window],
                  "expanded restore requires its full additional sector")
@@ -477,7 +559,19 @@ def verify_package_manifest(result, original, action, packed, after, *, same_win
     if same_window_predecessor in MEDIA_RESTORE_SPANS:
         required(window == MEDIA_RESTORE_SPANS[same_window_predecessor],
                  "media predecessor requires the full media window")
-    if window == MEDIA_SPAN or window in MEDIA_EXPANSIONS:
+    if diagnostic:
+        items = result.get("items", {})
+        check_protection_packages(same_window_predecessor, items)
+        expected = check_protection_window(same_window_predecessor, original,
+                                           items.get("install", {}).get("transferred"),
+                                           result.get("signed_candidate_sha256"),
+                                           result.get("signed_predecessor_sha256"), result.get("tail"))
+        required(action in ("install", "restore") and result.get("start") == START and
+                 result.get("end") == START + window and result.get("xip") == XIP + START and
+                 result.get("loader_sha256") == LOADER and items.get("restore", {}).get("transferred") == sha(original)
+                 and json.dumps(result["parent_protection"], sort_keys=True) == json.dumps(expected, sort_keys=True),
+                 "unverified parent diagnostic package or restore target")
+    elif window == MEDIA_SPAN or window in MEDIA_EXPANSIONS:
         required((same_window_predecessor is None or same_window_predecessor in MEDIA_RESTORE_SPANS) and
                  result.get("restore_target") == (same_window_predecessor or RESTORE_RELEASES[window])
                  and result.get("start") == START and result.get("end") == START + window
@@ -622,6 +716,8 @@ def main():
             same_window_predecessor = profile["predecessor"]
     parent_window = window if same_window_predecessor else PARENT_WINDOWS.get(window, SPAN)
     expanded = window > SPAN
+    if same_window_predecessor in PROTECTION_SUCCESSORS:
+        check_protection_readback(readback, original)
     if args.command == "prepare":
         if args.predecessor_readback is not None and predecessor is None:
             p.error("--predecessor-readback requires a predecessor release")
@@ -633,7 +729,7 @@ def main():
             from loader_boot import receipt
             from loader_upload import verify_export
             path = args.predecessor_readback
-            if path is not None:
+            if path is not None and same_window_predecessor not in PROTECTION_SUCCESSORS:
                 if path.name == "after.bin":
                     receipt(path.parent, path.with_name("before.bin").read_bytes(), original[:parent_window], parent_window)
                 else:

@@ -3531,3 +3531,24 @@ for mode in 1 0; do
   "$d/other" 30
 done
 ```
+
+#### 2026-12-17 父链候选的部署边界
+
+仅这两版，原厂签名 bmic 及 DSP 保持不变。`loader_download.py` 沿用上面的
+`--from-controller-group`、`--predecessor-readback`。prepare 只在本地制包，
+apply install 或 apply restore 会擦写方格 0x2d000 至 0x155000（不含），
+加 --boot-out 则在同会话核验后正常复位。G1 的前驱为 CDC1，G0 的前驱为 G1。
+只接受真实整区读回和回执。短应用之后保留 67040 B，现场末扇区和全区均须
+匹配，写后整区复核。回退时按反序恢复上一份前像，不能跳步。
+
+从根目录运行 `python3 -B tools/ws63_audio/hi3372_peer/deploy_309.py verify`
+核对唯一 309 构建、FWPKG 和 CDC1 回执，打印冻结字段。需要本机 artifacts。
+同入口 preimage 只经 AP1 读应用区。install 在 G1 空闲凭据之后串口写入并
+复位 309，检查单端公告停止、移除、无连接及整区读回。reuse 只在 G1 清退、
+G0 空闲后核对同一应用区，不写、不复位。check-g1、check-g0 只读检查。
+范围为 [0x230000,0x3c6000)。任何缺证停在相应检查处。命令只适用于
+冻结身份和现场目录，不能用于重放旧轮。部署不产生配对或音频通过证据。
+
+离线复核从仓库根设置 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer`
+并运行 `python3 -B -m unittest test_loader_download test_loader_protection test_deploy_309`。
+后者需要原始 T UART 和候选目录，含模拟串口、AP1 和受控失败。

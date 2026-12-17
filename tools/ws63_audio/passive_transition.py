@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One E310 shared RX1/RX2 window triggered by observe_309's live parent receipt.
+"""One E310 shared RX1/RX2 window. A named parent-only test uses a G launch receipt.
 
 Start before both observers.  Only the existing observers own the two boards.
 Host receipts schedule sampling; they cannot establish RF packet or source identity.
@@ -8,6 +8,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -18,7 +19,8 @@ from types import SimpleNamespace
 
 import passive_rx2 as rf
 
-HERE = Path(__file__).resolve().parent
+# The review copy can live outside the tool tree. Share the original lock.
+HERE = Path(rf.__file__).resolve().parent
 ROOT = HERE.parents[1]
 TRIALS = ROOT / 'artifacts/ws63-audio'
 POWERED = TRIALS / 'hi3372-dual-iq-powered-20261213'
@@ -33,6 +35,11 @@ CDC1_TRIAL = 'hi3372-ccm-dual-window-20261216'
 DELAY_NS = 450_000_000
 MAX_LATE_NS = 150_000_000
 ANNOUNCE = b'[ACore] sle start announce in, adv_id:1'
+MODE_TRIALS = {'hi3372-protection-integrity-20261217': 1,
+               'hi3372-protection-combined-20261217': 0}
+MODE_DELAY_NS = 4_000_000_000
+MODE_BOOT = b'[AUDIOCTRL] BOOT ws63-audio-control-node-2 '
+ADAPTER_SHA = '15e9206c6816222e3b13fc569e98bfafa47c9694aff022bc67963c9590acbd07'
 
 
 def pinned(path, expected):
@@ -46,6 +53,134 @@ def atomic(path, record):
     tmp = path.with_suffix('.tmp')
     rf.dump(tmp, record)
     tmp.replace(path)
+
+
+def _once(path, value):
+    """Publish a complete receipt without replacing an earlier attempt."""
+    with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as stream:
+        tmp = Path(stream.name)
+        json.dump(value, stream, indent=2)
+        stream.write('\n')
+    try:
+        os.link(tmp, path)
+    finally:
+        tmp.unlink()
+    return value
+
+
+def _file(path):
+    path = Path(path).absolute()
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise ValueError('redirected or missing protection evidence')
+    return path
+
+
+def _sha(path):
+    return hashlib.sha256(_file(path).read_bytes()).hexdigest()
+
+
+def mode_auxiliary():
+    """Exact receive-only profile for the two named, no-audio parent tests."""
+    return dict(required_before_boot=True, scans=rf.DUAL_SAMPLES, attempts=1, repeat=0,
+                channels=['RX1 antenna', 'RX2 309 coupler'], center_hz=2441000000,
+                rate=16000000, bandwidth_hz=10000000, boot=BOOT, serial=DEVICE,
+                trigger='mode-g-start', trigger_delay_ns=MODE_DELAY_NS, max_late_ns=MAX_LATE_NS,
+                profile_sha256=PROFILE_SHA, adapter_sha256=ADAPTER_SHA,
+                trigger_sha256=_sha(__file__), reference_sha256=rf.REFERENCE_SHA256,
+                host_pin_sha256=HOSTS_SHA)
+
+
+def _mode_plan(plan):
+    name = plan.get('ws63_trial')
+    if name not in MODE_TRIALS or any(k in plan for k in
+            ('ccm_dual_version', 'tx_wire_version', 'parked_ingress', 'fault_group')):
+        raise ValueError('mixed protection profile')
+    fields = dict(parent_protection_version=1, integr_chk_ind=MODE_TRIALS[name],
+                  rounds=1, retry=0, source_seconds=0, role_order='FangGe G / WS63 23121309 T',
+                  passive_iq_auxiliary=mode_auxiliary())
+    # JSON equality here must distinguish integers from true/false and floats.
+    if (json.dumps({k: plan.get(k) for k in fields}, sort_keys=True) != json.dumps(fields, sort_keys=True)
+            or any(not re.fullmatch('[0-9a-f]{64}', plan.get(k, ''))
+                   for k in ('mode_g_entry_sha256', 'mode_t_entry_sha256'))):
+        raise ValueError('unapproved protection plan or entry digest')
+
+
+def _mode_inputs(trial, g_entry, t_entry):
+    raw = _file(trial/'plan.json').read_bytes()
+    plan = json.loads(raw)
+    if trial != TRIALS / plan['ws63_trial'] or trial.name not in MODE_TRIALS:
+        raise ValueError('foreign protection window')
+    _mode_plan(plan)
+    if _sha(rf.__file__) != ADAPTER_SHA or _sha(PROFILE) != PROFILE_SHA:
+        raise ValueError('changed receiver adapter or profile')
+    proof = dict(trial=trial.name, plan_sha256=hashlib.sha256(raw).hexdigest(),
+                 integr_chk_ind=MODE_TRIALS[trial.name], g_serial='F35E19CFB4F465E2EED7E97A8CEE09F0',
+                 t_serial='23121309', g_address_sdk='eeef339b8d5c', t_address_sdk='026300000309')
+    for role, path in (('g', g_entry), ('t', t_entry)):
+        entry = _file(ROOT / path)
+        relative = entry.relative_to(ROOT)
+        digest = _sha(entry)
+        if digest != plan['mode_' + role + '_entry_sha256']:
+            raise ValueError('board entry changed since plan freeze')
+        proof[role + '_entry'] = str(relative)
+        proof[role + '_entry_sha256'] = digest
+    return proof
+
+
+def register_mode_preflight(trial, g_entry, t_entry):
+    """Called by the board owner after its separate entry and firmware checks."""
+    trial = Path(trial).absolute()
+    if any((trial/p).exists() for p in ('observe', 'observed-3372', 'passive-transition')):
+        raise ValueError('protection observation already started')
+    return _once(trial/'mode-preflight.json', _mode_inputs(trial, g_entry, t_entry))
+
+
+def _mode_preflight(trial):
+    proof = json.loads(_file(trial/'mode-preflight.json').read_bytes())
+    if proof != _mode_inputs(trial, proof['g_entry'], proof['t_entry']):
+        raise ValueError('unbound protection preflight')
+    return proof
+
+
+def _retired_receipt(trial):
+    result = trial/'passive-transition/result.json'
+    data = json.loads(_file(result).read_bytes())
+    proof = _mode_preflight(trial)
+    if ((trial/'mode-abort.json').exists() or data.get('complete') is not True or data.get('restored') is not True
+            or 'failure' in data or 'restore_failure' in data
+            or data.get('plan_sha256') != proof['plan_sha256']
+            or data.get('preflight_sha256') != _sha(trial/'mode-preflight.json')
+            or data['trigger'] != json.loads(_file(result.parent/'trigger.json').read_bytes())
+            or data['trigger']['armed_sha256'] != _sha(result.parent/'armed.json')
+            or data['trigger']['g_start_sha256'] != _sha(trial/'observed-3372/mode-g-start.json')
+            or data['receiver_sha256'] != _sha(result.parent/'receiver.json')):
+        raise ValueError('previous parent window not complete and restored')
+    return dict(trial=trial.name, plan_sha256=proof['plan_sha256'], result_sha256=_sha(result))
+
+
+def register_mode_retired(trial):
+    """Explicit board-owner acknowledgement after BOTH boards and the receiver exit cleanly."""
+    trial = Path(trial).absolute()
+    with PROFILE.open('rb') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return _once(trial/'mode-retired.json', _retired_receipt(trial))
+
+
+def _prior_mode(trial):
+    other, = (TRIALS / name for name in MODE_TRIALS if name != trial.name)
+    for item in (trial, other):
+        inv = item/'passive-inventory'
+        if (item.is_symlink() or (item/'passive-transition').is_symlink() or
+                inv.is_symlink() or (item/'mode-abort.json').exists()):
+            raise ValueError('redirected or aborted protection trial')
+        if inv.exists():
+            ready = json.loads(_file(inv/'inventory.json').read_bytes())
+            if ready.get('boot') != BOOT or ready.get('serial') != DEVICE or ready.get('idle') is not True:
+                raise ValueError('prior inventory did not confirm this receiver')
+    if (other/'passive-transition').exists():
+        ack = json.loads(_file(other/'mode-retired.json').read_bytes())
+        if ack != _retired_receipt(other):
+            raise ValueError('previous parent window has no confirmed retirement')
 
 
 class TransitionReceiver(rf.Receiver):
@@ -68,6 +203,140 @@ class TransitionReceiver(rf.Receiver):
                 or any(self.state['before'][k] != v for k, v in expected.items() if v is not None)
                 or self.state['inventory_dual']['adc_rates'] != [30720000] * 4):
             raise RuntimeError('receiver differs from restored idle profile')
+
+
+class ModeReceiver(TransitionReceiver):
+    """The pinned adapter's final capacity check immediately precedes the single read."""
+    before_read = None
+
+    @staticmethod
+    def check_idle_layout(layout):
+        if (layout['adc_rates'] != [30720000]*4 or any(
+                ch['hz'] != 30720000 or ch['bandwidth'] != 18000000 or ch['mode'] != 'slow_attack'
+                for ch in layout['inputs'])):
+            raise RuntimeError('idle RF paths or gain modes differ')
+
+    def inspect(self, iq):
+        super().inspect(iq)
+        self.check_idle_layout(self.state['inventory_dual'])
+
+    def capacity(self):
+        super().capacity()
+        if self.before_read is not None:
+            self.before_read()
+
+    def check_idle(self):
+        # Read both RF paths again, including the RX1 settings that were never written.
+        self.quiet()
+        directory = self.out/'postflight'
+        directory.mkdir(mode=0o700)
+        post = TransitionReceiver(self.remote, self.reference, directory, self.boot_id, dual=True)
+        post.phy, post.adc = self.phy, self.adc
+        layout = post.read_dual('inventory_dual')
+        self.check_idle_layout(layout)
+        if self.scan_mask() != ['0']*4 or self.buffer_length() != '4096':
+            raise RuntimeError('receiver scan state not restored')
+        self.quiet()
+        return layout
+
+
+def _before_connection(trial):
+    obs = trial/'observe'
+    for path in (obs/'result.json', trial/'observed-3372/result.json', trial/'mode-abort.json',
+                 obs/'label-status-boundaries.json', obs/'label-status-parent-retired.json'):
+        if path.exists() or path.is_symlink():
+            raise RuntimeError('observer already connected, failed or retired')
+    announce = _file(obs/'announce-request.json').read_bytes()
+    mark = json.loads(announce)
+    start = mark['uart_offset']
+    with _file(obs/'23121309.uart.bin').open('rb') as stream:
+        data = stream.read(65537)
+    if (mark.get('serial') != '23121309' or mark.get('text') != ANNOUNCE.decode()
+            or type(mark.get('receipt_monotonic_ns')) is not int or type(start) is not int
+            or not 0 <= start < len(data) <= 65536 or data.count(MODE_BOOT) != 1
+            or data.find(MODE_BOOT) >= start or data.count(ANNOUNCE) != 1
+            or not data.startswith(ANNOUNCE, start) or b'[AUDIOCTRL] FAIL ' in data
+            or b'[AUDIOCTRL] CONNECTION id=' in data):
+        raise RuntimeError('unbound 309 announcement, reset, failure or early connection')
+    return dict(announce_sha256=hashlib.sha256(announce).hexdigest(),
+                uart_prefix_sha256=hashlib.sha256(data[:start+len(ANNOUNCE)]).hexdigest(),
+                announce_monotonic_ns=mark['receipt_monotonic_ns'], uart_offset=start)
+
+
+def _mode_binding(trial):
+    armed = trial/'passive-transition/armed.json'
+    receipt = json.loads(_file(armed).read_bytes())
+    proof = _mode_preflight(trial)
+    if (receipt.get('preflight_sha256') != _sha(trial/'mode-preflight.json')
+            or receipt.get('plan_sha256') != proof['plan_sha256']
+            or receipt.get('integr_chk_ind') != proof['integr_chk_ind']
+            or receipt.get('delay_ns') != MODE_DELAY_NS or receipt.get('boot') != BOOT
+            or receipt.get('serial') != DEVICE or receipt.get('complete') is not False
+            or receipt.get('restored') is not False):
+        raise RuntimeError('unbound parent lease')
+    return dict(trial=trial.name, armed_sha256=_sha(armed), plan_sha256=proof['plan_sha256'],
+                preflight_sha256=receipt['preflight_sha256'], **_before_connection(trial))
+
+
+def register_mode_g_start(trial):
+    """G owner calls once, just before its normal launch, after the T UART flush."""
+    trial = Path(trial).absolute()
+    if trial.name not in MODE_TRIALS:
+        raise ValueError('not a parent-only trial')
+    require_armed(trial)
+    target = trial/'observed-3372'
+    if target.resolve(strict=True) != target:
+        raise ValueError('redirected G observer')
+    binding = _mode_binding(trial)
+    lease = json.loads((trial/'passive-transition/armed.json').read_bytes())
+    began = time.monotonic_ns()
+    if not lease['armed_monotonic_ns'] <= binding['announce_monotonic_ns'] <= began or (
+            began - binding['announce_monotonic_ns'] > 500_000_000):
+        raise RuntimeError('stale announcement at G start')
+    return _once(target/'mode-g-start.json', dict(**binding, g_start_monotonic_ns=began,
+                                                  g_start_unix_ns=time.time_ns()))
+
+
+def _mode_trigger(trial, lease):
+    start = trial/'observed-3372/mode-g-start.json'
+    raw = None
+    while time.monotonic_ns() - lease['armed_monotonic_ns'] < 45_000_000_000:
+        if any((trial/p).exists() for p in ('mode-abort.json','observe/result.json','observed-3372/result.json')):
+            raise RuntimeError('parent observer failed or retired before trigger')
+        if start.exists():
+            current = _file(start).read_bytes()
+            if raw is None:
+                raw = current
+                marker = json.loads(raw)
+                began = marker.pop('g_start_monotonic_ns')
+                unix = marker.pop('g_start_unix_ns')
+                if (type(began) is not int or type(unix) is not int or marker != _mode_binding(trial)
+                        or not lease['armed_monotonic_ns'] <= marker['announce_monotonic_ns'] <= began
+                        or began-marker['announce_monotonic_ns'] > 500_000_000
+                        or unix < lease['armed_unix_ns']):
+                    raise RuntimeError('stale or foreign G launch')
+            elif raw != current:
+                raise RuntimeError('G launch receipt changed')
+            age = time.monotonic_ns() - began
+            if not 0 <= age <= MODE_DELAY_NS + MAX_LATE_NS:
+                raise RuntimeError('missed G launch window')
+            if age >= MODE_DELAY_NS:
+                require_armed(trial)
+                if marker != _mode_binding(trial):
+                    raise RuntimeError('G launch inputs changed')
+                now = time.monotonic_ns()
+                elapsed = time.time_ns()-unix
+                if (not MODE_DELAY_NS <= now-began <= MODE_DELAY_NS + MAX_LATE_NS
+                        or not 0 <= elapsed <= MODE_DELAY_NS + MAX_LATE_NS
+                        or abs(elapsed-(now-began)) > MAX_LATE_NS):
+                    raise RuntimeError('late G launch or clock discontinuity')
+                return dict(**marker, g_start_monotonic_ns=began, g_start_unix_ns=unix,
+                            g_start_sha256=hashlib.sha256(raw).hexdigest(),
+                            request_monotonic_ns=now, age_ns=now-began)
+        elif raw is not None:
+            raise RuntimeError('G launch receipt disappeared')
+        time.sleep(0.01)
+    raise TimeoutError('no fresh G launch within the parent window')
 
 
 def trigger(observe, armed_ns):
@@ -106,6 +375,8 @@ def trigger(observe, armed_ns):
 
 
 def run_window(trial, receiver, iq, *, frozen_sha=None):
+    if trial.name in MODE_TRIALS:
+        return _mode_window(trial, receiver, iq, frozen_sha)
     observe = trial / 'observe'
     out = receiver.out
     result = dict(scope='one passive ADC window only', boot=BOOT, serial=DEVICE, delay_ns=DELAY_NS,
@@ -149,8 +420,84 @@ def run_window(trial, receiver, iq, *, frozen_sha=None):
             atomic(out / 'result.json', result)
 
 
+def _mode_window(trial, receiver, iq, frozen_sha):
+    out = trial/'passive-transition'
+    if (not isinstance(receiver, ModeReceiver) or receiver.out != out or out.resolve(strict=True) != out
+            or receiver.boot_id != BOOT or not receiver.dual or receiver.state['captures']
+            or any((out/name).exists() for name in ('armed.json','trigger.json','result.json'))):
+        raise ValueError('require a fresh one-shot protection receiver')
+    result = dict(scope='one parent-only ADC attempt, no audio, no packet or mode verdict',
+                  plan_sha256=frozen_sha, integr_chk_ind=MODE_TRIALS[trial.name],
+                  boot=BOOT, serial=DEVICE, delay_ns=MODE_DELAY_NS, complete=False, restored=False,
+                  handshake_overlap='unverified', sample_loss='unknown', crc_packets_decoded=0,
+                  unique_packet_joins=0)
+    try:
+        _require_lease()
+        _prior_mode(trial)
+        if _mode_preflight(trial)['plan_sha256'] != frozen_sha:
+            raise RuntimeError('protection inputs changed after preflight')
+        result['preflight_sha256'] = _sha(trial/'mode-preflight.json')
+        receiver.prepare(iq)
+        if (any((trial/p).exists() for p in ('observe','observed-3372','mode-abort.json'))
+                or _sha(trial/'plan.json') != frozen_sha):
+            raise RuntimeError('prior board activity or changed plan')
+        result.update(armed_monotonic_ns=time.monotonic_ns(), armed_unix_ns=time.time_ns())
+        _once(out/'armed.json', result)
+        armed_sha = _sha(out/'armed.json')
+        request = _mode_trigger(trial, result)
+        if request['plan_sha256'] != frozen_sha or request['armed_sha256'] != armed_sha:
+            raise RuntimeError('armed receiver or plan replaced')
+        result['trigger'] = _once(out/'trigger.json', request)
+
+        def before_read():
+            # Last local check after the adapter's SSH/idle/DMA prechecks, before iio_readdev.
+            if ('prelaunch_monotonic_ns' in result or _sha(trial/'observed-3372/mode-g-start.json')
+                    != request['g_start_sha256'] or json.loads(_file(out/'trigger.json').read_bytes()) != request
+                    or any(request[k] != v for k, v in _mode_binding(trial).items())):
+                raise RuntimeError('parent observations changed before ADC launch')
+            result.update(prelaunch_monotonic_ns=time.monotonic_ns(), prelaunch_unix_ns=time.time_ns())
+
+        receiver.before_read = before_read
+        receiver.capture('transition', rf.DUAL_SAMPLES)
+        row, = receiver.state['captures']
+        if (not row['complete'] or not row['live_buffer_enabled'] or row['live_mask'] != [1]*4
+                or row['local_bytes'] != 8*rf.DUAL_SAMPLES or row['summary']['scans'] != rf.DUAL_SAMPLES
+                or not request['request_monotonic_ns'] <= result['prelaunch_monotonic_ns']
+                <= row['launch_host_monotonic_ns'] <= row['return_host_monotonic_ns']
+                or _mode_preflight(trial)['plan_sha256'] != frozen_sha
+                or _sha(trial/'observed-3372/mode-g-start.json') != request['g_start_sha256']
+                or _sha(out/'armed.json') != armed_sha or (trial/'mode-abort.json').exists()):
+            raise RuntimeError('incomplete or unbound parent capture')
+        result.update(complete=True, summary=row['summary'],
+                      prepare_ns=row['launch_host_monotonic_ns']-request['request_monotonic_ns'],
+                      timing={k: row[k] for k in ('launch_host_monotonic_ns','return_host_monotonic_ns',
+                              'receiver_begin_s','first_output_seen_s','receiver_end_s','first_output_delay_s')})
+    except BaseException as exc:
+        result['failure'] = type(exc).__name__
+        raise
+    finally:
+        receiver.before_read = None
+        try:
+            receiver.restore()
+            if receiver.state['mutated']:
+                if not receiver.state['restored']:
+                    raise RuntimeError('receiver did not restore')
+                result['idle_dual'] = receiver.check_idle()
+                result['restored'] = True
+        except BaseException as exc:
+            result['restore_failure'] = type(exc).__name__
+            raise
+        finally:
+            receiver.save()
+            result['receiver_sha256'] = _sha(out/'receiver.json')
+            _once(out/'result.json', result)
+
+
 def check_window(plan):
     """Keep the endpoint replay separate from one optional external measurement."""
+    if 'parent_protection_version' in plan or plan.get('ws63_trial') in MODE_TRIALS:
+        _mode_plan(plan)
+        return
     from coupler_rf import FANGGE_VENDOR_MEDIA_PARKED_PAIR
     if 'ccm_dual_version' in plan or plan.get('ws63_trial') == CDC1_TRIAL:
         if (type(plan.get('ccm_dual_version')) is not int or plan['ccm_dual_version'] != 1
@@ -187,6 +534,11 @@ def check_auxiliary(plan, *, required=False):
 def requires_receiver(trial, plan):
     """Bind the CDC1 directory in both directions; FAULT/PARKED remains optional."""
     check_window(plan)
+    if trial.name in MODE_TRIALS or 'parent_protection_version' in plan:
+        if (trial.name not in MODE_TRIALS or trial != TRIALS/trial.name or trial.resolve() != trial
+                or plan.get('ws63_trial') != trial.name or (trial/'plan.json').is_symlink()):
+            raise ValueError('wrong protection observation directory')
+        return True
     if trial.name == CDC1_TRIAL or 'ccm_dual_version' in plan:
         if (trial != TRIALS / CDC1_TRIAL or trial.resolve() != trial or
                 plan.get('ws63_trial') != CDC1_TRIAL or (trial/'plan.json').is_symlink()):
@@ -197,6 +549,7 @@ def requires_receiver(trial, plan):
 
 def require_armed(trial):
     """Check immediately before each observer starts. A stale receipt alone cannot arm a board."""
+    trial = Path(trial).absolute()
     out = trial / 'passive-transition'
     raw = (trial / 'plan.json').read_bytes()
     plan = json.loads(raw)
@@ -204,6 +557,13 @@ def require_armed(trial):
     if trial.name == CDC1_TRIAL and (out.is_symlink() or (out/'armed.json').is_symlink()):
         raise ValueError('redirected CDC1 receiver lease')
     row = json.loads((out / 'armed.json').read_bytes())
+    if trial.name in MODE_TRIALS:
+        _file(out/'armed.json')
+        _mode_preflight(trial)
+        if (row.get('delay_ns') != MODE_DELAY_NS or row.get('integr_chk_ind') != MODE_TRIALS[trial.name]
+                or row.get('preflight_sha256') != _sha(trial/'mode-preflight.json')
+                or (trial/'mode-abort.json').exists()):
+            raise ValueError('foreign or cancelled protection lease')
     now = time.monotonic_ns()
     if (plan.get('ws63_trial') != trial.name or not required or
             (trial.name == CDC1_TRIAL and row.get('delay_ns') != DELAY_NS) or
@@ -214,6 +574,10 @@ def require_armed(trial):
             row.get('complete') is not False or row.get('restored') is not False or
             (out/'trigger.json').exists() or (out/'result.json').exists()):
         raise ValueError('expired or foreign dual receiver receipt')
+    _require_lease()
+
+
+def _require_lease():
     with PROFILE.open('rb') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -241,8 +605,12 @@ def main():
     auth.add_argument('--identity', type=Path)
     auth.add_argument('--operator-login', action='store_true', help='one interactive OEM SSH login, no access changes')
     parser.add_argument('--inventory-only', action='store_true', help='read-only preflight before arming either board')
+    parser.add_argument('--parent-protection', action='store_true', help='explicit single no-audio parent trial')
     args = parser.parse_args()
     trial = args.trial.resolve(strict=True)
+    if args.parent_protection != (trial.name in MODE_TRIALS) or (
+            args.parent_protection and args.trial.absolute() != trial):
+        parser.error('parent profile requires the explicit option and original directory')
     if (trial.parent != TRIALS or not trial.is_dir() or (trial / 'observe').exists()
             or (trial / 'observed-3372').exists()):
         parser.error('require a new audio trial before starting the observers')
@@ -252,7 +620,11 @@ def main():
     if required and freeze.get('ws63_trial') != trial.name:
         parser.error('wrong observation directory')
     gate = None
-    if required and not args.inventory_only:
+    if args.parent_protection:
+        _prior_mode(trial)
+        if not args.inventory_only:
+            gate = _mode_preflight(trial)
+    elif required and not args.inventory_only:
         # Check the real FangGe command file before opening the receiver session.
         sys.path.insert(0, str(HERE / 'hi3372_peer'))
         from observe_3372 import check_live_tcl
@@ -260,9 +632,11 @@ def main():
     out = trial / ('passive-inventory' if args.inventory_only else 'passive-transition')
     out.mkdir(mode=0o700, exist_ok=False)
     if gate is not None:
-        atomic(out/'tcl-preflight.json', gate)
+        atomic(out/('mode-preflight.json' if args.parent_protection else 'tcl-preflight.json'), gate)
     with PROFILE.open('rb') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.parent_protection and not args.inventory_only:
+            _prior_mode(trial)
         source = pinned(PROFILE, PROFILE_SHA)
         plan = json.loads(source)
         if plan['dual_iq'] != rf.DUAL_PROFILE:
@@ -286,7 +660,8 @@ def main():
                     operator_login(known, socket)
                     # Only this fresh master may carry requests. If lost, fail closed.
                     remote.base[1:1] = ['-o', 'ControlMaster=no', '-o', 'ProxyCommand=false']
-                receiver = TransitionReceiver(remote, ref, out, BOOT, dual=True)
+                receiver_class = ModeReceiver if args.parent_protection else TransitionReceiver
+                receiver = receiver_class(remote, ref, out, BOOT, dual=True)
                 if args.inventory_only:
                     receiver.inspect(plan['iq'])
                     atomic(out/'inventory.json', dict(boot=BOOT, serial=DEVICE, idle=True,

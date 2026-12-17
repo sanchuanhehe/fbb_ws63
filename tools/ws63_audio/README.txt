@@ -10782,3 +10782,14 @@ READY_PROJECT、60 ms 缓存、2 ms 派发期限和每次 START 一个 RX 代次
 T 在真实 CM 交接后只读同一代次的父 SED 控制位，保留原密钥材料所有者
 和实际断开后的回收屏障。PARENT_MODE 与 PARENT_MODE_END 只报告有限观测，
 未进入服务、子链或播放阶段，不作正式媒体入口。
+
+E310 双通道父链窗口
+passive_transition.py TRIAL --parent-protection --operator-login --inventory-only
+使用固定开机身份、主机公钥及本机常规 OpenSSH 登录，只读核对 IIO。移除
+--inventory-only 后会暂时配置并恢复接收器、采集一次、保存 IQ 与回执。
+需要本机参考工具、Python 3、SSH、已冻结的计划、观测入口摘要及预检回执。
+不写串口，不发射，不复位板子。只接受指定 G1、G0 的新目录。前一轮完成后
+必须有双端与接收器退场证据。触发参考是真实 T 公告和本次 G 启动，
+延后 4 秒采集的目标是 CM 过渡，是否覆盖另查。离线复核运行
+PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_passive_rx2 test_passive_transition test_mode_transition
+只使用合成信号和模拟时钟，不操作设备。
