@@ -30,7 +30,7 @@ need,fields=o.need,o.fields
 def _sealed():
     manifest=TRIAL/'SHA256SUMS'
     need(TRIAL==o.TRIAL and TRIAL.resolve()==TRIAL and o.sha(manifest)==SEAL and
-         manifest.stat().st_nlink==1 and o.sha(TRIAL/'plan.json')==PLAN and o.sha(o.SELF)==ENTRY and
+         manifest.stat().st_nlink==1 and o.sha(TRIAL/'plan.json')==PLAN and o.sha(o.g_entry(TRIAL))==ENTRY and
          o.sha(o.TCL)==o.PINS[o.TCL],'wrong archive, plan or G observer')
     lines=manifest.read_text().splitlines()
     files={TRIAL/name.removeprefix('./'):sha for sha,name in (line.split('  ',1) for line in lines)}
@@ -168,7 +168,12 @@ def _compare(prior):
     """The only admissible reread is the exact earlier state with a new probe trace."""
     need(OUT.resolve()==OUT and OUT.is_dir(),'missing isolation folder')
     operation=o.get(OUT/'operation.json')
-    fields(operation,**prior,entry_sha256=o.sha(SELF),program_sha256=o.sha(OUT/'records.tcl'))
+    entry=o.sha(SELF)
+    if OUT==o.ART/'hi3372-media-stages-isolation-20261217':
+        need(o.sha(OUT/'operation.json')=='12f18732301d0d2fee7211a1b64068bb20373fccd1949f71c16273478aef6d29',
+             'not the archived read operation')
+        entry='e13ae75877c03b2c704907a7dbbba8143d4639ea60eb7430988bddc8c1462bde'
+    fields(operation,**prior,entry_sha256=entry,program_sha256=o.sha(OUT/'records.tcl'))
     nonce=operation['nonce']
     need(re.fullmatch('[0-9a-f]{32}',nonce) and o.read(OUT/'records.tcl')==_program(),'invalid read lease')
     log=o.log_proof(OUT,'isolation')
@@ -232,6 +237,7 @@ def _installed():
 def reread():
     """Explicit one-shot only. A failed attempt keeps its folder and cannot be retried."""
     need(SELF==PEER/'media_stages_exit.py','install reviewed module first')
+    need(OUT!=o.ART/'hi3372-media-stages-isolation-20261217','reread completed and sealed')
     with o.SELF.open('rb') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         prior=check()

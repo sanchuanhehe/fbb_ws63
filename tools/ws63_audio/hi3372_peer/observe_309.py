@@ -1567,14 +1567,14 @@ def media_ready(trial, output, live):
     """Arm just one encrypted READY/START after both application spans and peer owner verify."""
     import deploy_309 as dep
     import media_observe as g
-    if trial != dep.MEDIA or output != trial/'observe' or not live:
+    if trial not in dep.MEDIA_TRIALS or output != trial/'observe' or not live:
         raise ValueError("wrong staging capture or scope")
     verified = dep.media_receipt(trial)
     g.no_abort(trial)
     og = trial/'observed-3372'
     gate = dep.document(og/'tcl-preflight.json')
     now = time.monotonic_ns()
-    dep.match(gate, window=trial.name, flags='media-stages-1', tcl_sha256=g.sha(g.TCL), signed=g.SIGNED,
+    dep.match(gate, window=trial.name, flags=g.profile(trial).name, tcl_sha256=g.sha(g.profile(trial).tcl), signed=g.SIGNED,
               stage='before-init', plan_sha256=g.sha(trial/'plan.json'))
     armed = dep.document(og/'armed')
     if type(armed) is not int or armed != gate['armed_ns'] or not 0 <= now-armed < 35_000_000_000:
@@ -1584,9 +1584,11 @@ def media_ready(trial, output, live):
 
 
 def capture(trial, output, label_status_parent_window=False):
-    from passive_transition import MEDIA_TRIAL
-    media = trial.name == MEDIA_TRIAL
-    if trial.name in (TX_WIRE_TRIAL, CCM_DUAL_TRIAL, MEDIA_TRIAL):
+    from passive_transition import MEDIA_TRIAL, MEDIA_TRIALS
+    media = trial.name in MEDIA_TRIALS
+    if trial.name == MEDIA_TRIAL:
+        raise ValueError('archived AC1 capture cannot be repeated')
+    if trial.name in (TX_WIRE_TRIAL, CCM_DUAL_TRIAL, *MEDIA_TRIALS):
         from passive_transition import require_armed
         require_armed(trial)
     if trial.name in (*MEMBER_WINDOWS, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,

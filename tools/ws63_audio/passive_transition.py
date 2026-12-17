@@ -416,7 +416,7 @@ def run_window(trial, receiver, iq, *, frozen_sha=None):
         plan = trial / 'plan.json'
         if plan.exists():
             result['plan_sha256'] = hashlib.sha256(plan.read_bytes()).hexdigest()
-        if trial.name in (CDC1_TRIAL, MEDIA_TRIAL) and (not frozen_sha or frozen_sha != result.get('plan_sha256')):
+        if trial.name in (CDC1_TRIAL, *MEDIA_TRIALS) and (not frozen_sha or frozen_sha != result.get('plan_sha256')):
             raise RuntimeError('media plan changed after preflight')
         receiver.prepare(iq)
         if observe.exists() or (trial / 'observed-3372').exists():
@@ -426,9 +426,9 @@ def run_window(trial, receiver, iq, *, frozen_sha=None):
         atomic(out / 'armed.json', result)
         result['trigger'] = trigger(observe, result['armed_monotonic_ns'])
         atomic(out / 'trigger.json', result['trigger'])
-        if trial.name in (CDC1_TRIAL, MEDIA_TRIAL) and hashlib.sha256(plan.read_bytes()).hexdigest() != frozen_sha:
+        if trial.name in (CDC1_TRIAL, *MEDIA_TRIALS) and hashlib.sha256(plan.read_bytes()).hexdigest() != frozen_sha:
             raise RuntimeError('media plan changed after arming')
-        if trial.name == MEDIA_TRIAL and (trial/'media-abort.json').exists():
+        if trial.name in MEDIA_TRIALS and (trial/'media-abort.json').exists():
             raise RuntimeError('media observation stopped')
         receiver.capture('transition', rf.DUAL_SAMPLES)
         row, = receiver.state['captures']
@@ -526,19 +526,21 @@ def _mode_window(trial, receiver, iq, frozen_sha):
 
 
 MEDIA_TRIAL = 'hi3372-media-stages-20261217'
+MEDIA_TRIALS = (MEDIA_TRIAL, 'hi3372-media-ac2-20261217')
 
 
 def _media_plan(plan):
     from hi3372_peer import media_observe as media
-    if (plan.get('ws63_trial') != MEDIA_TRIAL or plan != json.loads((media.TRIAL/'plan.json').read_bytes())):
+    trial = media.AC2 if plan.get('ws63_trial')==media.AC2.name else media.TRIAL
+    if (plan.get('ws63_trial') != trial.name or plan != json.loads((trial/'plan.json').read_bytes())):
         raise ValueError('unexpected encrypted media plan')
-    media.plan(media.TRIAL)
+    media.plan(trial)
     check_auxiliary(plan, required=True)
 
 
 def check_window(plan):
     """Keep the endpoint replay separate from one optional external measurement."""
-    if 'media_stages_version' in plan or plan.get('ws63_trial') == MEDIA_TRIAL:
+    if 'media_stages_version' in plan or plan.get('ws63_trial') in MEDIA_TRIALS:
         _media_plan(plan)
         return
     if 'parent_protection_version' in plan or plan.get('ws63_trial') in MODE_TRIALS:
@@ -585,9 +587,9 @@ def requires_receiver(trial, plan):
                 or plan.get('ws63_trial') != trial.name or (trial/'plan.json').is_symlink()):
             raise ValueError('wrong protection observation directory')
         return True
-    if trial.name == MEDIA_TRIAL or 'media_stages_version' in plan:
-        if (trial != TRIALS/MEDIA_TRIAL or trial.resolve() != trial or
-                plan.get('ws63_trial') != MEDIA_TRIAL or (trial/'plan.json').is_symlink()
+    if trial.name in MEDIA_TRIALS or 'media_stages_version' in plan:
+        if (trial.name not in MEDIA_TRIALS or trial != TRIALS/trial.name or trial.resolve() != trial or
+                plan.get('ws63_trial') != trial.name or (trial/'plan.json').is_symlink()
                 or (trial/'media-abort.json').exists()):
             raise ValueError('wrong or retired media observation')
         return True
@@ -606,7 +608,7 @@ def require_armed(trial):
     raw = (trial / 'plan.json').read_bytes()
     plan = json.loads(raw)
     required = requires_receiver(trial, plan)
-    if trial.name in (CDC1_TRIAL, MEDIA_TRIAL) and (out.is_symlink() or (out/'armed.json').is_symlink()):
+    if trial.name in (CDC1_TRIAL, *MEDIA_TRIALS) and (out.is_symlink() or (out/'armed.json').is_symlink()):
         raise ValueError('redirected CDC1 receiver lease')
     row = json.loads((out / 'armed.json').read_bytes())
     if trial.name in MODE_TRIALS:
@@ -618,7 +620,7 @@ def require_armed(trial):
             raise ValueError('foreign or cancelled protection lease')
     now = time.monotonic_ns()
     if (plan.get('ws63_trial') != trial.name or not required or
-            (trial.name in (CDC1_TRIAL, MEDIA_TRIAL) and row.get('delay_ns') != DELAY_NS) or
+            (trial.name in (CDC1_TRIAL, *MEDIA_TRIALS) and row.get('delay_ns') != DELAY_NS) or
             not 0 <= now - row['armed_monotonic_ns'] < 40_000_000_000 or
             not 0 <= time.time_ns() - row['armed_unix_ns'] < 40_000_000_000 or
             row.get('plan_sha256') != hashlib.sha256(raw).hexdigest() or
@@ -676,15 +678,17 @@ def main():
         _prior_mode(trial)
         if not args.inventory_only:
             gate = _mode_preflight(trial)
-    elif trial.name == MEDIA_TRIAL:
+    elif trial.name in MEDIA_TRIALS:
         from hi3372_peer import media_observe as media
-        media.prior()
+        if trial==media.TRIAL:
+            raise ValueError('sealed media run is replay only')
+        media.prior(trial)
         media.no_abort(trial)
         if not args.inventory_only:
             from hi3372_peer import deploy_309 as dep
             dep.media_receipt(trial)
             gate = media.static_check(trial)
-            media.board_inputs(trial, media.plan(trial) | media.prior() | media.g_install(trial))
+            media.board_inputs(trial, media.plan(trial) | media.prior(trial) | media.g_install(trial))
     elif required and not args.inventory_only:
         # Check the real FangGe command file before opening the receiver session.
         sys.path.insert(0, str(HERE / 'hi3372_peer'))

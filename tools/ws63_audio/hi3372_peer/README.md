@@ -3646,3 +3646,27 @@ G 没有报告 KDF，独立 MIC 和硬件实际选择的描述符须另验。
 p=tools/ws63_audio/hi3372_peer
 PYTHONPATH=tools/ws63_audio:$p python3 -B "$p/test_ac2_evidence.py" -v
 ```
+
+### 2026-12-17 复用方格固件的 AC2/HA2 全保护窗口
+
+旧 MEDIA_STAGES 已封存。`media_stages_exit.py verify` 和 `media_observe.py decode`
+保留离线核查，旧 reread 已用完，禁止再次操作旧目录。此前的 AC1 结果原样保留。
+本轮依赖相同 HSLink、P2、309 AP1、下载串口、Python 3、tclsh、OpenOCD 和
+E310 双路接收环境。只在仓库根目录使用，`p=tools/ws63_audio/hi3372_peer`，
+`export PYTHONPATH=tools/ws63_audio:$p`，`t=$PWD/artifacts/ws63-audio/hi3372-media-ac2-20261217`。
+
+* 离线执行 `python3 -B -m unittest test_media_ac2 test_media_observe test_deploy_309`。
+  仅在从未使用的新窗口上由 `python3 -B -c 'import media_observe as o;print(o.stock.freeze(o))'`
+  校验旧退场、两个整区备份、候选及其构建信息，生成 plan 和固定范围 Tcl；
+  本地仪器入口只在受限产物目录复用，不在 Git 中保存登录材料。
+* 先查占用和 E310 启动标识。用 `python3 -B "$p/deploy_309.py" ac2-preimage`
+  只读 309。随后 `python3 -B "$p/media_observe.py" isolate "$t"` 通过 PMU 新启动方格，
+  保持 309 无会话，再执行同入口 `idle "$t"` 暂停读取确定的代码标记与空闲记录并恢复。
+  方格沿用已整区核验过的程序，无新烧录回执。仅在上述均通过后执行
+  `deploy_309.py ac2-install`，使用 nRESET 和下载串口烧录 309 应用区
+  [0x230000,0x3c7000)，随后 AP1 整区回读。`ac2-check` 仅读取证据。
+* setup 目录的 `observe.sh` 核对 armed.sha256，先启动被动接收，再调
+  `media_observe.py window` 和 `observe_309.py`，有实际复位，单次且不重试。
+  两端和仪器全部退出后才以 `media_observe.py retired "$t"` 暂停取证并恢复。
+  `media_observe.py decode "$t"` 离线输出 JSON，首个未通过条件保留原值。
+  独立报告真实协商、应用回调、清退与 RF。仪器读回和固件校验成功均不能代替交付。
