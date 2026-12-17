@@ -3023,6 +3023,21 @@ python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --rx-control | jq '.rx_p
 python3 -B -m unittest test_ccm_evidence.Rejection
 ```
 
+附加 `--tx-guard` 只复核同一次 CDC1 的 309 发送检查和接收拒绝覆盖。
+输入另需 309 ROM、应用整区回读、方格原厂 CTRL 读数和对应签名镜像。
+沿用上述工具链、目录和 PYTHONPATH。只读本地材料，不读设备、改配置或重启。
+
+```sh
+python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --rx-control --tx-guard | jq '.tx_guard'
+python3 -B -m unittest test_ccm_evidence.LocalTxGuard
+```
+
+`protected_brackets` 为有效观察点编号，`protected_t_pd` 为观察标志检查
+通过的 PD 行数。两个平台分别核对 SED+4 的保护位，算法参考 SED+14。
+`same_group_ticket` 和 `next_group_ticket` 只按本地事件号列出反方向的
+装载票。缺行保留 null，不相加。这个固定窗口不跨事件回绕，遇到回绕或
+重复事件拒绝。工具不推断同组先后、空口实际选中、单包 MIC 或拒收原因。
+
 只检查指定目标文件的两个未重定位代码段。缺消息表标成 null。
 比较结果区分 ACB 的命名、IOB 的公共错误计数和历史实验相关性。
 

@@ -1014,6 +1014,116 @@ def rx_path_review(result):
                 iob_bit4_to_env_proven=False, firmware_reread_observed=False, mic_verdict=None)
 
 
+def tx_guard_events(coverage):
+    """Local group overlap only. A load in this group is not a receive verdict."""
+    tx, rx = coverage['programmed'], coverage['rx_events']
+    require(coverage['complete'] and not coverage['unobserved_rx'] and tx and rx, 'incomplete guard tracks')
+    for track in (tx, rx):
+        events = [r['event'] for r in track]
+        require(all(type(e) is int and 0 <= e < 65536 for e in events)
+                and events == sorted(set(events)), 'repeated or wrapping CDC1 groups')
+    require(len({p['ticket'] for p in tx}) == len(tx), 'reused TX ticket')
+    loads = {p['event']: p['ticket'] for p in tx}
+    windows = []
+    for r in rx:
+        n = r['event']
+        require(r['length'] == 324 and r['signature'] in (0x8010, 0x8008),
+                'outside CDC1 nonempty RX comparison')
+        windows.append(dict(group=n, rxpd=r['pd'], signature=r['signature'],
+                            same_group_ticket=loads.get(n), next_group_ticket=loads.get(n+1)))
+    return windows
+
+
+def _check_tx_guard(guard, program):
+    """Only the pinned 309 build. Check entry and loop cuts in the linked producer."""
+    from wake_budget_evidence import _reachable
+
+    def check(body, sites):
+        code = {pc: (op+' '+arg.split(' <')[0]).strip() for pc,op,arg in body}
+        for pc, expected in sites.items():
+            require(code.get(pc) == expected, f'changed CDC1 guard instruction at {pc:#x}')
+
+    check(guard, {0x28eb52:'bnez a0,28eb58', 0x28eb54:'li a0,0',
+                  0x28eb56:'popret {ra,s0-s1},16', 0x28eb58:'lbu a5,264(a0)',
+                  0x28eb5c:'bnez a5,28eb54', 0x28eb5e:'lbu a5,265(a0)',
+                  0x28eb62:'bnez a5,28eb54', 0x28eb64:'mv a0,a1',
+                  0x28eb6a:'jal16 139012', 0x28eb6e:'bnei a0,1,28eb54',
+                  0x28eb76:'jal ra,2835e6', 0x28eb7a:'seqz a0,a0', 0x28eb7e:'j 28eb56'})
+    check(program, {0x28fada:'mv s9,a0', 0x28fadc:'l.li s1,0xa31a78',
+                    0x28faec:'lw s0,4(s1)', 0x28faee:'beq s0,s9,28fb00',
+                    0x28fc12:'lw a2,16(s1)', 0x28fc14:'lhu a1,12(s1)', 0x28fc16:'lw a0,4(s1)',
+                    0x28fc18:'jal ra,28eb50', 0x28fc1c:'bnez a0,28fc46',
+                    0x28fe4c:'mv a0,s9', 0x28fe7c:'jal ra,34a2b8',
+                    0x28ffc4:'li a3,1', 0x28ffc6:'mv a2,s9', 0x28ffca:'jal ra,2916fc'})
+    # Reviewed local jal helpers are straight-line thunks ending in ret or
+    # an external tail call. Model normal calls as returning to the next PC.
+    require(len(program) == 432 and not _reachable(program, 0x28fc1e, 0x28fe7c, set()),
+            'unexpected rejection or instruction span')
+    for start, end, cuts in (
+            (0x28fad8, 0x28fe7c, (0x28faee, 0x28fc18, 0x28fc1c, 0x28fc46)),
+            (0x28fe80, 0x28fe7c, (0x28fc18, 0x28fc1c, 0x28fc46)),
+            (0x28fad8, 0x28ffca, (0x28fe7c,)), (0x28ffce, 0x28ffca, (0x28fe7c,))):
+        require(_reachable(program, start, end, set()) and
+                all(not _reachable(program, start, end, {cut}) for cut in cuts),
+                'missing mandatory CDC1 TX path')
+
+
+def tx_guard_review(result):
+    """Verify the pre-load software gates independently of RX error attribution."""
+    import subprocess
+    from audit_iob_install import allocated_bytes, sha
+    from iob_control_evidence import CAPTURE, verify_code
+    from observe_309 import CCM_DUAL_BUILD, CCM_DUAL_ELF, CCM_DUAL_READBACK
+    from prepare_overlay import TOOL
+    from wake_budget_evidence import _body
+
+    elf = BASE/CCM_DUAL_BUILD/'ws63-audio.elf'
+    image = elf.read_bytes()
+    app = (BASE/CCM_DUAL_TRIAL/'readback309/application.bin').read_bytes()
+    require(result['window'] == CCM_DUAL_TRIAL and result['rx_paths']['iob_separate_env_offset'] == 265
+            and sha(image) == result['rx_paths']['elf_sha256'] == CCM_DUAL_ELF
+            and sha(app) == CCM_DUAL_READBACK, 'unbound CDC1 deployment')
+    for pc, size in ((0x28eb50, 48), (0x28fad8, 0x518), (0x2916fc, 0x290), (0x34a054, 48),
+                     (0x291092, 0x198), (0x2835e6, 0x7a)):
+        block = allocated_bytes(image, pc, size)
+        require(app.count(block) == 1 and app.startswith(block, pc-0x230000), 'changed guard readback')
+    asm = subprocess.check_output([TOOL/'riscv32-linux-musl-objdump', '-d', '--start-address=0x28eb50',
+                                   '--stop-address=0x28fff0', elf], text=True)
+    _check_tx_guard(_body(asm, 'security_ok'), _body(asm, 'evt_task_gle_iob_prog_hci_data'))
+    # selector_packet reads SED+4, compares mask 0xf00, and ORs 4 into
+    # observation word 10 on mismatch. This is not RXPD status bit 4.
+    require(allocated_bytes(image, 0x2911ce, 22).hex() ==
+            '52219f07000f00007d8e6306f60052281366460052a8', 'changed PD control observation')
+    rom = (BASE/'rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin').read_bytes()
+    t = ccm.ws63_mic_controls(rom, ccm.current_table(image, app))
+    g = verify_code((BASE/CAPTURE/'session.log').read_text())
+    for direction in ('tx', 'rx'):
+        for alg, entry in t[direction]['getters'].items():
+            require(entry['bit'] == g['dispatch'][alg.lower()][direction+'_bit'],
+                    'independent enable mappings disagree')
+    brackets = {}
+    for side in ('g', 't'):
+        valid = [point for point in result[side]['points'] if point['valid']]
+        require(valid and all(point[end][kind+'_enable'] == 0xf00 for point in valid
+                              for end in ('first', 'last') for kind in ('parent', 'child')),
+                'protection not observed in every valid bracket')
+        brackets[side] = [point['slot'] for point in valid]
+    windows = tx_guard_events(result['coverage'])
+    protected = {}
+    for side, track in (('tx', 'programmed'), ('rx', 'rx_events')):
+        rows = result['packets'][side]['rows']
+        require(len(rows) == len(result['coverage'][track]) and
+                all(p['valid'] and p['words'][10] == 0 and p['child'] == result['selectors']['algorithm']
+                    for p in rows), 'incomplete PD protection coverage')
+        protected[side] = len(rows)
+    return dict(readback=CCM_DUAL_READBACK, guarded_loads=len(result['coverage']['programmed']),
+                g_code=g['bmic_sha256'], g_controls=g['dispatch'], t_code=ccm.T_ROM, t_controls=t,
+                protected_brackets=brackets, protected_t_pd=protected,
+                windows=windows, rx_flag_at_rejection=None, rx_before_tx=None,
+                sender_mic=None, receiver_mic=None, status_8010_is_mic=None,
+                scope='Local T load gates only. Group overlap does not establish execution order or packet identity.')
+
+
 def status_libraries(root):
     """Compare two named, unrelocated sections only. Use the workspace toolchain."""
     import re
@@ -1423,6 +1533,7 @@ if __name__ == '__main__':
     parser.add_argument('--pd-windows', action='store_true', help='include T loads held across event labels')
     parser.add_argument('--retirement-bins', action='store_true', help='test frequency-only joins against both direction models')
     parser.add_argument('--rx-control', action='store_true', help='compare CDC1 and prior native IOB errors')
+    parser.add_argument('--tx-guard', action='store_true', help='compare local TX gate coverage with --rx-control')
     parser.add_argument('--g-brackets', action='store_true', help='check conditional G counterexample bounds')
     parser.add_argument('--g-first-returns', action='store_true',
                         help='CDC1 local member return and first source bounds, without PSN assignment')
@@ -1447,6 +1558,8 @@ if __name__ == '__main__':
         parser.exit()
     if args.compare_sdk and not args.rx_control:
         parser.error('--compare-sdk requires --rx-control')
+    if args.tx_guard and not args.rx_control:
+        parser.error('--tx-guard requires --rx-control')
     if args.pd_windows and not args.air:
         parser.error('--pd-windows requires --air')
     if args.retirement_bins and not args.pd_windows:
@@ -1467,6 +1580,8 @@ if __name__ == '__main__':
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)
         result['rx_paths'] = rx_path_review(result)
+        if args.tx_guard:
+            result['tx_guard'] = tx_guard_review(result)
     if args.air:
         import coupler_ft1_interval as interval
         spans, primary, table = interval.replay(BASE / CCM_DUAL_TRIAL, args.air, diagnose_agc=True)

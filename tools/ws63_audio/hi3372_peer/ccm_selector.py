@@ -109,6 +109,33 @@ def audit(root, sdk, export=None):
                 active_algorithm=None, independent_mic=None)
 
 
+def ws63_mic_controls(rom, table):
+    """Decode the two enable queries independently of the key setter selection."""
+    # This also verifies the fixed ROM and table hashes. The query checks the
+    # first nonzero result, so it cannot be used to distinguish SM4 from AES.
+    selector = ws63_program(rom, table)
+    getters = {}
+    for label, pc, col, first, second in (
+            ('tx', 0x139012, 16, '1c48', '1c54'), ('rx', 0x139034, 20, '5c48', '5c54')):
+        code = bytes.fromhex('38801f04b8021800' + first + 'aa8489e7' + second
+                             + '91e7014519a082977dd93480268530808287')
+        require(rom.startswith(code, pc-0x100000), 'unexpected WS63 MIC dispatch')
+        seen = {}
+        for row in selector['rows']:
+            target, = struct.unpack_from('<I', table, 24*row['row'] + col)
+            body = rom[target-0x100000:target-0x100000+26]
+            # SED offset + 196 * handle, halfword +4, C.SRLI, C.ANDI 1.
+            require(body[:20].hex() == 'b707180083d7e7275b95a7c4b70701493e954a21'
+                    and body[22:].hex() == '05898280', 'unexpected WS63 MIC query')
+            shift, = struct.unpack_from('<H', body, 20)
+            require(shift & ~0x7c == 0x8101, 'not a SED control bit')
+            seen[row['algorithm']] = dict(pc=target, bit=shift >> 2 & 31)
+        require(len(seen) == 2 and len({q['bit'] for q in seen.values()}) == 1,
+                'WS63 algorithm controls differ')
+        getters[label] = dict(dispatch=pc, getters=seen)
+    return getters
+
+
 def current_table(elf, readback):
     """Check CDC1 independently of both predecessor applications."""
     table = allocated_bytes(elf, 0x1802b8, 48)

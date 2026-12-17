@@ -647,6 +647,77 @@ class CcmJoins(unittest.TestCase):
         self.assertIsNone(result['rx_to_rf'])
 
 
+class LocalTxGuard(unittest.TestCase):
+    def setUp(self):
+        self.coverage = dict(complete=True, unobserved_rx=[],
+            programmed=[dict(event=4, ticket=89), dict(event=6, ticket=94)],
+            rx_events=[dict(event=n, pd=12308, signature=0x8010, length=324) for n in (4, 5, 7)])
+
+    def test_group_is_not_a_ticket_and_last_group_can_be_uncovered(self):
+        from ccm_evidence import tx_guard_events
+        self.coverage['rx_events'][1]['signature'] = 0x8008
+        rows = tx_guard_events(self.coverage)
+        self.assertEqual([(r['same_group_ticket'], r['next_group_ticket']) for r in rows],
+                         [(89, None), (None, 94), (None, None)])
+        self.assertEqual([r['signature'] for r in rows], [0x8010, 0x8008, 0x8010])
+
+    def test_guard_needs_ordered_tracks_and_unique_tickets(self):
+        from copy import deepcopy
+        from ccm_evidence import tx_guard_events
+        for change in (dict(complete=False), dict(unobserved_rx=[12]), dict(programmed=[])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                tx_guard_events(dict(self.coverage, **change))
+        for stream, field, value in (('programmed','ticket',89), ('programmed','event',4),
+                                     ('rx_events','event',0), ('rx_events','event',65536),
+                                     ('rx_events','signature',0x8000), ('rx_events','length',0)):
+            case = deepcopy(self.coverage)
+            case[stream][1][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                tx_guard_events(case)
+
+    def test_guard_cut_in_real_linked_control_flow(self):
+        import subprocess
+        from ccm_evidence import BASE, _check_tx_guard
+        from observe_309 import CCM_DUAL_BUILD
+        from prepare_overlay import TOOL
+        from wake_budget_evidence import _body
+        image = BASE/CCM_DUAL_BUILD/'ws63-audio.elf'
+        objdump = TOOL/'riscv32-linux-musl-objdump'
+        if not image.is_file() or not objdump.is_file():
+            self.skipTest('CDC1 archive or target disassembler not installed')
+        asm = subprocess.check_output([objdump, '-d', '--start-address=0x28eb50',
+                                       '--stop-address=0x28fff0', image], text=True)
+        gate = _body(asm, 'security_ok')
+        flow = _body(asm, 'evt_task_gle_iob_prog_hci_data')
+        _check_tx_guard(gate, flow)
+        with self.assertRaises(ValueError):
+            _check_tx_guard([i for i in gate if i[0] != 0x28eb5e], flow)
+        # Mutate decoded test rows only, never an ELF or a live path.
+        for source, destination in ((0x28ffce, 0x28fe7c), (0x28fc1e, 0x28fe7c),
+                                    (0x28ffce, 0x28ffca)):
+            bad = [(pc,'j',f'{destination:x} <fixture>') if pc == source else (pc,op,arg)
+                   for pc,op,arg in flow]
+            with self.subTest(source=source, destination=destination), self.assertRaises(ValueError):
+                _check_tx_guard(gate, bad)
+
+    def test_transmit_and_receive_have_separate_getters_for_both_algorithms(self):
+        from ccm_evidence import BASE, CCM_DUAL_TRIAL, ccm
+        rom = BASE/'rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin'
+        app = BASE/CCM_DUAL_TRIAL/'readback309/application.bin'
+        if not rom.is_file() or not app.is_file():
+            self.skipTest('309 ROM and application readback required')
+        body = rom.read_bytes()
+        table = app.read_bytes()[0x19f8:0x19f8+48]
+        controls = ccm.ws63_mic_controls(body, table)
+        for direction, bit in (('tx', 11), ('rx', 10)):
+            self.assertEqual({k: v['bit'] for k,v in controls[direction]['getters'].items()},
+                             dict(AES=bit, SM4=bit))
+        with self.assertRaises(ValueError):
+            ccm.ws63_mic_controls(body, table[24:] + table[:24])
+        with self.assertRaises(ValueError):
+            ccm.ws63_mic_controls(body[:-1], table)
+
+
 class Rejection(unittest.TestCase):
     def test_down_and_retirement_never_assign_per_packet_causes(self):
         from ccm_evidence import non_packet_status
