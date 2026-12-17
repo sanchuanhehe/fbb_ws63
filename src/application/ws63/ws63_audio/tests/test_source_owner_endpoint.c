@@ -1,6 +1,10 @@
 /* Actual endpoint, source owner, copying core and work bridge. Generation
  * preemption/time, kernel queue/timer and native completion remain fixtures. */
 #include <stdlib.h>
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+static void source_clock_edge(void);
+#define TEST_PCM_CLOCK_HOOK source_clock_edge
+#endif
 #define TEST_RELAY_PCM_ENTRY retained_relay_models
 #include "test_relay_pcm_endpoint.c"
 /* The existing endpoint fixture advances the modeled clock during generation.
@@ -8,6 +12,69 @@
 #define audio_pcm_generate_frame delayed_generate
 #include "../core/audio_pcm_source.c"
 #undef audio_pcm_generate_frame
+
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+/* Inject at the producer's TCXO read, after the clock has been sampled.
+ * The IRQ and recursive kick can neither enter the producer nor consume its
+ * scratch. Only the relay's next visit to the pending Host item can prepare. */
+enum source_edge { INDEPENDENT,SHARED,URGENT,OLD_STREAM,EXPIRED,ALREADY_DUE };
+static enum source_edge edge_kind;
+static unsigned edge_armed;
+static uint64_t edge_due;
+static void source_clock_edge(void)
+{
+    if(!edge_armed || irq_depth || irq || !ws63_native_work_producer_owned())return;
+    edge_armed=0;
+    unsigned shared=edge_kind==SHARED;
+    clock_us=edge_due+(edge_kind==EXPIRED?endpoint.format.interval_us:40u);
+    irq=1;
+    ws63_native_work_observe_deadline(endpoint.tx.generation+(edge_kind==OLD_STREAM?1u:0u),
+        shared?7u:WS63_SOURCE_TIMER_TOKEN_BIT+7u,edge_due,clock_us,shared);
+    ws63_native_work_notify_deadline();
+    if(edge_kind==URGENT)ws63_native_work_notify_receive();
+    irq=0;
+    assert(ws63_native_work_kick()==AUDIO_E_BUSY && !source_owner.prepared_done);
+}
+static void edge_notify_submit(void *unused)
+{ (void)unused;ws63_native_work_notify_submission(); }
+static void check_source_edge(enum source_edge kind)
+{
+    task_id=11;
+    ws63_native_work_stats before,after;ws63_native_work_get_stats(&before);
+    unsigned index=source_owner.status.next;
+    edge_kind=kind;edge_armed=1;
+    edge_due=endpoint.origin+(uint64_t)index*endpoint.format.interval_us;
+    if(kind==ALREADY_DUE)core.backend.notify_submit=edge_notify_submit;
+    clock_us=edge_due-(kind==ALREADY_DUE?0u:1u);
+    assert(ws63_native_work_kick()==AUDIO_OK && !edge_armed && relay_queued);
+    assert(source_attempt.pending==(kind==ALREADY_DUE) && !source_owner.prepared_done);
+    assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick()==AUDIO_E_BUSY);
+    assert(ws63_native_work_kick()==AUDIO_E_BUSY);
+    ws63_native_work_get_stats(&after);
+    assert(after.posted==before.posted+1 && !core.source_borrows && transmissions==index);
+    if(kind==INDEPENDENT) {
+        assert(source_owner.prepared_at==edge_due+40 && source_owner.prepared_index==index &&
+            source_owner.prepared_done==edge_due+40+generation_delay);
+        assert(after.prepare_calls==before.prepare_calls+1 && after.prepare_ready==before.prepare_ready+1);
+        assert(!source_attempt.pending && !core.stats.tx_used && core.stats.credits==2);
+        try_host_claim=1;
+    } else {
+        assert(!source_owner.prepared_done && after.prepare_ready==before.prepare_ready);
+        unsigned rejected=(kind==OLD_STREAM || kind==EXPIRED)?1u:0u;
+        assert(after.prepare_calls==before.prepare_calls+rejected);
+        if(kind!=ALREADY_DUE) {
+            relay_run(1); /* no stale public attempt or credit to retire */
+            assert(!core.stats.tx_used && core.stats.credits==2 && source_owner.status.next==index);
+            assert(ws63_native_work_wait()==AUDIO_OK); /* dirty wake survives cancellation */
+            return;
+        }
+    }
+    relay_run(0);
+    assert(!try_host_claim && transmissions==index+1 && endpoint.submitted==transmissions &&
+        source_owner.status.next==index+1 && !source_owner.prepared_done &&
+        !core.source_borrows && core.stats.credits==2);
+}
+#endif
 
 /* The endpoint owns this note until the worker takes an independent copy.
  * None of the worker's output fields belong to a newly accepted attempt. */
@@ -380,6 +447,11 @@ int main(int argc,char **argv)
             if(claimed)assert(job.host_enter_us<job.host_claim_us && job.generated_us<=job.host_claim_us &&
                 job.host_claim_us<=job.submit_enter_us && job.submitted_us<=job.flush_enter_us);
             else assert(!job.host_claim_us && job.producer_exit_us<=job.host_enter_us);
+            if(mode==24){check_source_edge(INDEPENDENT);check_source_edge(ALREADY_DUE);}
+            if(mode==25)check_source_edge(URGENT);
+            if(mode==27)check_source_edge(EXPIRED);
+            if(mode==28)check_source_edge(OLD_STREAM);
+            if(mode==38)check_source_edge(SHARED);
         }
         relay_finish();
     }

@@ -17,8 +17,8 @@ audio_result ws63_schedule_trace_end(void){assert(depth && !irq);++observer_ends
 #endif
 static int fsm1,fsm2;
 void *g_gle_fsminst;
-typedef void (*callback)(void *,uint32_t,void *);
-static callback queued,cancelled;
+typedef void (*test_work_handler)(void *,uint32_t,void *);
+static test_work_handler queued,cancelled;
 static void *queued_instance,*queued_arg;
 #if defined(WS63_AUDIO_PCM_RESPONSE_PRIORITY) || defined(WS63_AUDIO_PCM_RELAY_READY_PRIORITY)
 static unsigned wrong_relay_priority,wrong_host_priority;
@@ -64,17 +64,17 @@ unsigned LOS_EventRead(EVENT_CB_S *e,unsigned mask,unsigned mode,unsigned ticks)
     if(e->bits&mask) { e->bits&=~mask;return 1; }
     return LOS_ERRNO_EVENT_READ_TIMEOUT;
 }
-void fsm_event_func_external(void *instance,callback run,callback cancel,void *arg,uint32_t flag)
+void fsm_event_func_external(void *instance,test_work_handler execute,test_work_handler cancel,void *arg,uint32_t flag)
 {
     assert(!depth && !irq && flag==1 && !queued); ++posts;
     if(drop_immediately) { cancel(NULL,221,arg); return; }
-    queued=run; cancelled=cancel; queued_arg=arg; queued_instance=instance;
+    queued=execute; cancelled=cancel; queued_arg=arg; queued_instance=instance;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
-    if(run_inside_enqueue) { run_inside_enqueue=0;tid=7;queued=NULL;run(instance,0,arg);tid=1; }
+    if(run_inside_enqueue) { run_inside_enqueue=0;tid=7;queued=NULL;execute(instance,0,arg);tid=1; }
 #endif
 }
 static void run(void)
-{ callback fn=queued; queued=NULL; assert(fn); tid=7; fn(queued_instance,0,queued_arg); tid=1; }
+{ test_work_handler fn=queued; queued=NULL; assert(fn); tid=7; fn(queued_instance,0,queued_arg); tid=1; }
 static void tick(void *user)
 {
     assert(user==&fsm2 && !irq && !depth && tid==7); ++calls;
@@ -300,7 +300,7 @@ int main(void)
     assert(ws63_native_work_configure(tick,&fsm2)==AUDIO_OK);
     assert(ws63_native_work_kick()==AUDIO_OK); g_gle_fsminst=&fsm2; run(); assert(calls==1);
     drop_immediately=1; assert(ws63_native_work_kick()==AUDIO_OK && !queued); drop_immediately=0;
-    assert(ws63_native_work_kick()==AUDIO_OK); callback cancel=cancelled; queued=NULL; cancel(NULL,221,queued_arg);
+    assert(ws63_native_work_kick()==AUDIO_OK); test_work_handler cancel=cancelled; queued=NULL; cancel(NULL,221,queued_arg);
     stop_in_callback=1; assert(ws63_native_work_kick()==AUDIO_OK); run(); assert(calls==2);
     assert(ws63_native_work_stop()==AUDIO_OK);
     assert(ws63_native_work_configure(tick,&fsm2)==AUDIO_OK);

@@ -70,6 +70,11 @@ static struct {
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 enum { SOURCE_DEADLINE_WAKE = 1u << 2 };
 #endif
+#if defined(WS63_AUDIO_PCM_SOURCE_PREPARE) && defined(WS63_AUDIO_PCM_SOURCE_OWNER) && \
+    defined(WS63_AUDIO_PCM_HOST_SOURCE_CLAIM) && !defined(WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER)
+/* Keep the independent producer-submit deferral experiment unchanged. */
+#define RETAIN_SOURCE_EDGE
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
 enum { HOST_DEADLINE_SOURCE = 6u }; /* Bit 5 is the internal-control reason. */
 #endif
@@ -354,7 +359,14 @@ void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64
 #endif
     int valid=osal_in_interrupt() && generation && token && due && fired;
 #ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
-    if((independent || shared_source) && valid && fired>=due && work.pending && !work.producing && work.prepare) {
+    int can_hint=!work.producing;
+#ifdef RETAIN_SOURCE_EDGE
+    /* A producer may already have sampled a pre-due clock. Retain only a
+     * hint for the next relay kick, never borrow the producer recursively.
+     * A shared Host deadline keeps its original priority. */
+    if(independent && work.signal_enabled)can_hint=1;
+#endif
+    if((independent || shared_source) && valid && fired>=due && work.pending && can_hint && work.prepare) {
         work.prepare_due=due;
         work.prepare_generation=generation;
     }
@@ -2052,6 +2064,12 @@ audio_result ws63_native_work_kick(void)
     osal_irq_restore(key);
     if(producer)producer(producer_user);
     key=osal_irq_lock();work.producing=0;
+#ifdef RETAIN_SOURCE_EDGE
+    /* prepare_due was cleared at reservation. Discard this optional hint
+     * on SUBMIT, control, RX or Host timer work. Retain the dirty wake in
+     * every case. The owner rechecks generation, ordinal and expiry. */
+    if(work.prepare_due && (work.dirty&~(1u|SOURCE_DEADLINE_WAKE)))work.prepare_due=0;
+#endif
     if(!work.enabled || !g_gle_fsminst || g_gle_fsminst!=producer_instance) {
 #ifdef WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER
         restore_submit_locked();

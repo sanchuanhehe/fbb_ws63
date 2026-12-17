@@ -254,11 +254,19 @@ int osal_printk(const char *f,...) {
     TEST_PCM_PRINT_HOOK(line);
 #endif
     if(reenter) { unsigned before=rearm_calls;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);assert(rearm_calls==before); }
-    if(endpoint.phase==STREAM && !endpoint.trace_end)++stream_prints;return 0;
+    if(endpoint.phase==STREAM && !endpoint.trace_end)++stream_prints;
+    return 0;
 }
 audio_result audio_service_session_media_quiescent(uint32_t parent)
 { assert(parent==attached_parent);return transport_quiet; }
-uint64_t uapi_tcxo_get_us(void) { return clock_us; }
+uint64_t uapi_tcxo_get_us(void)
+{
+    uint64_t sampled=clock_us;
+#ifdef TEST_PCM_CLOCK_HOOK
+    TEST_PCM_CLOCK_HOOK();
+#endif
+    return sampled;
+}
 static uint64_t clock_now(void *u) { (void)u;return clock_us; }
 static int isr(void *u) { (void)u;return (int)irq; }
 static uintptr_t lock(void *u) { (void)u;assert(!locked);locked=1;return 0; }

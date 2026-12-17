@@ -6,7 +6,7 @@
 #undef fsm_event_func_external
 #include "../platform/ws63_native_work.c"
 static unsigned producer_calls,app_calls,reason,again,inline_tail,cancel_tail,stop_tail,change_instance;
-void fsm_event_func_external(void *i,callback fn,callback cleanup,void *a,uint32_t flag)
+void fsm_event_func_external(void *i,test_work_handler fn,test_work_handler cleanup,void *a,uint32_t flag)
 {
     assert(!depth && !irq);
     if(tid==7 && inline_tail){inline_tail=0;++posts;fn(i,0,a);return;}
@@ -43,7 +43,8 @@ int main(void)
 {
     begin();reason=28;again=1;
     unsigned original_producers=producer_calls,original_apps=app_calls;
-    assert(ws63_native_work_kick()==AUDIO_OK);void *old_arg=queued_arg;callback old_cancel=cancelled,old_execute=queued;
+    assert(ws63_native_work_kick()==AUDIO_OK);void *old_arg=queued_arg;
+    test_work_handler old_cancel=cancelled,old_execute=queued;
     run();assert(queued && work.pending && app_calls==original_apps+1 && producer_calls==original_producers+1);
     assert(queued_arg!=old_arg && (uintptr_t)queued_arg==(uintptr_t)old_arg+1u);
     ws63_host_continuation_stats s=stats();assert(s.posted==1 && !s.executed && s.queued && s.deadline==1 && s.control==1 && s.receive==1);
