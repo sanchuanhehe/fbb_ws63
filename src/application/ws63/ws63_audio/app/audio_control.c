@@ -1258,10 +1258,10 @@ static __attribute__((noinline)) void child_crypto_report(void)
 #ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
         const ws63_ccm_log *sel=ws63_ccm_selector_retired(&co);
         if(sel) {
-            osal_printk("[AUDIOCTRL] CCM_SELECTOR_RETIRED version=1 generation=%u epoch=%u acb=%u iob=%u "
+            osal_printk("[AUDIOCTRL] CCM_SELECTOR_RETIRED version=2 generation=%u epoch=%u acb=%u iob=%u "
                 "mask=%u invalid=%u tx=%u rx=%u raw=",sel->generation,sel->epoch,sel->acb,sel->iob,
                 sel->mask,sel->invalid,sel->tx,sel->rx);
-            /* Fixed LE <6H4B20H x4. Export only the whitelisted row array. */
+            /* Fixed LE <6H4B20H x5. Export only the whitelisted row array. */
             const uint8_t *data=(const uint8_t *)sel->rows;
             for(unsigned j=0;j<sizeof(sel->rows);j+=4)
                 osal_printk("%02x%02x%02x%02x",data[j],data[j+1],data[j+2],data[j+3]);

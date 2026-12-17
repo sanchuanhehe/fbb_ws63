@@ -167,7 +167,9 @@ void ws63_ccm_selector_pd_locked(uint32_t generation,uint16_t handle,const void 
     if(*n>=32)return;
     ++*n;
     if(*n!=1 && *n!=32)return;
-    unsigned slot=*n==1?kind:WS63_CCM_STABLE;
+    /* The 32nd TX may precede even the first nonempty RX. Retain both
+     * directions independently, including rejected RX descriptors. */
+    unsigned slot=*n==1?kind:(tx?WS63_CCM_TX32:WS63_CCM_RX32);
     if(selector.mask&(1u<<slot))return;
     ws63_ccm_point *d=&selector.rows[slot];
     d->kind=kind;d->ordinal=*n;d->index=index;d->event=event;

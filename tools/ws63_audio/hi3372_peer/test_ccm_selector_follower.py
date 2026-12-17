@@ -66,15 +66,57 @@ def row(kind, event, ordinal, status=0, parent=0x1400, child=0x1400):
     return meta + sample + sample
 
 
-def line(rows, *, mask=15, invalid=0, tx=32, rx=32):
+def line(rows, *, mask=15, invalid=0, tx=32, rx=32, version=1):
     raw = b''.join(struct.pack('<6H4B20H', *r) if r is not None else bytes(56) for r in rows)
-    return (f'[AUDIOCTRL] CCM_SELECTOR_RETIRED version=1 generation=1 epoch=1 acb=0 iob=1 '
+    return (f'[AUDIOCTRL] CCM_SELECTOR_RETIRED version={version} generation=1 epoch=1 acb=0 iob=1 '
             f'mask={mask} invalid={invalid} tx={tx} rx={rx} raw={raw.hex()} irq=0\r\n').encode()
 
 
 class FollowerPointsTest(unittest.TestCase):
     def setUp(self):
         self.rows = [row(0, 0, 0), row(1, 13, 1), row(2, 10, 1, 0x8090), row(2, 41, 32, 0x8000)]
+
+    def test_two_distinct_32nd_points(self):
+        rows = [row(0, 0, 0), row(1, 15, 1), row(2, 52, 1, 0x80d0),
+                row(1, 46, 32), row(2, 87, 32, 0x80d0, parent=0)]
+        r = follower_points(line(rows, version=2, mask=31), *OWNER, version=2)
+        self.assertTrue(r['complete'])
+        self.assertEqual(r['different'], [4])
+        self.assertFalse(r['stable_at_samples'])
+        self.assertEqual([(p['stage'],p['event']) for p in r['points'][3:]],
+                         [('tx_32',46), ('rx_32',87)])
+        self.assertTrue(r['points'][4]['rx_rejected'])
+        self.assertIsNone(r['independent_mic'])
+        self.assertIsNone(r['delivery'])
+        rows[2][0] = 65530
+        rows[4][0] = 25
+        self.assertTrue(follower_points(line(rows, version=2, mask=31), *OWNER, version=2)['complete'])
+
+    def test_v2_incomplete_cannot_reuse_other_direction(self):
+        for tx, rx, mask, missing in [(32, 31, 15, [4]), (31, 32, 23, [3]), (31, 31, 7, [3, 4])]:
+            rows = self.rows[:3] + [row(1,44,32) if tx == 32 else None, self.rows[3] if rx == 32 else None]
+            r = follower_points(line(rows, version=2, mask=mask, tx=tx, rx=rx), *OWNER, version=2)
+            self.assertFalse(r['complete'])
+            self.assertEqual(r['missing'],missing)
+            self.assertIsNone(r['stable_at_samples'])
+        bad = row(2,41,32)
+        bad[2:] = [0]*4 + [2,32,0,1] + [0]*20
+        r = follower_points(line(self.rows[:3]+[row(1,44,32),bad], version=2, mask=31, invalid=16), *OWNER, version=2)
+        self.assertEqual(r['unknown'],[4])
+        self.assertEqual(r['points'][4]['first']['parent'], 'UNKNOWN')
+        self.assertIsNone(r['points'][4]['rx_rejected'])
+
+    def test_v2_rejects_format_aliases_and_bad_order(self):
+        rows = self.rows[:3] + [row(1,44,32), self.rows[3]]
+        for raw in (line(rows, version=1), line(self.rows, version=2),
+                    line(rows, version=2, mask=15), line(rows, version=3, mask=31),
+                    line(rows, version=2, mask=31, tx=31),
+                    line(rows[:3]+rows[3:][::-1], version=2, mask=31),
+                    line(rows[:4]+[row(1,45,32)], version=2, mask=31),
+                    line(rows[:4]+[row(2,9,32,0x8090)], version=2, mask=31),
+                    line(rows, version=2, mask=31) + line(self.rows)):
+            with self.assertRaises(ValueError):
+                follower_points(raw, *OWNER, version=2)
 
     def test_bind_rejects_without_inferring_delivery(self):
         r = follower_points(b'first\r\n' + line(self.rows), *OWNER)

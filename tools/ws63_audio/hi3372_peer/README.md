@@ -2921,17 +2921,34 @@ PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest 
 
 309 选择位只在已鉴权 AC1 的 RX_EDGE 配置末尾加 `--vendor-ccm-selector`。
 原 PARENT_IV 试验禁止叠加。对 T 的 CMake 主机测试可执行
-`ctest --test-dir <build> -R '^owned_ccm_selector_'`。输出为三个模拟 EM
-归属与退休用例结果。SDK 构建另用 build_audio.py，构建本身不写设备。
-CCM_SELECTOR_RETIRED 的四个固定槽均为小端 <6H4B20H，定义在
-platform/ws63_ccm_selector.h。仅据稳定观察点比较，不把未设置位默认解作 AES。
+`ctest --test-dir <build> -R '^owned_ccm_selector_'`。六个模拟 EM 用例覆盖
+归属、退休、先发和迟到的第 32 个非空 RX。SDK 构建使用 build_audio.py，
+构建和本节离线检查均不接触设备。
+
+309 的 CCM_SELECTOR_RETIRED 只在本代原生资源退休后输出。每槽为小端
+`<6H4B20H`，定义见 platform/ws63_ccm_selector.h。以构建清单中的
+`vendor_ccm_selector_version` 决定记录格式，禁止按 UART 自行降级。
+
+| 版本 | 角色和范围 | 槽顺序 | 完整掩码 |
+|---|---|---|---|
+| 1 | 已封存的 CDC1，原有实板工具只接收这一版 | 安装、首次 TX、首次非空 RX、任一方向先到的第 32 次 | 15 |
+| 2 | 新 309 诊断构建，尚未部署 | 安装、首次 TX、首次非空 RX、第 32 次 TX、第 32 次非空 RX | 31 |
+
+TX 指本地装载。RX 包括原生拒收。两者与应用交付、MIC 独立验算分开。
+每方向达到 32 时各保存一次父子控制双读，未满 32 则该槽缺失。所有者、
+读数、保护位或描述符无效均不能据零值推断 AES。离线解析时把清单版本
+传给 `ccm_selector.follower_points(uart, generation, epoch, acb, iob, version=v)`
+和 `ccm_selector.follower_packets(uart, version=v)`，前者还须提供独立核对的
+父代、子代及两句柄。旧窗口默认值仍为 1。后者将读点和同向原生记录按
+序数、事件、描述符和基准对应。缺槽、溢出、状态冲突或身份不符时不得
+报告覆盖完整。新镜像仍不能使用 CDC1 现场入口。
 
 CDC1 退休后两组 CCM_PD 与 CCM_BLOCK 每条最多三个记录。每个记录为 11 个
 按打印顺序的 4 位十六进制半字。依次是本端事件、PD 字节偏移、SED+76、
 基准低中高（高字低 7 位，上叠 0x3c00 选择位）、状态、控制、长度字、
 TX 序列低 5 位或 RX 的 +24 掩码 0x40、不可用原因。RX 的控制和原始长度字
-取 +4、+26。TX 取 +4、+24。只核对合成四槽可运行
-`PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_ccm_selector_follower`。
+取 +4、+26。TX 取 +4、+24。两版合成记录回归可运行
+`PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_ccm_selector_follower test_ccm_selector_packets`。
 
 CDC1 只绑定同一固定目录的方格 G 和 309 T，所有入口需在仓库根目录执行。
 使用 Python 3、原 P2、HSLink、OpenOCD 与 AP1。observe_309.ccm_dual_plan()

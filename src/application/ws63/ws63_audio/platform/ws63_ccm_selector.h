@@ -13,7 +13,8 @@
 #error "CCM1 requires the installed secure media path"
 #endif
 
-enum { WS63_CCM_INSTALL=0,WS63_CCM_TX=1,WS63_CCM_RX=2,WS63_CCM_STABLE=3 };
+enum { WS63_CCM_INSTALL=0,WS63_CCM_TX=1,WS63_CCM_RX=2,
+       WS63_CCM_TX32=3,WS63_CCM_RX32=4,WS63_CCM_SLOTS=5 };
 enum { WS63_CCM_OWNER=1,WS63_CCM_CHANGED=2,WS63_CCM_PROTECTION=4,WS63_CCM_PD=8 };
 typedef struct {
     uint16_t parent,child,parent_ctrl,child_ctrl,tx[3],rx[3];
@@ -23,7 +24,7 @@ typedef struct {
     uint8_t kind,ordinal,bit6,reason;
     ws63_ccm_fields sample[2];
 } ws63_ccm_point;
-_Static_assert(sizeof(ws63_ccm_point)==56,"CCM1 row: <6H4B20H, no padding");
+_Static_assert(sizeof(ws63_ccm_point)==56,"CCM selector row: <6H4B20H, no padding");
 /* One paired source, 300 SDUs per direction. No received or transmitted
  * payload bytes. Keep producer order, including simultaneous returns. */
 enum { WS63_CCM_LIMIT=300, WS63_CCM_WORDS=11, WS63_CCM_BATCH=3 };
@@ -35,7 +36,7 @@ typedef struct {
     uint32_t generation,epoch;
     uint16_t acb,iob;
     uint8_t mask,invalid,tx,rx;
-    ws63_ccm_point rows[4];
+    ws63_ccm_point rows[WS63_CCM_SLOTS];
     ws63_ccm_track tx_pd,rx_pd;
 } ws63_ccm_log;
 

@@ -2272,7 +2272,7 @@ target_compile_definitions(test_child_iv_last PRIVATE WS63_AUDIO_VENDOR_IV_LAST=
 target_compile_definitions(test_child_parent_iv PRIVATE WS63_AUDIO_VENDOR_IV_LAST=1 WS63_AUDIO_VENDOR_PARENT_IV=1)
 target_compile_definitions(test_ccm_selector PRIVATE WS63_AUDIO_VENDOR_IV_LAST=1 WS63_AUDIO_VENDOR_AC1=1
     WS63_AUDIO_VENDOR_CCM_SELECTOR=1)
-foreach(ccm_case tx rx invalid)
+foreach(ccm_case tx rx invalid tx_lead short_rx bad_rx32)
     add_test(NAME owned_ccm_selector_${ccm_case} COMMAND test_ccm_selector ${ccm_case})
 endforeach()
 foreach(parent_case valid parent-change child-change omitted enable)

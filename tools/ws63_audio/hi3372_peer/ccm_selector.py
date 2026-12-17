@@ -489,11 +489,22 @@ def member_points(raw, binding, auth, group):
 
 _FOLLOWER_ROW = struct.Struct('<6H4B20H')
 _FOLLOWER_TAG = b'CCM_SELECTOR_RETIRED'
-_FOLLOWER_LINE = re.compile(
-    rb'^\[AUDIOCTRL\] CCM_SELECTOR_RETIRED version=1 ' +
-    b''.join(k + rb'=(0|[1-9][0-9]{0,9}) ' for k in
-             b'generation epoch acb iob mask invalid tx rx'.split()) +
-    rb'raw=([0-9a-f]{448}) irq=0\r?\n', re.M)
+_STAGES = {1: ('install', 'first_tx', 'first_rx', 'stable'),
+           2: ('install', 'first_tx', 'first_rx', 'tx_32', 'rx_32')}
+
+
+def _follower_header(uart, version):
+    # The build supplies the expected schema. A v1 record must not satisfy a
+    # v2 run, even if a full first-direction observation would pass on v1.
+    require(type(version) is int and version in _STAGES, 'unsupported follower selector version')
+    size = 2 * _FOLLOWER_ROW.size * len(_STAGES[version])
+    match = re.search(
+        rb'^\[AUDIOCTRL\] CCM_SELECTOR_RETIRED version=%d ' % version +
+        b''.join(k + rb'=(0|[1-9][0-9]{0,9}) ' for k in
+                 b'generation epoch acb iob mask invalid tx rx'.split()) +
+        rb'raw=([0-9a-f]{%d}) irq=0\r?\n' % size, uart, re.M)
+    require(uart.count(_FOLLOWER_TAG) == int(bool(match)), 'ambiguous or malformed follower selector line')
+    return match
 
 
 def _follower_read(words, usable):
@@ -506,7 +517,7 @@ def _follower_read(words, usable):
                 child=selected(child) if usable else 'UNKNOWN')
 
 
-def _follower_point(slot, row, counts, invalid):
+def _follower_point(slot, row, counts, invalid, version):
     from media_evidence import RXPD_DONE, RXPD_MASK
     event, index, offset, status, control, length, kind, ordinal, bit6, reason = row[:10]
     left, right = row[10:20], row[20:]
@@ -517,7 +528,8 @@ def _follower_point(slot, row, counts, invalid):
                 not (status or control or length or bit6 or reason & 8), 'bad install metadata')
     else:
         require(kind in (1, 2) and (slot == kind and ordinal == 1 or
-                slot == 3 and ordinal == 32 and counts[kind] == 32), 'wrong follower phase')
+                slot >= 3 and ordinal == 32 and counts[kind] == 32 and
+                (version == 1 or slot == kind + 2)), 'wrong follower phase')
         if (reason & 1 or reason & 8) and not (offset or status or control or length or bit6):
             pass  # No PD read. Event and index were saved before the rejection.
         else:
@@ -537,7 +549,7 @@ def _follower_point(slot, row, counts, invalid):
                 'follower double-read or protection verdict mismatch')
     first, last = (_follower_read(sample, not reason) for sample in (left, right))
     known = 'UNKNOWN' not in (first['parent'], first['child'])
-    return dict(slot=slot, stage=('install', 'first_tx', 'first_rx', 'stable')[slot],
+    return dict(slot=slot, stage=_STAGES[version][slot],
                 event=event, index=index, offset=offset, status=status, control=control,
                 length=length, kind=kind, ordinal=ordinal, bit6=bit6, reason=reason,
                 first=first, last=last, valid=not reason and known,
@@ -545,29 +557,32 @@ def _follower_point(slot, row, counts, invalid):
 
 
 def follower_points(uart: bytes, expected_parent: int, expected_epoch: int, expected_acb: int,
-                    expected_iob: int):
+                    expected_iob: int, *, version=1):
     """One retired 309 synthetic transaction. Completeness applies only to sampled fields."""
     identity = (expected_parent, expected_epoch, expected_acb, expected_iob)
     require(isinstance(uart, bytes) and all(type(x) is int for x in identity) and
             all(0 < x <= 0xffffffff for x in identity[:2]) and
             all(0 <= h < 255 for h in identity[2:]) and expected_acb != expected_iob,
             'invalid expected follower owner')
-    match = _FOLLOWER_LINE.search(uart)
-    require(uart.count(_FOLLOWER_TAG) == int(bool(match)), 'ambiguous or malformed follower CCM1 line')
+    match = _follower_header(uart, version)
+    # Keep archived v1 output and its one shared 32nd point intact. Only v2
+    # requires a full paired read of both selectors in each direction at 32.
     mask = invalid = tx = rx = 0
     points = []
     if match:
         *owner, mask, invalid, tx, rx = map(int, match.groups()[:-1])
+        stable_mask = ((int(tx == 32) << 3 | int(rx == 32) << 4) if version == 2
+                       else int(max(tx, rx) == 32) << 3)
         require(tuple(owner) == identity and max(tx, rx) <= 32 and not invalid & ~mask and
-                mask == 1 | int(tx > 0) << 1 | int(rx > 0) << 2 | int(max(tx, rx) == 32) << 3,
-                'follower CCM1 identity or coverage mismatch')
+                mask == 1 | int(tx > 0) << 1 | int(rx > 0) << 2 | stable_mask,
+                'follower selector identity or coverage mismatch')
         raw = bytes.fromhex(match[9].decode('ascii'))
         for slot, row in enumerate(_FOLLOWER_ROW.iter_unpack(raw)):
             if not mask & (1 << slot):
                 require(not any(row), 'unpublished follower data')
                 continue
-            point = _follower_point(slot, row, (0, tx, rx), invalid)
-            if slot == 3:
+            point = _follower_point(slot, row, (0, tx, rx), invalid, version)
+            if slot >= 3:
                 start = next(p for p in points if p['slot'] == point['kind'])
                 require(0 < (point['event'] - start['event']) % 65536 < 32768, 'stale follower stable event')
                 if not ((point['reason'] | start['reason']) & 9):
@@ -575,7 +590,7 @@ def follower_points(uart: bytes, expected_parent: int, expected_epoch: int, expe
                     require(point['offset'] - start['offset'] == (point['index'] - start['index'])*stride,
                             'follower descriptor base changed')
             points.append(point)
-    missing = [i for i in range(4) if not mask & (1 << i)]
+    missing = [i for i in range(len(_STAGES[version])) if not mask & (1 << i)]
     unknown = [p['slot'] for p in points if not p['valid']]
     valid = [p for p in points if p['valid']]
     complete = not missing and not unknown
@@ -587,8 +602,8 @@ def follower_points(uart: bytes, expected_parent: int, expected_epoch: int, expe
                 independent_mic=None, delivery=None, scope='Local selector samples only. RXPD rejects may contain stale metadata.')
 
 
-# CDC1 prints each halfword most significant nibble first, unlike the four
-# little-endian CCM1 slots. A block offset is a row ordinal starting at zero.
+# CDC1 prints each halfword most significant nibble first, unlike the
+# little-endian selector slots. A block offset is a row ordinal starting at zero.
 _PD_HEADER = re.compile(rb'^\[AUDIOCTRL\] CCM_PD version=1 tx=([10]) count=(0|[1-9][0-9]{0,2}) '
                         rb'overflow=(0|[1-9][0-9]{0,4}) words=11 irq=0\r?\n', re.M)
 _PD_BLOCK = re.compile(rb'^\[AUDIOCTRL\] CCM_BLOCK tx=([10]) offset=(0|[1-9][0-9]{0,2}) '
@@ -672,22 +687,21 @@ def _packet_track(uart, cursor, tx, slots):
                 rejected=sum(r['rx_rejected'] is True for r in valid) if not tx else None), cursor
 
 
-def follower_packets(uart: bytes):
+def follower_packets(uart: bytes, *, version=1):
     """Decode one retired local producer. No peer, on-air or MIC attribution.
 
-    Owner fields originate only from the adjacent CCM1 line. Match them to
+    Owner fields originate only from the adjacent selector line. Match them to
     the externally verified owner before joining other records. On RX the five
     low bits of +26 are literal observations, never a sequence number.
     """
     require(isinstance(uart, bytes), 'expected raw 309 UART bytes')
-    header = _FOLLOWER_LINE.search(uart)
+    header = _follower_header(uart, version)
     tags = (uart.count(b'CCM_PD'), uart.count(b'CCM_BLOCK'))
-    require(uart.count(_FOLLOWER_TAG) == int(bool(header)), 'missing or duplicate CCM1 owner')
     if tags == (0, 0):
         return dict(complete=False, reason='missing CCM_PD tracks', tx=None, rx=None, independent_mic=None)
     require(header and tags[0] == 2, 'orphan, missing or duplicate CCM_PD')
     owner = tuple(map(int, header.groups()[:4]))
-    slots = follower_points(uart, *owner)
+    slots = follower_points(uart, *owner, version=version)
     tx, cursor = _packet_track(uart, header.end(), 1, slots)
     rx, end = _packet_track(uart, cursor, 0, slots)
     require(tags[1] == uart.count(b'CCM_BLOCK', header.end(), end), 'unbound CCM_BLOCK')

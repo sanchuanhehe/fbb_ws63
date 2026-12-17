@@ -35,6 +35,32 @@ class FollowerPacketsTest(unittest.TestCase):
         self.tx = [packet(1, n) for n in range(1, 33)]
         self.rx = [packet(0, n) for n in range(1, 33)]
 
+    def test_schema_is_pinned_by_the_build(self):
+        archived = sample(self.tx, self.rx)
+        for version in (True, 0, 2, 3, '1'):
+            with self.assertRaises(ValueError):
+                follower_packets(archived, version=version)
+        slots = [row(0,0,0), row(1,13,1), row(2,10,1,0x8090), row(1,44,32), row(2,41,32,0x8000)]
+        current = line(slots, version=2, mask=31) + track(1, self.tx) + track(0, self.rx)
+        with self.assertRaises(ValueError):
+            follower_packets(current)
+
+    def test_v2_requires_both_32nd_descriptors(self):
+        slots = [row(0,0,0), row(1,13,1), row(2,10,1,0x8090), row(1,44,32), row(2,41,32,0x8000)]
+        def parse():
+            return follower_packets(line(slots, version=2, mask=31) + track(1, self.tx) + track(0, self.rx), version=2)
+        r = parse()
+        self.assertTrue(r['complete'] and r['stable_at_samples'])
+        self.assertIsNone(r['independent_mic'])
+        self.rx[31][6] = 0x80d0
+        r = parse()
+        self.assertFalse(r['complete'])
+        self.assertEqual(r['rx']['unresolved_slots'], [4])
+        self.assertIsNone(r['stable_at_samples'])
+        self.tx[31][0] += 1
+        with self.assertRaises(ValueError):
+            parse()
+
     def test_producer_order_and_identity(self):
         self.rx[5][0] = self.rx[4][0]
         self.rx[6][9] = 64
