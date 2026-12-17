@@ -60,6 +60,7 @@ PINS = {
 sha, once = iq._sha, iq._once
 AC2=stock.TRIAL
 GUARD=stock.GUARD
+RECEIPT=stock.RECEIPT
 LEGACY_PLAN='2f3b9be085eb035aad603f2d00f39c1e7314492d58f0347317e4905621551a29'
 LEGACY_CODE=ART/'hi3372-media-stages-setup-20261217/work'
 LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
@@ -82,6 +83,9 @@ def g_entry(trial):
     if trial==AC2:
         need(sha(trial/'plan.json')==stock.AC2_PLAN,'unexpected archived AC2 plan')
         return stock.AC2_SETUP/'work/hi3372_peer/media_observe.py'
+    if trial==GUARD:
+        need(sha(trial/'plan.json')==stock.GUARD_PLAN,'unexpected archived GUARD plan')
+        return stock.GUARD_SETUP/'work/hi3372_peer/media_observe.py'
     return SELF
 
 
@@ -139,7 +143,7 @@ def layout():
 
 
 def static_check(trial):
-    need(trial in (TRIAL,AC2,GUARD) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
          Path(iq.__file__).resolve()==TOOLS/'passive_transition.py','unexpected observer tree')
     spec=profile(trial)
     if trial in stock.PROFILES:
@@ -188,8 +192,14 @@ def plan(trial):
         fields(row,vendor_slot_trace_version=1,hi3372_original_deployment=TRIAL.name,
                g_entry_sha256=sha(g_entry(trial)),tcl_sha256=sha(spec.tcl),ws63_preimage_sha256=spec.before,
                same_boot_reuse=False)
-        if trial==GUARD:
-            fields(row,ac2_entry_sha256=sha(Path(stock.__file__)),prior_window=AC2.name,
+        if trial==RECEIPT:
+            fields(row,ac2_entry_sha256=sha(Path(stock.__file__)),prior_window=GUARD.name,
+                   ws63_source_revision=stock.RECEIPT_SOURCE,prior_ack=stock.GUARD_PARKED,
+                   ws63_extension_backup=stock.ORIGINAL,operator=sha(stock.RECEIPT_SETUP/'receiver-once.py'),
+                   observer_sha256=sha(stock.RECEIPT_SETUP/'observe.sh'),guard_decoder_sha256=sha(PEER/'rx_edge.py'),
+                   rf_selection_sha256=sha(TOOLS/'coupler_ft1_receipt.py'))
+        elif trial==GUARD:
+            fields(row,ac2_entry_sha256=stock.GUARD_SETUP_ENTRY,prior_window=AC2.name,
                    ws63_source_revision=stock.GUARD_SOURCE,prior_ack=stock.AC2_PARKED,
                    operator=sha(stock.GUARD_SETUP/'receiver-once.py'),observer_sha256=sha(stock.GUARD_SETUP/'observe.sh'),
                    guard_decoder_sha256=sha(PEER/'rx_edge.py'))
@@ -199,7 +209,8 @@ def plan(trial):
              read(spec.tcl)==stock.program(sys.modules[__name__],trial),'mixed AC2 observer')
     else:
         need('vendor_ac2_version' not in row,'mixed AC1 observer')
-    need(trial==GUARD or 'vendor_rx_guard_version' not in row,'unexpected guard')
+    need(trial==RECEIPT or 'vendor_receipt_version' not in row,'unexpected receipt')
+    need(trial in (GUARD,RECEIPT) or 'vendor_rx_guard_version' not in row,'unexpected guard')
     fields(row,ws63_trial=trial.name,ws63_deployment=trial.name,hi3372_trial=trial.name,
            role_order='FangGe G / WS63 23121309 T',media_stages_version=spec.version,tx_first_order=1,
            vendor_ccm_selector_version=2,ws63_signed=spec.signed,ws63_package=spec.package,ws63_elf=spec.elf,
@@ -761,14 +772,14 @@ def decode(trial,info):
 
 
 def operation(trial,stage):
-    need(trial==GUARD or stage in ('check','decode'),'closed hardware window')
+    need(trial==RECEIPT or stage in ('check','decode'),'closed hardware window')
     proof=static_check(trial)
     if stage=='check':
         if (trial/'plan.json').exists():
             proof.update(plan(trial))
         return proof
     if stage=='isolate':
-        need(trial==GUARD,'isolated boot only for verified G reuse')
+        need(trial==RECEIPT,'isolated boot only for verified G reuse')
         return stock.isolation_boot(sys.modules[__name__])
     base=plan(trial)|prior(trial)|g_install(trial)
     if stage=='idle':
@@ -792,8 +803,8 @@ def main():
     cli.add_argument('trial',type=Path)
     args=cli.parse_args()
     trial=args.trial.absolute()
-    need(trial in (TRIAL,AC2,GUARD) and trial.resolve()==trial,'wrong media trial')
-    need(trial==GUARD or args.stage in ('check','decode'),'archived windows are read only')
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT) and trial.resolve()==trial,'wrong media trial')
+    need(trial==RECEIPT or args.stage in ('check','decode'),'archived windows are read only')
     if args.stage in ('check','decode'):
         result=operation(trial,args.stage)
     else:

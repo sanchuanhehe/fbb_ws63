@@ -11926,3 +11926,31 @@ SDK 构建通过，未烧录。原厂 `at/src/at_parse.c:453` 默认把字符串
 与一次性比较器的小写输入不符。按同一解析器的 FIX_CASE 约定保留大小写，
 并向 `at_cmd.c:297` 登记参数结构的真实长度。串口有硬件回显，比较过程只在
 内存中解析答复，禁存串口回显。此改动不改变测量输入或无线行为。
+
+### RECEIPT 实装前冻结
+
+`b1cd41058` 的最终 SDK 产物在
+`artifacts/ws63-audio/build-fangge-media-309-receipt-case-20261217/`，
+复现使用同目录 `driver-command.json` 的 cwd 和 argv。ELF、签名、FWPKG 分别为
+
+```text
+99cb0652091b821a1cdf30744818f5c937b7e743c27a2af6af2afbbb377da6a2
+e0179d2815d7bc74bae86ba7fa5b44f155050fe0cbe146003218168d68349be2
+55a7022498f9cf0d7331bebc6a19b49c7e450e427fdc39573944ce0dcade1cfe
+```
+
+链接产物的 crypto_dump_data 仅为 ret。签名 1668032 B，
+[0x230000,0x3c8000) 共 1671168 B，最后 3136 B 要求为 FF。
+前像由 GUARD 的回读和两份原始备份一致的新增 4096 B 组成，烧录前再实读。
+方格复用原签名，禁止复用上一轮故障启动。操作工具回归 53 项通过。
+本次 E310 初始状态 idle，两个 B_BALANCED 通道的 4 个 le:S12/16 分量
+同缓冲，预检 30.72 MS/s 与正式实验 16 MS/s 分开。
+
+固定 `hi3372-media-receipt-20261217/plan.json`
+SHA-256 `e980801043e8b650675c870ae0d3cd36c3d18c0357e2cc43ea1b57ccba6f6e1e`。
+配套 `hi3372-media-receipt-setup-20261217/armed.sha256`
+SHA-256 `cf963423f9016b5a103493f6426420988ae744a1e66216d042afdae0d9becade`。
+只跑一轮 400 ms 先收、每端名义 300 帧、30 s 观察、一次双通道采样，零重试。
+独立 RF 仅取首个通过原条件的双路共同视图，不选次优结果。命令受理、TX 安全
+退休、正式交付和实际消费分开判断。启动、断链、清退、单次比较任何缺证不算通过。
+本节冻结前置条件，未将实板结果计入。

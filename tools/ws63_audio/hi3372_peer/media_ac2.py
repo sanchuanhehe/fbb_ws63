@@ -47,11 +47,40 @@ GUARDED = SimpleNamespace(
     full='7f548acc0dd0f083c2683c2bd5cedf753b336fae2991fc7848d8de505d43d1d5',
     tcl=GUARD/'operator.tcl',length=1663872,end=STOCK.end,version=3,
     name='media-guard-3',marker='MEDIA_GUARD',setting={'vendor_ac2_version':1,'vendor_rx_guard_version':1})
-PROFILES = {TRIAL:STOCK, GUARD:GUARDED}
+GUARD_PLAN = 'e63a232eb7dd9ebfa5e1813fd5b903e84bf026211b695422be63ea95e98ed4fe'
+GUARD_SETUP_ENTRY = 'fd5ca4ffd7f2c01bd707c88aaac1d8d572d6e5b6d9f725b711719bb2fbc8cc9d'
+GUARD_PARKED = 'f640b25af881b62bfb3e132e9751745c740c2bb916b1980ec6ffd9c110ccb230'
+GUARD_G_EVENT = '4e5cca233f621b507314ab9898f64cd8c5c16c10881d89bc919bcecfc445e62c'
+GUARD_EXIT = ART/'hi3372-media-guard-isolation-20261217'
+RECEIPT = ART/'hi3372-media-receipt-20261217'
+RECEIPT_SETUP = ART/'hi3372-media-receipt-setup-20261217'
+RECEIPT_SOURCE = 'b1cd410583adbf9dd28bfea1384f2de16401f7f6'
+RECEIPTED = SimpleNamespace(
+    build=ART/'build-fangge-media-309-receipt-case-20261217',
+    signed='e0179d2815d7bc74bae86ba7fa5b44f155050fe0cbe146003218168d68349be2',
+    elf='99cb0652091b821a1cdf30744818f5c937b7e743c27a2af6af2afbbb377da6a2',
+    package='55a7022498f9cf0d7331bebc6a19b49c7e450e427fdc39573944ce0dcade1cfe',
+    manifest='3b5a66d02aae42681a12cfd50496d2c77339ec2cdcbdbd5f2894b7bf1ab2e110',
+    driver='d7ae0a68ba5355db40b1daf10e68af05a15edc80b5d4fddf6b3c73fd3cdfc1e5',
+    link='18d55a99b7fc3a273db399b2e08141f52a356c1015958b13099f06997a106619',
+    before='156bafc890e7f10693eb3510a4c19d9e242f0c5ed05f42b71f2249e3e21e9a48',
+    full='a74177ccdeede17cd26a1f2d8c2a7ef12377fa8446662b6dd6623357c0a9d24e',
+    tcl=RECEIPT/'operator.tcl',length=1668032,end=0x3c8000,version=4,
+    name='media-receipt-4',marker='MEDIA_RECEIPT',
+    setting={'vendor_ac2_version':1,'vendor_rx_guard_version':1,'vendor_receipt_version':1})
+PROFILES = {TRIAL:STOCK, GUARD:GUARDED, RECEIPT:RECEIPTED}
 
 
 def predecessor(read_checked, trial=TRIAL):
     """Before any erase, require the extra sector to match both full previous backups."""
+    if trial==RECEIPT:
+        head=read_checked(GUARD/'readback309/application.bin',GUARDED.full)
+        a,b=(read_checked(ART/f'hi3372-peer-309-readback-20261205-r{i}/application.bin',ORIGINAL) for i in (1,2))
+        data=head+a[0x197000:0x198000]
+        if (a!=b or len(a)!=0x1a8000 or len(head)!=0x197000 or
+                hashlib.sha256(data).hexdigest()!=RECEIPTED.before):
+            raise ValueError('unconfirmed original sector after GUARD')
+        return data
     if trial==GUARD:
         return read_checked(TRIAL/'readback309/application.bin', STOCK.full)
     if trial!=TRIAL:
@@ -67,73 +96,81 @@ def predecessor(read_checked, trial=TRIAL):
     return data
 
 
-def observer(o,old_setup,setup):
-    script=old_setup/'observe.sh'
-    guard=setup==GUARD_SETUP and old_setup==AC2_SETUP
-    o.need(guard or (setup==AC2_SETUP and old_setup==ART/'hi3372-media-stages-setup-20261217'),
-           'wrong launcher binding')
-    expected='78312547611739094232d362b6220e5ac197173c25d4b081b95286ac819dc9e6' if guard else LAUNCHER
-    o.need(o.sha(script)==expected,'different paired launcher')
+def _bind(script, digest, substitutions, o):
+    o.need(o.sha(script)==digest,'changed operator')
     data=o.read(script)
-    substitutions=((TRIAL.name,GUARD.name),('deploy_309.py" ac2-check','deploy_309.py" guard-check')) if guard else (
-        (OLD.name,TRIAL.name),('deploy_309.py" media-check','deploy_309.py" ac2-check'))
-    for src,dst in ((old_setup.name,setup.name),*substitutions):
-        o.need(data.count(src.encode())==1,'different paired launch scope')
+    for src,dst in substitutions:
+        o.need(data.count(src.encode())==1,'different launch scope')
         data=data.replace(src.encode(),dst.encode())
     return data
 
 
+def observer(o,old_setup,setup):
+    """Reconstruct only the approved adjacent launchers, including archived pairs."""
+    pair=(old_setup,setup)
+    transitions={
+        (ART/'hi3372-media-stages-setup-20261217',AC2_SETUP):
+            (LAUNCHER,OLD,TRIAL,'media','ac2'),
+        (AC2_SETUP,GUARD_SETUP):
+            ('78312547611739094232d362b6220e5ac197173c25d4b081b95286ac819dc9e6',TRIAL,GUARD,'ac2','guard'),
+        (GUARD_SETUP,RECEIPT_SETUP):
+            ('096d288c0eba9a27264fa357fa7830686767d29cf5f555be3e593e6e4eeed5bc',GUARD,RECEIPT,'guard','receipt')}
+    o.need(pair in transitions,'wrong launcher binding')
+    digest,source,target,old,new=transitions[pair]
+    return _bind(old_setup/'observe.sh',digest,((old_setup.name,setup.name),(source.name,target.name),
+                 (f'deploy_309.py" {old}-check', f'deploy_309.py" {new}-check')),o)
+
+
 def freeze(o):
-    """Freeze exactly one new T candidate against the independently parked AC2 member."""
+    """Seal one new receive-only IQ window. The prior GUARD is replay-only."""
     import deploy_309 as dep
     import media_stages_exit as closed
-    before,after=dep.images(GUARD)
-    o.need(len(before)==len(after)==0x197000 and closed.verify(closed.AC2)['snapshot_verified'],
+    before,after=dep.images(RECEIPT)
+    o.need(len(before)==len(after)==0x198000 and closed.verify(closed.GUARD)['snapshot_verified'],
            'unverified predecessor')
-    o.need(o.sha(TRIAL/'plan.json')==AC2_PLAN and GUARD.resolve()==GUARD,'wrong predecessor')
-    prior(o,GUARD)
-    setup=GUARD_SETUP
-    receiver=AC2_SETUP/'receiver-once.py'
-    o.need(o.sha(receiver)=='9abb8a40e4d9d103be77dfbf2602bcab9bddd33147fda69a2e2c17a3ba5287f9' and
-           setup.resolve()==setup,'different receiver launcher')
-    data=o.read(receiver)
-    for src,dst in ((AC2_SETUP.name,setup.name),(TRIAL.name,GUARD.name)):
-        o.need(data.count(src.encode())==1,'different receiver binding')
-        data=data.replace(src.encode(),dst.encode())
-    launch=observer(o,AC2_SETUP,setup)
-    o.absent(ART,GUARD.name)
+    o.need(o.sha(GUARD/'plan.json')==GUARD_PLAN and RECEIPT.resolve()==RECEIPT,'wrong predecessor')
+    prior(o,RECEIPT)
+    setup=RECEIPT_SETUP
+    o.need(setup.resolve()==setup,'different setup')
+    scope=((GUARD_SETUP.name,setup.name),(GUARD.name,RECEIPT.name))
+    data=_bind(GUARD_SETUP/'receiver-once.py',
+               'dce4318e99c4c212dbbe27338fcc8794c157c3631203d63ff8410153f3ac1324',scope,o)
+    launch=observer(o,GUARD_SETUP,setup)
+    o.absent(ART,RECEIPT.name)
     setup.mkdir(mode=0o700,exist_ok=True)
     o.absent(setup,'receiver-once.py','observe.sh')
     with (setup/'receiver-once.py').open('xb') as f:
         f.write(data)
     with (setup/'observe.sh').open('xb') as f:
         f.write(launch)
-    GUARD.mkdir(mode=0o700)
-    with GUARDED.tcl.open('xb') as f:
-        f.write(program(o,GUARD))
-    row=o.get(TRIAL/'plan.json')
-    del row['ws63_extension_backup']
-    row.update(ws63_trial=GUARD.name,hi3372_trial=GUARD.name,ws63_deployment=GUARD.name,
-               ws63_source_revision=GUARD_SOURCE,prior_window=TRIAL.name,prior_ack=AC2_PARKED,
-               ws63_preimage_sha256=GUARDED.before,ws63_flash_range=dep.scope(GUARD),
-               ws63_signed=GUARDED.signed,ws63_package=GUARDED.package,ws63_elf=GUARDED.elf,
-               readback_309_expected=GUARDED.full,media_stages_version=GUARDED.version,
-               vendor_rx_guard_version=1,media_t_deploy_sha256=o.sha(o.PEER/'deploy_309.py'),
-               g_entry_sha256=o.sha(o.SELF),tcl_sha256=o.sha(GUARDED.tcl),
+    RECEIPT.mkdir(mode=0o700)
+    with RECEIPTED.tcl.open('xb') as f:
+        f.write(program(o,RECEIPT))
+    row=o.get(GUARD/'plan.json')
+    row.update(ws63_trial=RECEIPT.name,hi3372_trial=RECEIPT.name,ws63_deployment=RECEIPT.name,
+               ws63_source_revision=RECEIPT_SOURCE,prior_window=GUARD.name,prior_ack=GUARD_PARKED,
+               ws63_preimage_sha256=RECEIPTED.before,ws63_flash_range=dep.scope(RECEIPT),
+               ws63_extension_backup=ORIGINAL,ws63_signed=RECEIPTED.signed,
+               ws63_package=RECEIPTED.package,ws63_elf=RECEIPTED.elf,
+               readback_309_expected=RECEIPTED.full,media_stages_version=RECEIPTED.version,
+               vendor_receipt_version=1,media_t_deploy_sha256=o.sha(o.PEER/'deploy_309.py'),
+               g_entry_sha256=o.sha(o.SELF),tcl_sha256=o.sha(RECEIPTED.tcl),
                t_entry_sha256=o.sha(o.PEER/'observe_309.py'),iq_entry_sha256=o.sha(o.TOOLS/'passive_transition.py'),
                operator=o.sha(setup/'receiver-once.py'),observer_sha256=o.sha(setup/'observe.sh'),
                ac2_entry_sha256=o.sha(Path(__file__)),guard_decoder_sha256=o.sha(o.PEER/'rx_edge.py'),
-               guard_gate='Bracket retained nonempty RXPDs on the same owner. No MIC verdict from status alone.')
-    with (GUARD/'plan.json').open('x') as f:
+               rf_selection_sha256=o.sha(o.TOOLS/'coupler_ft1_receipt.py'),
+               rf_gate='First dual common 324B CRC24 view only. One retired T comparison. No G MIC verdict.')
+    with (RECEIPT/'plan.json').open('x') as f:
         json.dump(row,f,indent=2)
         f.write(chr(10))
-    o.static_check(GUARD)
-    return dict(plan=dep.plan(GUARD),previous=prior(o,GUARD),start=hex(dep.SCOPE[0]),end=hex(GUARDED.end))
+    o.static_check(RECEIPT)
+    return dict(plan=dep.plan(RECEIPT),previous=prior(o,RECEIPT),start=hex(dep.SCOPE[0]),end=hex(RECEIPTED.end))
 
 
 def prior(o,trial=TRIAL):
     o.need(trial in PROFILES,'wrong prior')
     isolation,parked,previous,digest=(
+        (GUARD_EXIT,GUARD_PARKED,GUARD,GUARD_G_EVENT) if trial==RECEIPT else
         (AC2_EXIT,AC2_PARKED,TRIAL,'e9cb2ebad82fd83adf3aa1323d5dd8a88e19367df0541a660cb0b9cc443538d8')
         if trial==GUARD else
         (ISOLATION,PARKED,OLD,'09e32a814df800f11fd0acaf0b2f9c2de2c860b0f2a96dfee44997e450254e5a'))
@@ -168,35 +205,35 @@ def isolation_boot(o):
     """Separate reset of the quarantined G; T has not been flashed or announced yet."""
     import media_stages_exit as old_exit
     import deploy_309 as dep
-    o.no_abort(GUARD)
-    o.absent(GUARD,'g-isolate','observe','observed-3372','flash3372','flash309',
+    o.no_abort(RECEIPT)
+    o.absent(RECEIPT,'g-isolate','observe','observed-3372','flash3372','flash309',
              'boot309','readback309','hi3372-boot-records','passive-transition')
-    o.static_check(GUARD)
-    prior(o,GUARD)
-    o.need(old_exit.verify(old_exit.AC2)['snapshot_verified'],'unverified original isolation')
-    dep.verify_ap1(GUARD,True)
+    o.static_check(RECEIPT)
+    prior(o,RECEIPT)
+    o.need(old_exit.verify(old_exit.GUARD)['snapshot_verified'],'unverified original isolation')
+    dep.verify_ap1(RECEIPT,True)
     o.g_install(OLD)
-    binding=dep.plan(GUARD)
-    o.fields(o.get(GUARD/'passive-inventory/inventory.json'),
+    binding=dep.plan(RECEIPT)
+    o.fields(o.get(RECEIPT/'passive-inventory/inventory.json'),
              boot=o.iq.BOOT,serial=o.iq.DEVICE,idle=True)
-    d=GUARD/'g-isolate'
-    script=isolate_program(o,GUARD)
+    d=RECEIPT/'g-isolate'
+    script=isolate_program(o,RECEIPT)
     dep.owner_guard()
     o.g.require_free_retired_probe()
     d.mkdir(mode=0o700)
     with (d/'restart.tcl').open('xb') as f:
         f.write(script)
     start=time.monotonic_ns()
-    o.once(d/'operation.json',dict(plan_sha256=binding,previous=AC2_PARKED,
+    o.once(d/'operation.json',dict(plan_sha256=binding,previous=GUARD_PARKED,
                                    start_ns=start,script_sha256=o.sha(d/'restart.tcl')))
-    o.need(o.read(d/'restart.tcl')==script and dep.plan(GUARD)==binding,'changed reset')
+    o.need(o.read(d/'restart.tcl')==script and dep.plan(RECEIPT)==binding,'changed reset')
     with o.g.p2_port() as fd,(d/'console.log').open('xb') as log:
         raw=bytearray()
         o.g.collect(fd,raw,.3)
         o.need(not raw,'G no longer quiet')
         args=o.g.probe_command(d/'normal-restart.log',d/'restart.tcl')
         with subprocess.Popen(args,stdout=log,stderr=subprocess.STDOUT,
-                              env=o.environment(GUARD,'boot')) as proc:
+                              env=o.environment(RECEIPT,'boot')) as proc:
             start_rx=time.monotonic_ns()
             while time.monotonic_ns()-start_rx < 30_000_000_000:
                 o.g.collect(fd,raw,.05)
@@ -208,7 +245,7 @@ def isolation_boot(o):
     o.once(d/'result.json',dict(plan_sha256=binding,exit=code,operation=o.sha(d/'operation.json'),
            start_rx=start_rx,stop_rx=time.monotonic_ns(),uart=o.sha(d/'uart.bin'),
            log=o.log_proof(d,'boot')))
-    return reused(o,GUARD)
+    return reused(o,RECEIPT)
 
 
 def reused(o,trial=TRIAL):

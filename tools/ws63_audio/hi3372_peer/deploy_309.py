@@ -45,7 +45,7 @@ PINS = {
     TOOLS/'hardware_session.py': 'c3cf4883e44fb15871c09723c230d5adf82d7812f1b2ef14e51e84d42b2fe607',
     TOOLS/'configs/devices-coupler-rf.json': 'db3e47d2e7bd318d20bfe777050b67c508d05923639d798992777adf490d10fc',
     ROOT/'tools/iso_probe/serial_flash.py': '5b814cd713ae097add71ec473cef9f0aa188e296e6cc5e8270ae91fad47727e9',
-    IQ/'passive_transition.py': '26a7fedb7f62684e384802511d228a28e2008a0ecc0467fdc2acbfb190236849',
+    IQ/'passive_transition.py': '8d4f6002c53672154971382c87f2f2dc495e10fa30c1ff75aeb1c080a584c0c5',
     CDC/'check-owners.sh': '21dfa1e37421425f030dbece6add45306c1a919b852dd290700bf5e4e42942c7',
     CDC/'flash309/metadata.json': '9d3c792814f0886a4d6c00013a57bf8e40b9082055f0afde1375dbea633a3e2d',
     CDC/'readback309/result.json': '39e1963c2124fa2bcc1a8d84e7df45d9d2fe7b5da3ecf1e2e9f11f1c4386ad99',
@@ -101,7 +101,8 @@ MEDIA_DESCRIPTION = 'FangGe protected 309 T AC1 with three CCM selector boundari
 
 AC2=stock.TRIAL
 GUARD=stock.GUARD
-MEDIA_TRIALS=(MEDIA, AC2, GUARD)
+RECEIPT=stock.RECEIPT
+MEDIA_TRIALS=(MEDIA, AC2, GUARD, RECEIPT)
 
 
 def scope(trial):
@@ -113,6 +114,8 @@ def span(trial):
 
 
 def identity(trial):
+    if trial==RECEIPT:
+        return 'FangGe G and protected 309 T AC2/HA2 with one retired local TX comparison'
     if trial==GUARD:
         return 'FangGe G and protected 309 T AC2/HA2 with bounded RX guard evidence'
     return 'FangGe G and protected stock AC2/HA2 309 T with slot timing' if trial==AC2 else MEDIA_DESCRIPTION
@@ -168,10 +171,10 @@ def images(trial=None):
         driver = '4d7acdcf613f0167178caa7efc1733e9b049e58def9ed1ed6d3dad0e225b67ed'
         elf, flag = ELF, '--parent-protection-probe'
     argv = json.loads(read(build/'driver-command.json', driver))['argv']
-    if trial==GUARD:
+    if trial in (GUARD,RECEIPT):
         old_args=json.loads(read(stock.STOCK.build/'driver-command.json',stock.STOCK.driver))['argv']
         old_args[2]=build.name
-        check(argv==old_args+['--vendor-rx-guard'],'different control or wireless options')
+        check(argv==old_args+['--vendor-rx-guard']+(['--vendor-receipt'] if trial==RECEIPT else []),'different control or wireless options')
     else:
         check(argv[-2:] == ['--vendor-ac2' if trial==AC2 else '--vendor-ac1', flag], 'wrong diagnostic entry')
 
@@ -190,7 +193,11 @@ def images(trial=None):
           'unexpected application package or sector range')
     new = raw.ljust(span(trial), b'\xff')
     check(sha(new)==after and len(old)==span(trial) and sha(old)==before, 'bad image or predecessor')
-    if trial==GUARD:
+    if trial==RECEIPT:
+        check(0x197000<length<=0x198000 and len(new)==0x198000 and old==stock.predecessor(read,RECEIPT),
+              'unexpected RECEIPT extent')
+        match(m['repository'],base_commit=stock.RECEIPT_SOURCE)
+    elif trial==GUARD:
         check(length==SPAN+896 and len(new)-length==3200 and old==stock.predecessor(read,GUARD),
               'unexpected guard sector or predecessor')
     elif trial==AC2:
@@ -213,6 +220,9 @@ def plan(trial):
         elif trial==AC2:
             check(sha(read(trial/'plan.json'))==stock.AC2_PLAN,'different archived AC2')
             code=stock.AC2_SETUP/'work'
+        elif trial==GUARD:
+            check(sha(read(trial/'plan.json'))==stock.GUARD_PLAN,'different archived GUARD')
+            code=stock.GUARD_SETUP/'work'
         else:
             code=TOOLS
         match(record, media_t_deploy_sha256=sha(read(code/'hi3372_peer/deploy_309.py')),
@@ -258,7 +268,7 @@ def unstarted(trial):
 def ready(trial, idle=True):
     if trial in MEDIA_TRIALS:
         import media_observe as g
-        check(trial==GUARD,'closed hardware window')
+        check(trial==RECEIPT,'closed hardware window')
         g.no_abort(trial)
         absent(*(trial/name for name in ('observe', 'observed-3372', 'passive-transition', 'media-retired')))
         prior = g.prior(trial)
@@ -332,6 +342,11 @@ def collect_boot(binding, trial):
 
 def verify_boot(trial):
     directory = trial/'boot309'
+    if trial==RECEIPT:
+        uart=read(directory/f'{SERIAL}.uart.bin')
+        check(uart.splitlines().count(b'[AUDIOCTRL] RF_KAT version=1 status=3855 passed=1 scope=public-Annex-F-AES irq=0')==1
+              and uart.count(b' RF_KAT ')==1 and b'RF_COMPARE' not in uart and b'RF_RECEIPTS' not in uart,
+              'public example or single cold boot is missing')
     result = document(directory/'result.json')
     match(result, **boot_status(read(directory/f'{SERIAL}.uart.bin')), plan_sha256=plan(trial))
     check(document(directory/'timeline.json') == [], 'non-passive boot capture')
@@ -435,6 +450,8 @@ def ap1_receipt(trial, pre, nonce, binding, data, log, rc, expected):
         origin=MEDIA if pre else AC2
     elif trial==GUARD:
         origin=AC2 if pre else GUARD
+    elif trial==RECEIPT:
+        origin=GUARD if pre else RECEIPT
     lines = log.decode(errors='replace').splitlines()
     events = [line for line in lines if line.startswith(('CODE_BEGIN=', 'CODE_END=', 'READBACK_FAILED='))
               or re.match(r'[A-Z0-9_]+_AP1=', line)]
@@ -470,7 +487,9 @@ def expected_cfg(out, tag):
     cfg = cfg.replace(str(CDC/'readback309/application.bin'), str(out/'application.bin'))
     if out.parent in stock.PROFILES:
         check(cfg.count(' 0x230000 0x196000')==1,'unexpected source AP1 extent')
-        cfg=cfg.replace(' 0x230000 0x196000',' 0x230000 0x197000')
+        length=span(out.parent)
+        check(length in (0x197000,0x198000),'unreviewed application interval')
+        cfg=cfg.replace(' 0x230000 0x196000',f' 0x230000 {length:#x}')
     return re.sub('echo CCM_DUAL_AP1=[a-f0-9-]+', 'echo '+tag, cfg).encode()
 
 
@@ -531,7 +550,7 @@ def media_receipt(trial):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('step', choices=['verify', 'preimage', 'install', 'reuse', 'check-g1', 'check-g0',
-                                           'media-check', 'ac2-check', 'guard-preimage', 'guard-install', 'guard-check'])
+                                           'media-check', 'ac2-check', 'guard-check', 'receipt-preimage', 'receipt-install', 'receipt-check'])
     step = parser.parse_args().step
     images()
     if step == 'verify':
@@ -557,16 +576,19 @@ def main():
         if step=='ac2-check':
             print(json.dumps(media_receipt(AC2), sort_keys=True))
             return
-        if step.startswith('guard-'):
-            if step == 'guard-check':
-                print(json.dumps(media_receipt(GUARD), sort_keys=True))
+        if step=='guard-check':
+            print(json.dumps(media_receipt(GUARD), sort_keys=True))
+            return
+        if step.startswith('receipt-'):
+            if step == 'receipt-check':
+                print(json.dumps(media_receipt(RECEIPT), sort_keys=True))
                 return
-            before = step == 'guard-preimage'
-            binding = ready(GUARD, idle=not before)
-            absent(GUARD/'readback309', GUARD/'flash309', GUARD/'boot309')
+            before = step == 'receipt-preimage'
+            binding = ready(RECEIPT, idle=not before)
+            absent(RECEIPT/'readback309', RECEIPT/'flash309', RECEIPT/'boot309')
             if not before:
-                serial_install(binding, GUARD)
-            ap1(GUARD, before, binding)
+                serial_install(binding, RECEIPT)
+            ap1(RECEIPT, before, binding)
             return
         trial = G0 if step == 'reuse' else G1
         binding = ready(trial, idle=step != 'preimage')

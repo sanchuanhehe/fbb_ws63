@@ -526,12 +526,12 @@ def _mode_window(trial, receiver, iq, frozen_sha):
 
 
 MEDIA_TRIAL = 'hi3372-media-stages-20261217'
-MEDIA_TRIALS = (MEDIA_TRIAL, 'hi3372-media-ac2-20261217', 'hi3372-media-guard-20261217')
+MEDIA_TRIALS = (MEDIA_TRIAL, 'hi3372-media-ac2-20261217', 'hi3372-media-guard-20261217', 'hi3372-media-receipt-20261217')
 
 
 def _media_plan(plan):
     from hi3372_peer import media_observe as media
-    trial = next((t for t in (media.TRIAL, media.AC2, media.GUARD) if t.name == plan.get('ws63_trial')), None)
+    trial = next((t for t in (media.TRIAL, media.AC2, media.GUARD, media.RECEIPT) if t.name == plan.get('ws63_trial')), None)
     if trial is None:
         raise ValueError('unknown protected media profile')
     if (plan.get('ws63_trial') != trial.name or plan != json.loads((trial/'plan.json').read_bytes())):
@@ -684,7 +684,7 @@ def main():
             gate = _mode_preflight(trial)
     elif trial.name in MEDIA_TRIALS:
         from hi3372_peer import media_observe as media
-        if trial!=media.GUARD:
+        if trial!=media.RECEIPT:
             raise ValueError('sealed media run is replay only')
         media.prior(trial)
         media.no_abort(trial)

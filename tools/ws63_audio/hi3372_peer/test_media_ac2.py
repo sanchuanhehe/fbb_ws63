@@ -8,6 +8,25 @@ import media_ac2 as stock
 
 
 class MediaAc2(unittest.TestCase):
+    def test_protected_receipt_predecessor_and_extent(self):
+        trial=stock.RECEIPT
+        before,after=dep.images(trial)
+        self.assertEqual(before[:0x197000],dep.images(stock.GUARD)[1])
+        self.assertEqual(len(before),0x198000)
+        self.assertEqual(len(after),0x198000)
+        self.assertEqual(after[stock.RECEIPTED.length:],b'\xff'*3136)
+        for name in ('preimage309','readback309'):
+            cfg=dep.expected_cfg(trial/name,'TEST_ONLY')
+            self.assertEqual(cfg.count(b' 0x230000 0x198000'),1)
+            self.assertIn(str(trial/name/'application.bin').encode(),cfg)
+        launch=stock.observer(o,stock.GUARD_SETUP,stock.RECEIPT_SETUP)
+        self.assertIn(b'deploy_309.py" receipt-check',launch)
+        self.assertNotIn(stock.GUARD.name.encode(),launch)
+        self.assertIn(stock.RECEIPT.name.encode(),launch)
+        self.assertEqual(stock.prior(o,trial)['prior_ack'],stock.GUARD_PARKED)
+        with self.assertRaises(ValueError):
+            dep.ready(stock.GUARD,idle=False)
+
     def test_guard_only_over_installed_ac2(self):
         trial=stock.GUARD
         before,after=dep.images(trial)

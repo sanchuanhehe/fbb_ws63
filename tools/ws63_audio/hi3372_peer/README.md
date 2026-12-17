@@ -3752,3 +3752,25 @@ python3 -B "$p/deploy_309.py" guard-check
 python3 -B "$p/media_observe.py" decode "$t"
 python3 -B "$p/media_stages_exit.py" verify --guard
 ```
+
+### RECEIPT 单次保护窗口
+
+`media_ac2.py` 继续复用 GUARD 启动流程，上一轮只读。依赖同一工作区的
+三个已归档窗口、双份 309 原始镜像、原厂方格固件、现有 OpenOCD 和 E310。
+从仓库根目录只读验证镜像、范围、隔离回执和原启动脚本可用
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=$PWD/tools/ws63_audio:$PWD/$p
+(cd "$p" && python3 -B -m unittest test_media_stages_exit test_media_ac2 test_media_observe test_rx_edge test_deploy_309)
+python3 -B "$p/deploy_309.py" guard-check
+```
+
+执行时 `deploy_309.py receipt-preimage` 只读 AP1，`media_observe.py isolate`
+重启指定方格，`idle` 核验新启动。仅 `receipt-install` 复位并烧录 309 应用区、
+启动后再次整区读取。启动公开算例、清退证据或任何身份失败均禁止运行
+`observe.sh`。该脚本会复位两板，按封存方案进行一次正常协议交互和一次
+双路被动采样。`retired` 读取离线核对用的退场快照。以上有状态操作不可重放。
+已存在回读后可用 `python3 -B "$p/deploy_309.py" receipt-check` 离线重验。
+原始文件在 `artifacts/ws63-audio/hi3372-media-receipt-20261217`，核对范围
+与时序参见对应的 `plan.json` 和 `hi3372-media-receipt-setup-20261217/armed.sha256`。
