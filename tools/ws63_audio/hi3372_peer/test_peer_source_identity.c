@@ -640,6 +640,19 @@ static void test_media(void)
     assert(!hi3372_control_media_cancel(GEN-1,CONN) && !sent);
     assert(hi3372_control_media_cancel(GEN,CONN) && sent==1 && last[3]==12);
     assert(!hi3372_control_media_cancel(GEN,CONN) && sent==1);
+    offer(2,stop_sink,sizeof(stop_sink));
+    assert(sent==2 && last[3]==12 && media.phase==MEDIA_CLOSED && media.cancelled==1 &&
+           media.offered==1 && !media.taken && !media.posted_ok);
+    assert(!hi3372_control_media_take(GEN,CONN,&item));
+    fresh_session();
+    offer(1,start_sink,sizeof(start_sink));
+    enqueue=17;
+    assert(!hi3372_control_media_cancel(GEN,CONN) && sent==1 && media.reply_rc==17);
+    assert(media.phase==MEDIA_CLOSED && media.failed==1 && !media.posted && media.cancelled==1);
+    assert(!hi3372_control_media_cancel(GEN,CONN) && sent==1);
+    enqueue=0;
+    offer(2,start_sink,sizeof(start_sink));
+    assert(sent==2 && last[3]==12 && media.offered==1 && !hi3372_control_media_take(GEN,CONN,&item));
     fresh_session();
     offer(1,start_sink,sizeof(start_sink));
     assert(hi3372_control_media_take(GEN,CONN,&item));

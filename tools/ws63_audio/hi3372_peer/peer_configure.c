@@ -636,16 +636,20 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
 #else
         (void)hi3372_peer_iso_paths_open(gen,conn);
 #endif
-        if(!hi3372_peer_iso_paths_close(gen,conn)) {
-            key=osal_irq_lock();
-            ++channel_record.invalid;
-            osal_irq_restore(key);
-            return;
-        }
     }
 #endif
 #ifdef HI3372_NATIVE_MEDIA
+    /* No media consumer remains. Refuse queued and later methods before
+     * waiting for path removal, even if that removal never completes. */
     if(methods.armed)methods.closed=hi3372_control_media_cancel(gen,conn);
+#endif
+#ifdef HI3372_NATIVE_HOST_SDU
+    if(channel_record.member_up && !hi3372_peer_iso_paths_close(gen,conn)) {
+        key=osal_irq_lock();
+        ++channel_record.invalid;
+        osal_irq_restore(key);
+        return;
+    }
 #endif
     /* RELEASE the remote configuration even if OPEN was rejected or the
      * member never became ready. A missing reply cannot retire native state. */

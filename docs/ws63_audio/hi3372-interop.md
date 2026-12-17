@@ -11153,3 +11153,29 @@ r=artifacts/ws63-audio/hi3372-ccm-psa-20261217
 bash "$r/replay.sh"
 bash artifacts/ws63-audio/hi3372-ccm-dual-result-20261216/evaluate.sh check
 ```
+
+### 2026-12-17　路径移除失败时关闭方格反向方法
+
+**源码与主机复现。** 在 6386fded4 的 `hi3372_peer_run_open` 中，最后一个
+媒体消费者退出后，路径移除失败会直接返回，跳过 `hi3372_control_media_cancel`。
+连接仍有效时，0605 请求仍可入槽，此时已没有取请求的任务。CM 断开最终
+可以撤销该槽，不能据此保证断开前的接入行为。这个分支在 CDC1 的 STOP
+失败返回之后，解释不了当时的零回调。
+
+将同一代次、同一连接的单次取消移至等待移除之前。保留原 STOP 失败的
+独立出口。取消应答被 SDK 拒绝时保留失败，不重发同一个请求。移除失败时
+仍保留活动所有者和原生成员，不报 RELEASE 或安全退休，不允许再次进入 OPEN。
+
+普通 G 与 400 ms 先收 G 分别注入 STOP 完成后移除失败、同时取消应答失败、
+安装拒绝又回滚失败。旧实现 6/6 命中取消断言，修改后 6/6 通过。
+另以实际方法服务验证取消应答成功或失败后，新请求走拒绝，任务不能再取出。
+`check_peer_control.sh` ASan/UBSan 全脚本通过。SDK 回执、路径和连接为
+主机夹具，没有实板或新增 RF。证据目录含原基线、改动、测试二进制、
+日志和 525 项清单，清单 SHA-256
+`308f50902a5a0e8b38d8355bcd80c3661fa1f8bec2a332a89d03c314e98719ed`。
+
+```sh
+r=artifacts/ws63-audio/hi3372-media-close-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+bash tools/ws63_audio/hi3372_peer/check_peer_control.sh "$(mktemp -d)/control"
+```

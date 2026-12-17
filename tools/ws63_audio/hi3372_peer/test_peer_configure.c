@@ -24,6 +24,8 @@ enum {
     START_LOCAL_FAILURE, START_OLD_REPLY, START_RECHECK_EXPIRED, START_CLOCK_BACK
 };
 static bool pending_icb,pending_stop;
+static bool remove_failure,cancel_rejected;
+static unsigned cancel_calls;
 enum stop_case {
     STOP_DEFAULT, FREE_BEFORE, FREE_AT, FREE_LATE, FREE_NO_CLOCK, FREE_CLOCK_BACK,
     FREE_LAST_SLEEP, DRAIN_BEFORE, DRAIN_AT, DRAIN_LATE
@@ -43,6 +45,12 @@ static enum method_delay { ON_TIME, BEFORE_LIMIT, AT_LIMIT, AFTER_LIMIT, SLOW_WA
 static uint8_t delayed_method;
 static unsigned media_scenario(const char *name)
 {
+    if(!strcmp(name,"path-remove") || !strcmp(name,"path-cancel-failed") ||
+       !strcmp(name,"path-rollback")) {
+        remove_failure=true;
+        cancel_rejected=!strcmp(name,"path-cancel-failed");
+        return !strcmp(name,"path-rollback")?17:20;
+    }
     static const struct { const char *member,*parent; enum sink_loss when; } losses[]={
         {"sink-down", "sink-parent", LOSS_FIRST}, {"tail-down", "tail-parent", LOSS_TAIL},
         {"drain-down","drain-parent",LOSS_DRAIN}, {"final-down","final-parent",LOSS_FINAL}
@@ -168,6 +176,9 @@ bool hi3372_peer_iso_paths_close(uint32_t gen,uint16_t conn)
 #endif
 #endif
     ++path_closed;
+#ifdef HI3372_NATIVE_MEDIA
+    if(remove_failure)return false;
+#endif
     return mode!=18;
 }
 #endif
@@ -384,6 +395,18 @@ int main(void)
         mode=scenario;calls=0;
         hi3372_peer_run_open(9,2,12);
 #ifdef HI3372_NATIVE_MEDIA
+        if(remove_failure) {
+            assert(channel_record.member_up && path_closed==1 && channel_record.invalid==(mode==17?2u:1u));
+            assert(!channel_record.released && !channel_record.member_retired && !members_retired &&
+                   channel_record.release.call_rc==UINT32_MAX);
+            assert(!stats.retired && !proof.retired && session.owner.active && !session.owner.streaming);
+            if(mode==17)assert(!methods.started && !posted && !proof.associated);
+            else assert(methods.stopped && methods.remote_stop && proof.associated==3);
+            assert(methods.armed && cancel_calls==1 && methods.closed==!cancel_rejected);
+            hi3372_peer_run_open(9,2,12);
+            assert(cancel_calls==1 && path_opened==1 && path_closed==1 && !members_retired);
+            return 0;
+        }
         if(sink_loss)verify_sink_loss();
         check_fault_control();
         if(sink_loss)return 0;

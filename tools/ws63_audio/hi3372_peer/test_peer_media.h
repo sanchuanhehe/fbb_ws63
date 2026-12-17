@@ -270,7 +270,11 @@ bool hi3372_control_media_finish(const hi3372_media_request *r,bool ok)
     return mode!=23;
 }
 bool hi3372_control_media_cancel(uint32_t gen,uint16_t conn)
-{ return auth_ok && gen==9 && conn==12; }
+{
+    ++cancel_calls;
+    assert(cancel_calls==1 && !path_closed);
+    return !cancel_rejected && auth_ok && gen==9 && conn==12;
+}
 const struct hi3372_pcm_path *hi3372_peer_iso_borrow(uint32_t g,uint16_t c,
     uint8_t group,uint8_t slot,uint16_t h,enum hi3372_pcm_direction d)
 {
