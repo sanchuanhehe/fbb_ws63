@@ -2468,3 +2468,46 @@ bash "$r/replay.sh"
 ```
 
 上面 15 项清单摘要 1dcc9e7a51f2040b9c64a020027777a76ba99e3ab112ac233bdb3a49c446390b。
+
+### 2026-12-17　CURSOR 两角色签名候选与单窗冻结
+
+源码 b3c873e79。相对 CLAIM 的 d39872fbf，组合验证源入口短路径和播放
+游标计算。两边子项目均有 10 个源文件差异，含测试和独立的 309 诊断
+选位代码。构建选项逐项一致，不用本次结果归因单项优化。
+
+| 角色 | 签名应用 B | SHA-256 |
+|---|---:|---|
+| G305 | 1791488 | 2be7f60f2280569f9997563c1abfd7a632ece955b4d77e1ac6a6d98715eb732f |
+| T301 | 1791616 | faf2676b0c60b058104546caa783c0f94a4708f69726e74a89bba9dd368f85f4 |
+
+**离线通过。** 两端 ELF 中 rx_poll、audio_poll 的指令各自在签名应用
+唯一命中。前者取消原除法调用，后者在 G 0x25d8dc、T 0x25d95c 以周期比较
+跳过常规路径的除法。慢路径仍在。源读点及提交的局部控制流各拒绝 3 项反例。
+六条选定调用边仍为 976、480、480、912、784、672 B。FWPKG 两项、全体
+清单文件和扇区范围匹配。Session 替身在设备入口中止，未计为通信结果。
+
+**执行约束。** 只允许 G23121305／T23121301，先验证原 CLAIM 两端仍
+静止、镜像、复位历史、分区和尾扇区复读。生成并验证两端原应用恢复包。
+只写 [0x230000,0x3e6000)，逐板隔离启动并整区比对后再双端准入。
+身份或资源不符即止。只观察一次，重试 0，60 秒记录窗。正常加密，
+320 B／10 ms，4 MHz 周期 BODY，60 ms 缓存、2 ms 门槛、原时隙与 credit。
+两段源各名义 3000 ms，分别记录实际源跨度。比较两代期限、送达、
+消费和退场。要求每板新领取和接受均有样本，各两代来源和计数完整，
+无孤立投递与计数饱和。原质量判据独立，不得用观测覆盖代替。
+不接触方格、309 或 E310。没有 AUTO、RF 或独立 MIC 验收。
+
+归档在 artifacts/ws63-audio 下。relay-cursor-pair-20261217 中 pair.sh
+记录两条构建命令，复建另选目录。check.json 固定 ELF、FWPKG 和源差异。
+relay-cursor-window-20261217/build/plan.json 固定命令和条件，摘要
+9f3bd4413b2a02d58f58b5aeddae2ee3964dc00ae501affb2fecb31d9c4cc1a9。
+同目录 tools.sha256 的摘要为
+912ec3b58c49333085982f6706ded1c89ed89d165ed771d098839705f73b937c。
+离线复核如下。
+
+```bash
+a=artifacts/ws63-audio
+for d in "$a"/{relay-cursor-pair,build-host-relay-cursor-node1,build-host-relay-cursor-node2}-20261217
+do (cd "$d" && sha256sum --quiet -c SHA256SUMS)
+done
+bash "$a/relay-cursor-pair-20261217/review.sh"
+```
