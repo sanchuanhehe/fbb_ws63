@@ -1300,3 +1300,26 @@ ASan、UBSan 和泄漏检查 1849/1849、1851/1851 通过。未以此解释实�
 post.log、applied.diff、host/。core.diff 是试作，applied.diff 对应实际源码。
 在该目录运行 `python3 -B check.py` 重核前后数据。清单 29 项，摘要
 `e2ee83a69681aa5d76a6c91c9f0a8721fb475e76b93486bb52324ac94e4185ab`。
+
+### 2026-12-17　STOP 等待期间回调报错时封存本地尾帧结果
+
+原控制路径只在最初检查和成功分支推进尾帧。后端拒绝、sent 内报错或
+回调耗时超过 2 秒时，已交付未消费的帧确实被取消，但状态可能仍是
+STOPPING_DRAIN，完成时间为零且结果为成功。三个原始断言已分别复现。
+现在在控制失败出口记录原因并在取消后封存本地结束。保留已排空时刻。
+真实后端故障优先，单独发生的控制超时不改变已完成的本地消费结果。
+无静止回执时继续持有 TX，等原票退休后才能重新使用。未把本地清空
+计为 STOP 成功、RELEASE 或原生信用归还。
+
+主机默认池 10/10，Clang 1440 池与 CORE_SCAN 10/10。首轮 LSan 受
+ptrace 限制，GCC 额外的 sanitizer 构建遇到既有 audio_ssap.c:339
+转换告警。随后在本机使用 Clang ASan、UBSan、LSan 联合验证本修正及
+9f899ebb0 的实时时钟记录，15/15。未新增实板、射频或重启成功结论。
+未据此解释 PRESENCE 中已过播放期限的帧。证据均在 artifacts/ws63-audio。
+
+- stop-tail-sent-20261217 的 README.md 记录两次失败、复算与修正，
+  33 项清单 53190f10f54f52e2e01b6f395f0e3fbc99a776c07eed79acf59f819a6fe284b2。
+- stop-collect-sanitizers-20261217 的 131 项清单
+  522d28de0f7b5a36629d11c6b71b785b6522c6ede2a930a9705629e23ae185ae。
+  从仓库根将 host.sh、inputs.sha256 复制至新目录，以该目录为 q，
+  执行 `bash "$q/host.sh" && bash "$q/host.sh" run`。

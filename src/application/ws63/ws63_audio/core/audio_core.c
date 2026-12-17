@@ -899,6 +899,11 @@ static void control_poll(audio_context *c)
             ++c->generation;c->state=op==AUDIO_STOP?AUDIO_READY:AUDIO_DISCONNECTED;break;
         }
     } else if(quiet || c->backend_fault || op==AUDIO_STOP || op==AUDIO_RELEASE || r==AUDIO_E_TIMEOUT) {
+        /* A request or sent callback can fail after the initial drain check.
+         * As at poll entry, a backend fault overrides a finished tail. A
+         * later control timeout alone does not change its local result. */
+        if(op==AUDIO_STOP && (c->backend_fault || c->stop_status.phase!=AUDIO_STOP_TAIL_DONE))
+            c->stop_status.tail_result=r;
         if(r==AUDIO_E_TIMEOUT && !c->backend_fault) {
             core_fault_record(c,AUDIO_FAULT_CONTROL_TIMEOUT,r,t);c->backend_fault=AUDIO_E_TIMEOUT;
         }
@@ -908,6 +913,7 @@ static void control_poll(audio_context *c)
          * FAULTED + no cause and incorrectly substitutes STATE. This is a
          * reason latch, never a native retirement/cancellation certificate. */
         clear_receive(c,t,AUDIO_STOP_TRACE_FAULT);c->sync=AUDIO_SYNC_LOST;
+        if(op==AUDIO_STOP)stop_tail_empty(c,t);
     } else if(op==AUDIO_START) {
         /* Early receive copies cannot survive a rejected START. */
         clear_receive(c,t,AUDIO_STOP_TRACE_FAULT);

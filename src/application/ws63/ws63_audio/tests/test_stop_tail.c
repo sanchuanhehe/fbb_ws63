@@ -145,6 +145,23 @@ static void delayed_backend_and_deadlines(void)
     assert(f.core.stats.tx_used==1 && f.core.stats.credits==1 && status(&f).cancel_after==1);
     assert(audio_backend_tx_done(&f.core,tx.generation,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
     assert(audio_poll(&f.core)==AUDIO_OK && !f.core.stats.tx_used && f.core.stats.credits==2);
+
+    /* A fault reported during sent() has the same priority as one at poll
+     * entry. An independent control timeout cannot undo completed playout. */
+    for(unsigned fault=0;fault<2;++fault) {
+        setup(&f);assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+        assert(audio_submit(&f.core,tx,p,sizeof(p),f.time,&ticket)==AUDIO_OK);
+        frame(&f,1,1);f.hold_control=1;
+        assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+        f.time=f.core.next_playout;last=f.time;
+        assert(audio_poll(&f.core)==AUDIO_OK && status(&f).consumed==1);
+        ++f.time;
+        if(fault)f.fault_in_sent=1;else f.sent_delay_us=2000000;
+        assert(audio_backend_complete(&f.core,tx.generation,f.core.token,AUDIO_OK)==AUDIO_OK);
+        assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_FAULTED);
+        assert(f.last_control.result==(fault?AUDIO_E_DATA:AUDIO_E_TIMEOUT) && status(&f).tail_done_us==last);
+        assert(status(&f).tail_result==(fault?AUDIO_E_DATA:AUDIO_OK));
+    }
 }
 static void immediate_fault_and_borrows(void)
 {
@@ -207,6 +224,41 @@ static void retirement_before_sink(void)
         audio_stop_trace trace;
         assert(audio_backend_stop_trace(&f.core,s.generation,s.token,0,NULL,&trace)==AUDIO_OK);
         assert(trace.records==s.eligible && !trace.fault);
+    }
+}
+
+static void fault_while_retiring_stop(void)
+{
+    /* STOP has an outstanding formal RX copy when the worker releases its
+     * lock. A failed request has no TX certificate. A failure inside sent()
+     * follows an actual certificate and must not undo that retirement. */
+    for(unsigned i=0;i<3;++i) {
+        fixture f;setup(&f);audio_stream_handle tx,rx;uint32_t ticket;uint8_t p[320]={0};
+        assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+        assert(audio_submit(&f.core,tx,p,sizeof(p),f.time,&ticket)==AUDIO_OK);
+        frame(&f,10,1);
+        assert(f.received==1 && !sink_calls && f.core.stats.credits==1 && f.borrowed);
+        if(i==0)f.sent_delay_us=2000000;
+        else if(i==1)f.fault_in_sent=1;
+        else f.control_result=AUDIO_E_DATA;
+        audio_result reason=i==0?AUDIO_E_TIMEOUT:AUDIO_E_DATA;
+        assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+        audio_stop_status s=status(&f);
+        assert(f.core.state==AUDIO_FAULTED && f.last_control.type==AUDIO_EVENT_FAULT &&
+            f.last_control.result==reason && !s.completed_us && !s.channel_associated);
+        assert(s.eligible==1 && s.cancel_after==1 && !s.consumed && !s.expired && !f.core.stats.rx_used);
+        assert(s.phase==AUDIO_STOP_TAIL_DONE && s.tail_done_us==f.time && s.tail_result==reason);
+        audio_stop_trace_row row;
+        assert(audio_backend_stop_trace(&f.core,s.generation,s.token,0,&row,NULL)==AUDIO_OK &&
+            row.outcome==AUDIO_STOP_TRACE_CANCELLED && row.decision_us==s.tail_done_us);
+        if(i==2) {
+            assert(!s.native_quiet && !s.tx_retired_us && !f.sent && f.core.stats.credits==1);
+            assert(audio_backend_rearm(&f.core)==AUDIO_E_BUSY);
+            assert(audio_backend_tx_done(&f.core,tx.generation,ticket,AUDIO_E_CANCELLED)==AUDIO_OK);
+            assert(audio_poll(&f.core)==AUDIO_OK);
+        } else assert(s.native_quiet && s.tx_retired_us==f.time);
+        assert(f.sent==1 && f.last_sent_result==AUDIO_E_CANCELLED && f.core.stats.credits==2);
+        assert(audio_backend_rearm(&f.core)==AUDIO_OK && status(&f).tail_done_us==s.tail_done_us);
     }
 }
 
@@ -348,7 +400,7 @@ static void full_tail_trace(void)
 int main(void)
 {
     normal_and_restart();replacement_identity();delayed_backend_and_deadlines();
-    immediate_fault_and_borrows();retirement_before_sink();slow_sink_and_gaps();
+    immediate_fault_and_borrows();retirement_before_sink();fault_while_retiring_stop();slow_sink_and_gaps();
     rebuffer_wrap_and_missed_cursor();
     actual_failure_decisions();
     full_tail_trace();
