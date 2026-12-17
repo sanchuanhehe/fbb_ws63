@@ -3373,3 +3373,20 @@ done
 python3 -B "$d/bin_sites.py" | cmp - "$d/bin-receipts.json"
 python3 -B "$d/stack.py" | cmp - "$d/stack.json"
 ```
+
+### 2026-12-17　发送时钟偏差只提交一次
+
+保留 PRESENCE 的 4 笔未分组忙及 333 笔过期。PRESENCE T301 的
+0x2b2dd8 调用 audio_iob_collect_compare 后，0x2b2e04～0x2b2e0e
+还把完整的 40 B 偏差从临时槽复制到最后一项。比较函数在所有范围、
+相位及数值检查成功后才写结果。现在由现有串行所有者直接提交到
+record[2].deviation，保留原结构大小及失败前的最后记录。没有改动选组、
+取时次序、期限、无线参数、缓存或额度。未推断提前发布或中断等待缩减。
+
+主机 GCC 与 Clang ASan/UBSan 各 5/5，覆盖比较中途上界溢出、过期
+所有者、恢复及前后两种记录次序。未运行 LSan，未在本节点构建或部署。
+基线 09b0fc92c，证据 artifacts/ws63-audio/relay-deviation-host-20261217
+的 237 项清单 SHA-256 为
+144e9bdf671f7523f7167abf49b9309242ffbf3d14c1e399c159426ab5f4d551。
+复现时复制 host.sh 和 after.sha256 至新目录，再依次执行
+`bash host.sh gcc` 和 `bash host.sh clang`（从仓库根指定脚本路径）。

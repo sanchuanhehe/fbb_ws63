@@ -79,12 +79,14 @@ static __attribute__((noinline)) void source_clock_observe(ws63_service_timing *
 {
     ws63_source_clock_trace *t=&s->source_clock;
     if(t->attempts==UINT32_MAX){t->saturated=1;return;}++t->attempts;
+    /* The timing owner is serialized. Compare commits only on success, so
+     * a failed observation preserves the last complete record in place. */
+    ws63_source_clock_point *p=&t->record[2];
     audio_iob_collect_point current={s->choice.counter,s->choice.group.earliest_us,s->choice.group.latest_us,s->choice.group_start};
     audio_result r=(!t->active || t->parent!=parent || t->stream!=stream || t->group_ticks!=group_ticks)?AUDIO_E_STALE:
-        audio_iob_collect_compare(&t->origin,&current,t->group_ticks,&t->work);
+        audio_iob_collect_compare(&t->origin,&current,t->group_ticks,&p->deviation);
     if(r!=AUDIO_OK){++t->failed;t->bad_ticket=ticket;t->bad_result=r;return;}
-    ws63_source_clock_point *p=&t->record[2];
-    p->point=current;p->deviation=t->work;p->clock=s->clock;p->generated_us=generated;
+    p->point=current;p->clock=s->clock;p->generated_us=generated;
     p->receipt_before_us=receipt->before_us;p->receipt_after_us=receipt->after_us;
     p->observed_us=observed;p->ticket=ticket;
     if(!t->compared || p->deviation.lower_us<t->record[0].deviation.lower_us)t->record[0]=*p;

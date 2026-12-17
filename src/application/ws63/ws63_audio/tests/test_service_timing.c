@@ -247,6 +247,10 @@ int main(void)
         static uint8_t pcm[1440];
 #ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
         source_order_owner=&s.timing;
+        /* Keep the old scratch field for layout compatibility only. */
+        memset(&s.timing.source_clock.work,0xa5,sizeof(s.timing.source_clock.work));
+        unsigned char scratch[sizeof(s.timing.source_clock.work)];
+        memcpy(scratch,&s.timing.source_clock.work,sizeof(scratch));
 #endif
         assert(ws63_service_channel_submit(&s,1,1,pcm,sizeof(pcm),now+100000)==AUDIO_E_UNSUPPORTED);
         assert(ws63_service_channel_submit_origin(&s,1,1,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_OK && saved_window.counter==5);
@@ -278,6 +282,9 @@ int main(void)
             assert(point->ticket && point->generated_us==now-100 && point->point.counter==5);
             assert(point->deviation.lower_us<=point->deviation.upper_us && !point->deviation.phase_us);
         }
+        assert(!memcmp(scratch,&trace->work,sizeof(scratch)));
+        unsigned char records[sizeof(trace->record)];
+        memcpy(records,trace->record,sizeof(records));
         /* A stale owner is diagnostic failure only: original credit rejection
          * and the immutable selected group remain unchanged. */
         uint32_t assigned=s.timing.receipt_assigned;uint32_t saved_parent=s.timing.source_clock.parent;
@@ -286,6 +293,23 @@ int main(void)
         assert(trace->attempts==assigned+1 && trace->compared==3 && trace->failed==1 &&
             trace->bad_ticket==6 && trace->bad_result==AUDIO_E_STALE && saved_window.counter==5);
         s.timing.source_clock.parent=saved_parent;
+        assert(!memcmp(records,trace->record,sizeof(records)));
+        /* Reach compare with a valid owner. The first shifted bound fits but
+         * the second overflows, so no partial deviation may become visible. */
+        audio_iob_collect_point saved_origin=trace->origin;
+        audio_iob_collect_point *bad=&s.timing.source_clock.origin;
+        *bad=trace->record[2].point;
+        --bad->counter;
+        bad->start.coarse=(bad->start.coarse-trace->group_ticks)&AUDIO_RADIO_MASK;
+        bad->latest_us=UINT64_MAX;
+        assert(ws63_service_channel_submit_origin(&s,1,7,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_NO_CREDIT);
+        assert(trace->attempts==assigned+2 && trace->compared==3 && trace->failed==2 &&
+            trace->bad_ticket==7 && trace->bad_result==AUDIO_E_DATA && saved_window.counter==5);
+        assert(!memcmp(records,trace->record,sizeof(records)));
+        *bad=saved_origin;
+        assert(ws63_service_channel_submit_origin(&s,1,8,pcm,sizeof(pcm),now-100,now+100000)==AUDIO_E_NO_CREDIT);
+        assert(trace->attempts==assigned+3 && trace->compared==4 && trace->failed==2 &&
+            trace->record[2].ticket==8 && !memcmp(scratch,&trace->work,sizeof(scratch)));
         source_order_owner=NULL;
 #endif
 
