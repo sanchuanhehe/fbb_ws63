@@ -3808,3 +3808,17 @@ follow 和 hold 在整轮所有收发槽完全相等，包括没有 RF 观测的
 该检查不能区分变图时的行为。默认离线重放只读，不向板卡发送任何输入。
 仅本轮在场使用的 `--compare-once` 与原工具共用同一个一次性标记。
 密文正文无唯一匹配时，不把整帧不一致当作标签失败。
+
+#### RECEIPT 窗口已关闭
+
+实际比较次数已用完，禁止再次提交。以下命令只需 Python 3 和封存的媒体、
+退出两组证据，不连板，不复位、不烧写。check 查询原始失效分支，
+verify 还核对独立复读、代码标识和退出清单。输出的 snapshot_verified
+只表示故障隔离复核完整。正常 RELEASE 和媒体判据仍失败。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=$PWD/tools/ws63_audio:$PWD/$p
+python3 -B "$p/media_stages_exit.py" verify --receipt
+python3 -B -m unittest test_media_stages_exit test_retired_compare test_constant_map_witness
+```

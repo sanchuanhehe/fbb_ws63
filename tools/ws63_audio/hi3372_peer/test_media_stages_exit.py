@@ -207,7 +207,7 @@ class ClosedWindows(unittest.TestCase):
     def test_no_physical_reread(self):
         with patch.object(x,'check',side_effect=AssertionError('must stop before archive access')), \
              patch.object(o.g,'require_free_retired_probe',side_effect=AssertionError('offline only')):
-            for w in (x.STAGES,x.AC2,x.GUARD):
+            for w in (x.STAGES,x.AC2,x.GUARD,x.RECEIPT):
                 with self.subTest(w=w.out.name), self.assertRaisesRegex(ValueError,'sealed'):
                     x.reread(w)
 
@@ -239,6 +239,116 @@ class SealedStages(unittest.TestCase):
             self.assertTrue(x.verify()['snapshot_verified'])
             self.assertRaises(ValueError,x.reread)
 
+
+
+
+@unittest.skipUnless((x.RECEIPT.out/'SHA256SUMS').exists(),'requires the sealed RECEIPT exit')
+class ReceiptIsolation(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        x.check(x.RECEIPT)
+        uart,offset,_=o.t_window(x.RECEIPT.trial)
+        cls.u=uart[offset:]
+        cls.v=o.analyse(lambda k:o.read(x.RECEIPT.prior/(k+'.bin')),cls.u,ac2=True)
+
+    def reject(self,v,u):
+        with self.assertRaises(ValueError):
+            x._fault(v,ac2=True,guard=True,receipt_active=u)
+
+    def test_closed_exit(self):
+        with patch.object(subprocess,'Popen',side_effect=AssertionError('offline only')):
+            result=x.verify(x.RECEIPT)
+            self.assertTrue(result['quarantine'] and result['snapshot_verified'])
+            for k in ('normal_release','same_boot_reuse','media_pass','t_public_balanced','t_accounted'):
+                self.assertIs(result[k],False)
+            self.assertEqual((result['objects'],result['code_witnesses']),(46,2))
+            self.assertEqual((result['t_after_dispatch_cancelled'],result['t_cancelled_ticket'],
+                              result['t_cancelled_event']),(1,97,112))
+            for pin in ('RECEIPT_EXIT_SEAL','RECEIPT_PROGRAM','RECEIPT_READER'):
+                with patch.object(x,pin,'0'*64), self.assertRaises(ValueError):
+                    x.verify(x.RECEIPT)
+
+    def test_old_fault_gate_stays_failed(self):
+        with self.assertRaises(ValueError):
+            x._fault(self.v,ac2=True,guard=True)
+        with self.assertRaises(ValueError):
+            o.g.check_rx_base_retirement(x.RECEIPT.prior)
+        self.assertFalse(self.v['ws63']['fault_tx_final']['accounted'])
+        self.assertFalse(self.v['ws63']['fault_tx_final']['public_balanced'])
+
+    def test_public_build_call_edges(self):
+        import struct
+        p=o.profile(x.RECEIPT.trial)
+        m=p.build/'manifest.json'
+        self.assertEqual(o.sha(m),p.manifest)
+        files=o.get(m)['files']
+        self.assertEqual(files['ws63-audio.elf']['sha256'],p.elf)
+        symbols=p.build/'symbols.txt'
+        self.assertEqual(o.sha(symbols),files['symbols.txt']['sha256'])
+        expected={'evt_task_gle_iob_flush_and_free_txnode':0x34c130,
+                  'evt_task_gle_iob_free_tx_prog_queue':0x34ced4,
+                  'evt_task_gle_iob_tx_node_free':0x2909aa}
+        found=[(line.split()[-1],int(line.split()[0],16)) for line in symbols.read_text().splitlines()
+               if line.split() and line.split()[-1] in expected]
+        self.assertEqual(sorted(found),sorted(expected.items()))
+        # Inspect just the public executable section metadata and the two branch sites.
+        with o.iq._file(p.build/'ws63-audio.elf').open('rb') as f:
+            header=f.read(52)
+            self.assertEqual(header[:6],b'\x7fELF\x01\x01')
+            index,=struct.unpack_from('<I',header,32)
+            stride,=struct.unpack_from('<H',header,46)
+            f.seek(index+24*stride)
+            _,kind,flags,base,off,size=struct.unpack('<6I',f.read(24))
+            self.assertEqual((kind,flags&4,base,size),(1,4,0x339b98,0x235ea))
+            for site in (0x34c130+94,0x34ced4+44):
+                f.seek(off+site-base)
+                word,=struct.unpack('<I',f.read(4))
+                delta=((word>>21&1023)<<1 | (word>>20&1)<<11 | word&0xff000)-((word>>31)<<20)
+                self.assertEqual((word&0xfff,site+delta),(0xef,0x2909aa))
+
+    def test_cancellation_and_existing_gates(self):
+        from copy import deepcopy
+        cases=(('normal_release',True),('media_pass',True),('same_boot_reuse',True),
+               ('credit_tail.samples.after.pending',1),('credit_tail.samples.before.returns',66),
+               ('boundary.samples.local_stop_exit.authorized',0),('boundary.samples.peer_stop_exit.authorized',1),
+               ('boundary.samples.peer_stop_exit.in_flight',1),('methods.remote_stop',1),
+               ('fault_owners.both_cancelled',False),('terminal_loss.quarantine',False),
+               ('media_completions.conflict',0),('ws63_pools.txpd',1),('ws63.TX_LEDGER.0.returned',96),
+               ('ws63.TX_LEDGER.0.raw08',0),('ws63.fault_tx_final.record.cancelled',0),
+               ('ws63.fault_tx_final.accounted',True),('ws63.fault_tx_final.public_balanced',True),
+               ('ws63.fault_tx_final.cancelled_before_dispatch',1),('ws63.END.0.tx_error',96),
+               ('ws63.FAULT_SOURCE_RUN.0.generated',97),('tx_selection.samples.0.words.ctx',2))
+        for path,value in cases:
+            v=deepcopy(self.v)
+            d=v
+            keys=path.split('.')
+            for key in keys[:-1]:
+                d=d[int(key) if key.isdigit() else key]
+            self.assertNotEqual(d[keys[-1]],value)
+            d[keys[-1]]=value
+            with self.subTest(field=path):
+                self.reject(v,self.u)
+    def test_changed_ticket_or_return_source(self):
+        end=next(s for s in self.u.splitlines() if s.startswith(b'[AUDIOPCM] TX_RETIRE_BLOCK offset=96 '))
+        self.assertIn(b'008000fd',end)
+        cases=((b'pc=3460868 context=2',b'pc=3457426 context=2'),
+               (b'pc=3460868 context=2',b'pc=3460868 context=0'),
+               (b'context=2 samples=1',b'context=2 samples=2'),
+               (b'context=0 samples=96',b'context=0 samples=95'),
+               (b'or8=0 or10=128',b'or8=0 or10=0'),
+               (end,end.replace(b'008000fd',b'008000ff')),
+               (end,end.replace(b'008000fd',b'000000fd')),
+               (end,b''))
+        for i,(a,b) in enumerate(cases):
+            self.assertEqual(self.u.count(a),1)
+            with self.subTest(case=i):
+                self.reject(self.v,self.u.replace(a,b))
+    def test_ticket_coverage(self):
+        from collections import Counter
+        import tx_retire_track as track
+        rows=track.decode(self.u,dict(parent=1,source=1,epoch=1,handle=1),97)
+        self.assertEqual(Counter(r['flags'] for r in rows),{255:96,253:1})
+        self.assertEqual([i for i in range(14,113) if i not in {r['event'] for r in rows}],[20,24])
 
 if __name__=='__main__':
     unittest.main(verbosity=2)

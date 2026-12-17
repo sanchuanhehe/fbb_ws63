@@ -7040,3 +7040,11 @@ held-rx-priority.md。长期验收保持原门槛。
 398/600，补零 75 和 195。内容与重复各 0，原周期链验收失败，生命周期与
 资源静止通过。详见 native-tx-copy.md 及 relay-due-review-20261217/post.json。
 方格／309 互通和更高格式另计。M0～M5 未完成。
+
+2026-12-17 方格 G／309 T，固件 b1cd41058，执行 d3af1d68e。RECEIPT 一轮。
+G 接受 66、T 接受 97，均无正式有效回调或消费。T 的 53 个 324 B RXPD
+在原生入口均不合格。G 的在途尾项归还，T 96 项 UNCONFIRMED、1 项下交后
+取消。仅故障隔离独立复核通过。正常 STOP／RELEASE 仍失败。E310 同轮
+19 个 CRC24 有效带载视图，单次设备正文比较未唯一匹配，无法裁决 MIC。
+原始证据与复核见 hi3372-interop.md、coupler-rf-evidence.md 的 RECEIPT 小节。
+明文音频准入、双向交付、时延及长期恢复均未因此通过，M0～M5 继续。

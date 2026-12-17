@@ -11954,3 +11954,62 @@ SHA-256 `cf963423f9016b5a103493f6426420988ae744a1e66216d042afdae0d9becade`。
 独立 RF 仅取首个通过原条件的双路共同视图，不选次优结果。命令受理、TX 安全
 退休、正式交付和实际消费分开判断。启动、断链、清退、单次比较任何缺证不算通过。
 本节冻结前置条件，未将实板结果计入。
+
+### 2026-12-17 RECEIPT 唯一一次受保护互通及故障退场
+
+执行冻结 `9dde3f677`，309 固件源码 `b1cd41058`，方格 G 复用 GUARD 签名但重新
+安全启动。实读 309 应用区 [0x230000,0x3c8000)，写前、写后整区 SHA-256 依次为
+
+```text
+156bafc890e7f10693eb3510a4c19d9e242f0c5ed05f42b71f2249e3e21e9a48
+a74177ccdeede17cd26a1f2d8c2a7ef12377fa8446662b6dd6623357c0a9d24e
+```
+
+**实板失败，零重试。** 同一鉴权父链，组 8、槽 0、成员 162，两个路径就绪并
+进入 START。所测点相同 AES 模式，方格 H=0。309 在独立启动及本轮启动均返回
+自检字 3855（公开 17 B 向量）。这没有校验实包、实际引擎输入或长帧算法路径。
+
+|发送方向|本地源活动 µs|首末生成跨度 µs|生成／接受|对端有效回调／消费／补零|
+|---|---:|---:|---:|---:|
+|方格 G 到 309 T|661488|648672|66 / 66|0 / 0 / 0|
+|309 T 到方格 G|991575（首帧至停）|979756|99 / 97|0 / 0 / 0|
+
+未到稳态，无从按两端本地时钟推算时延。方格首个 A4 为 329 B，PB=TS=0、
+DLI 324、SDU 320，已交给传输接口。G 没有收到可用 A4。T 的 113 个 RXPD
+中 46 个原生合格、长度全为零，另有 14 个空 0x8001、50 个 324 B 0x8010、
+3 个 324 B 0x8008（均为掩码签名）。第 53 个描述符即事件 52 首次见非空，
+原值 0x80d0。11 对保护字段前后观察均可用、无变化，其中 5 对覆盖非空
+0x8010。原生入队为零。这一步已在应用回调与播放之前失败，尚未定位错误位。
+同轮 E310 条件样本和设备比较见 coupler-rf-evidence.md。
+
+**资源分账。** 方格父链断开原因 16。65 次先对齐，尾项在故障后归还，
+在途 1→0、全局额度 15→16，原完成序列有冲突。四个检查点授权位为
+1/1/1/0，丧失权限在本端 STOP 检查点之后。保留 A4／成员次序判据失败、
+stopped=0、released=0。309 全部 97 次写入、归还并取走，96 次
+UNCONFIRMED。ticket 97 在事件 112 下交之后取消，另两次源未交付给发送池。
+原分析仅对下交前取消建模，保留 public_balanced=false 和 accounted=false。
+独立检查回收上下文及返回地址，不能据此把末笔计成成功。T 侧 free=2，
+公开池、原生收发队列、TXPD、缓冲和在途中断计数均 0。G 故障取消、
+成员清单为空，独立复读 46 个状态及 2 个代码标识与原读一致，主核运行。
+只确认故障隔离，禁止复用该启动。正常 STOP、RELEASE、恢复均未通过。
+
+**复核。** 以下目录相对 `artifacts/ws63-audio/`。保留首次失败和只读复查。
+各行最后一列为该目录 SHA256SUMS 的 SHA-256。
+
+```text
+hi3372-media-receipt-20261217            f1d0bf3a31c397d8239209ea9d64eca1f213eb94360739fa6698867ea82c56bc
+hi3372-media-receipt-isolation-20261217  3e4609cfc6778625cebd3f3be6abac5a1ca8119c9f8d83da5bcb090462a8e9c9
+hi3372-media-receipt-result-20261217     cce6cbad454465a2b129776e305e2834251a28da81ba274f9ad949e7be35878c
+hi3372-media-receipt-setup-20261217      29efc1f91476318ebd60e958a799857f60046e32727aa6662c7a84e4c6a82694
+hi3372-media-receipt-iq-20261217         d625566ac1c66ec834669e242e728e722a16b4e7261540b12709a052672cf5b1
+```
+
+在仓库根目录执行下列离线复核。原 decode 预期退出 1。后者只核对封存的故障
+退出，结果对照 result 目录 paired.json 及 isolation-recheck.json。主机测试
+test_media_stages_exit、test_retired_compare、test_constant_map_witness 共 33 项通过。
+
+```sh
+F=tools/ws63_audio/hi3372_peer
+python3 -B "$F/media_observe.py" decode artifacts/ws63-audio/hi3372-media-receipt-20261217
+python3 -B "$F/media_stages_exit.py" verify --receipt
+```
