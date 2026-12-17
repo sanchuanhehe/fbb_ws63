@@ -399,7 +399,7 @@ static bool media_intercept_locked(uint16_t conn,const native_control_request *r
     }
     if (now<media.armed_us)media_clock.backward=1;
     if (media.generation!=state.generation || media.connection!=conn ||
-        attempt!=__atomic_load_n(&media_attempt,__ATOMIC_RELAXED) ||
+        attempt!=media_attempt ||
         now<media_issue_us || media.offered==UINT32_MAX) {
         ++media.failed;
         media.phase=MEDIA_CLOSED;
@@ -452,7 +452,7 @@ bool hi3372_control_media_arm(uint32_t generation,uint16_t conn,uint32_t timeout
         media_clock.arm_tcxo_us=tcxo;
         media.armed_us=now;
         media_issue_us=now;
-        __atomic_store_n(&media_attempt,0,__ATOMIC_RELAXED);
+        media_attempt=0;
         media.generation=generation;
         media.connection=conn;
         media.timeout_ms=timeout_ms;
@@ -477,10 +477,10 @@ bool hi3372_control_media_pristine_locked(uint32_t gen,uint16_t conn)
 bool hi3372_control_media_start_locked(uint32_t gen,uint16_t conn,uint64_t now,bool fresh)
 {
     uint32_t prior=fresh?1u:0u;
-    if (__atomic_load_n(&media_attempt,__ATOMIC_RELAXED)!=prior || now<media_issue_us ||
+    if (media_attempt!=prior || now<media_issue_us ||
         (fresh && media.seen) || !media_unused_locked(gen,conn))return false;
     media_issue_us=now;
-    __atomic_store_n(&media_attempt,prior+1,__ATOMIC_RELEASE);
+    media_attempt=prior+1;
     return true;
 }
 
@@ -611,9 +611,13 @@ bool hi3372_control_media_fault_closed_locked(uint32_t gen,uint16_t conn)
 static void control_method(uint8_t server,uint16_t conn,const native_control_request *request)
 {
 #ifdef HI3372_NATIVE_MEDIA
-    uint32_t attempt=__atomic_load_n(&media_attempt,__ATOMIC_ACQUIRE);
+    /* Use the same ACPU lock as publication. Do not hold it across either
+     * clock call. The bmic target has no lock-free atomic word builtins. */
+    unsigned sample_key=osal_irq_lock();
+    uint32_t attempt=media_attempt,hz=media_clock.hz;
+    osal_irq_restore(sample_key);
     bool irq=osal_in_interrupt();
-    uint64_t now=irq?0:hi3372_media_now_us();
+    uint64_t now=irq?0:systick_us(hz);
     uint64_t tcxo=irq?0:uapi_tcxo_get_us();
 #endif
     unsigned key=osal_irq_lock();

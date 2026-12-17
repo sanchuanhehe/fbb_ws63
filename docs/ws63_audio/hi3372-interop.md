@@ -11214,3 +11214,41 @@ bash "$p/check_peer_control.sh" "$(mktemp -d)/control"
 PYTHONPATH="tools/ws63_audio:$p" python3 -B -m unittest discover -s "$p" -p 'test_*.py'
 bash artifacts/ws63-audio/hi3372-ccm-dual-result-20261216/evaluate.sh check
 ```
+
+### 2026-12-17　方格 ACPU 的 START 与移除次序，SDK 实际链接
+
+**构建。** 起点 51bb3c2a6，含 dabce7b2a。首次在 `checked/build.log`
+的 peer_source_identity.c:458 因 `-Werror,-Watomic-alignment` 退出。
+该配置向编译器声明的无锁上限为 0，无法直接采用 4 B 原子内建函数。
+在同一个 ACPU 连接锁内取尝试次数与频率，解锁后读钟，提交前持锁核对。
+只影响本机方法处理，不改变 IOB 封装、保护和时隙。保留所有编译警告检查。
+原命令见 build.sh，实际修正见 locked.patch。该源 SHA-256 为
+`806645c8c9c746ec8b605c55491dd008f8aa284dc31d5029c6739937527a2a39`。
+
+**新 ELF 静态检查。** 0x70063412～24 锁、读次数和频率、解锁；
+0x70063438 读时；0x7006344e 重新上锁，0x700635e8/ec 比较次数。
+首次和再发分别在 0x7005a7c2、0x7005aae2 调方格侧发布检查。
+STOP 失败 0x7005a4c2、常规退出 0x7005a4e0 经同一个尾跳转调用取消。
+路径移除 0x7005a4ee，失败经 0x7005a51c、0x7005a528 返回，跳过
+0x7005a4fa 的 RELEASE 和 0x7005a502 的成员回收。
+
+相对 hi3372-a4-first-sdk-20261217，SDK 输入一致，覆盖文件只变动
+peer_configure.c 和 peer_source_identity.c/.h。A4 记录移到 0x60006ef8，
+不能沿用旧部署的读点。新清单、调度入口和签名内正文均核对通过。
+主机控制脚本通过，116 份二进制输出与上述无锁版主机试验完全一致。
+
+|demo_bmic_rx，未烧录|SHA-256|
+|---|---|
+|ELF|383e86e0851fdbe967670f9f3842c5d11caf406666e03f010b7e914932327813|
+|签名应用|1b87eb542972af1442f8dfcee6f2d5314c694f2dc0e2e56a84e5cd1f876388d5|
+|273 项清单|a6f3366c7e2d88af6f3a9795c80a8be686e0dff515a91d6009e040cf3131cc2b|
+
+没有增加实板或 IQ 窗口。此项不提供在役独立 MIC 结果。复核和另目录构建如下。
+
+```sh
+r=artifacts/ws63-audio/hi3372-media-boundary-sdk-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$r/verify.py" | cmp - "$r/verified.json"
+out=$(mktemp -d artifacts/ws63-audio/hi3372-media-check-XXXXXXXX)
+sed "s|$r/locked |$out/locked |" "$r/locked.sh" | bash
+```
