@@ -3122,96 +3122,6 @@ python3 -B "$c/body_direction_ledger.py" "$c" --tx-frontier --split-clock-sample
 python3 -B "$v/witnesses.py" | cmp - "$v/witnesses.json"
 ```
 
-### 2026-12-17　BIN 两端 SDK 核验
-
-**构建通过，未部署。** 278956dedea4ed3757181cb119e556dc73288042。
-沿用 PRESENCE 两条 build_audio.py 命令，仅改输出名。两端均复查 SDK 清单、
-Controller 归档各成员内容、ELF、签名及 FWPKG 内的两个文件、地址、长度与校验。
-对比实板前版，只变动 ws63_native_work.c 和两份测试。两份候选和所有分析均在
-artifacts/ws63-audio/。保留现有两块板的 PRESENCE，未用本次构建覆盖回读。
-
-|项目|node1 对应 305 G|node2 对应 301 T|
-|---|---|---|
-|ELF SHA-256|20ddd66dae8902909f52a52c6823eb3465f070cc7061ce19e1ba1d0034486b2c|8dd1a5819312ab7cb5693bd296403b869c69742849904cc5992a99c056d62689|
-|签名应用 SHA-256|76b17c4d37a918f18b5d5953a5b24c0f192f9470d0dc2a5f447cebbf69553203|0a0dc262dd96c30df7d04bf425be2d440191fe8274b0a5cefde26cda91108448|
-|FWPKG SHA-256|099a05307ad28e5b3690ce0fd5e809a7fe1df3a7803452736f9707811cb279c7|37f4a4a828274d0d66a4ff5f10155fe88f663a6935aa4d973828a22982ebb818|
-|source_distribution_finish 入口|0x2a5c28|0x2a5ca8|
-|预检写入、累加读回|0x2a5dc0、0x2a5e1c|0x2a5e40、0x2a5e9c|
-
-两个入口各 606 B 指令已按 ELF 装载段、签名及反汇编复核。预检中内联一次
-分桶，更新循环通过 lbu 使用同一下标。原函数 518 B 和独立分类函数 88 B
-合计也是 606 B。函数自身栈帧从 128 B 降至 80 B，未发现追加压栈。
-此前优化的 audio_ws63_host_flush_submissions 保持 518 B，签名内容逐字节相同。
-比较脚本从上次的“扫描实现发生变化”改为要求本次扫描实现长度和字节完全一致，
-见 retain_scan.py、prior-stack-check.txt。未改变板端或交付判据。
-
-每端可比 60 条路径不变，各有 24 条未闭合。增量 .su 各 3 和 2 份。
-音频 SRAM 输入段 184804 B，其中可写 177820 B，未增加。不能由局部栈帧
-下降推定任务峰值下降，或把首次超时、接收准入、播放过期及 4 MHz 高格式
-列为已修复。未追加因果相同的板测或 IQ。下一次评估应分别检查当前源退出
-之后的 Host 余段和下一次唤醒，不将更早已完成的发送计入收益。
-
-|证据目录|项数|SHA256SUMS 的 SHA-256|
-|---|---|---|
-|build-host-relay-bin-node1-20261217|1442|a57cf508176cd373e754641bcc1c75ae85166793fdd84d71d00d613fc13f22bb|
-|build-host-relay-bin-node2-20261217|1441|c01f3e1014052d9ab2e5e470348de1079ba60ff8a1d2a6e5c2db12a6c7964d9b|
-|relay-bin-sdk-20261217|43|6512a6879593c656248707ebd1ac91306f763ae7037ecf3f53568b0262ad0381|
-
-构建原命令与次序见 pair.sh。pin.py 还要求源码身份、原回读和未用目录，
-原地重建将被拒绝。以下离线复核命令只需原件和 Python 3。
-
-```sh
-a=artifacts/ws63-audio
-d=$a/relay-bin-sdk-20261217
-for i in "$d" "$a"/build-host-relay-bin-node[12]-20261217; do
-    (cd "$i" && sha256sum --quiet -c SHA256SUMS) || exit 1
-done
-python3 -B "$d/bin_sites.py" | cmp - "$d/bin-receipts.json"
-python3 -B "$d/stack.py" | cmp - "$d/stack.json"
-```
-
-### 2026-12-17　区分选组失败与发布过期，消除重复分桶
-
-**实板原判不变。** 复查 PRESENCE 封存 T301 的 ELF、签名及回读。UART 第
-902/953 行各 2 笔 busy。按代次差分，第 903/954 行两段复制前拒绝 66/69，
-发布临界区超时撤回 4/0，恰好覆盖发布端 70/69。前者的 4 笔 busy 属 SELECT
-未分组，后者的 4 笔撤回属于 333 笔过期。两者不能相互代换，没有这 4 个
-busy 票据对应的原始选窗记录。保留两个时间边界和首代切换守卫的区分缺口。
-依据为 relay-presence-outcome-20261217/review.md，SHA-256
-ae6ed45b82a0a417946c42cf6924c43b4f337565c77ac0f4848cfa4b604cc104。
-
-**实装指令和计数推导。** G/T 的 jobs 和 complete 分别为 299+300、287+289，
-四段均无 partial、invalid 或 saturated。原分桶调用点 G 为 0x2a5dc4 和
-0x2a5e18，T 为 0x2a5e44 和 0x2a5e98。每次 6 段预查和 6 段提交按同一时间分桶。
-因此 14100 次中有 7050 次重复，未单独计时。双端函数已对照实读镜像，旧栈帧
-均为 128 B。复算目录 relay-presence-distribution-20261217 的清单 SHA-256
-f166ff5679988ffc330d84df14ecd6a48999effb1724ec9fdc2e86d5da4db698。
-
-**实现。** 在 ws63_native_work.c 的 source_distribution_finish 仅于本次
-调用保存 6 个分桶索引。更新前仍检查全段时间、计数和累加上限。末段失败时，
-前五段也不累加。无新增读钟、锁、全局存储或回调。源任务的 host_exit_us
-在此之前已记，非空唤醒跟踪的另一个退出读点和 dirty 唤醒可能在此之后。
-不能据此推断本笔提交更快或交付率提高。时隙、参数协商和媒体策略未动。
-
-**主机。** GCC 及 Clang ASan/UBSan/LSan 各 53/53。覆盖 0、各桶上下界、
-跨 32 位间隔、末段累加和桶溢出、Host 领取、取消及额度。原 GCC 在包含
-生产 C 的模型中遇到两处 -Wshadow，仅重命名夹具回调及其参数，未改告警。
-Clang 沙箱内 LSan 因 ptrace 中止，完整检查在本机通过。原日志保留。
-此提交未做新 SDK 或板测。相对于 1ebe0b9a0 的源补丁及首轮日志见
-relay-bin-host-20261217，364 项清单 SHA-256
-aeea4e6b93c57f064524d2cef3028e1063839cf22f6aa666425d97f55c3c49c6。
-以下均从仓库根运行，重建使用新目录，不写入证据原件。
-
-```sh
-a=artifacts/ws63-audio
-d=$a/relay-presence-distribution-20261217
-python3 -B "$d/replay.py" | cmp - "$d/ledger.json"
-p=$a/relay-bin-host-20261217
-out=$(mktemp -d "$a/rebuild-distribution.XXXXXXXX")
-cp "$p/host.sh" "$p/replay.sh" "$p/source.sha256" "$out/"
-for cc in gcc clang; do bash "$out/host.sh" "$cc" && bash "$out/replay.sh" "$cc" || exit 1; done
-```
-
 ### 2026-12-17　ADJACENT 两端第一次超过发送截止的区间
 
 复用 f11ce763d 的一次 4 MHz 实板失败，未重跑。下表每票仅计首个超时点。
@@ -3372,4 +3282,94 @@ for d in "$c" "$v" "$a/relay-presence-window-20261217"; do (cd "$d" && sha256sum
 python3 -B "$v/post.py" | cmp - "$v/post.json"
 python3 -B "$c/body_direction_ledger.py" "$c" --tx-frontier --split-clock-sample | cmp - "$v/split.json"
 python3 -B "$v/witnesses.py" | cmp - "$v/witnesses.json"
+```
+
+### 2026-12-17　区分选组失败与发布过期，消除重复分桶
+
+**实板原判不变。** 复查 PRESENCE 封存 T301 的 ELF、签名及回读。UART 第
+902/953 行各 2 笔 busy。按代次差分，第 903/954 行两段复制前拒绝 66/69，
+发布临界区超时撤回 4/0，恰好覆盖发布端 70/69。前者的 4 笔 busy 属 SELECT
+未分组，后者的 4 笔撤回属于 333 笔过期。两者不能相互代换，没有这 4 个
+busy 票据对应的原始选窗记录。保留两个时间边界和首代切换守卫的区分缺口。
+依据为 relay-presence-outcome-20261217/review.md，SHA-256
+ae6ed45b82a0a417946c42cf6924c43b4f337565c77ac0f4848cfa4b604cc104。
+
+**实装指令和计数推导。** G/T 的 jobs 和 complete 分别为 299+300、287+289，
+四段均无 partial、invalid 或 saturated。原分桶调用点 G 为 0x2a5dc4 和
+0x2a5e18，T 为 0x2a5e44 和 0x2a5e98。每次 6 段预查和 6 段提交按同一时间分桶。
+因此 14100 次中有 7050 次重复，未单独计时。双端函数已对照实读镜像，旧栈帧
+均为 128 B。复算目录 relay-presence-distribution-20261217 的清单 SHA-256
+f166ff5679988ffc330d84df14ecd6a48999effb1724ec9fdc2e86d5da4db698。
+
+**实现。** 在 ws63_native_work.c 的 source_distribution_finish 仅于本次
+调用保存 6 个分桶索引。更新前仍检查全段时间、计数和累加上限。末段失败时，
+前五段也不累加。无新增读钟、锁、全局存储或回调。源任务的 host_exit_us
+在此之前已记，非空唤醒跟踪的另一个退出读点和 dirty 唤醒可能在此之后。
+不能据此推断本笔提交更快或交付率提高。时隙、参数协商和媒体策略未动。
+
+**主机。** GCC 及 Clang ASan/UBSan/LSan 各 53/53。覆盖 0、各桶上下界、
+跨 32 位间隔、末段累加和桶溢出、Host 领取、取消及额度。原 GCC 在包含
+生产 C 的模型中遇到两处 -Wshadow，仅重命名夹具回调及其参数，未改告警。
+Clang 沙箱内 LSan 因 ptrace 中止，完整检查在本机通过。原日志保留。
+此提交未做新 SDK 或板测。相对于 1ebe0b9a0 的源补丁及首轮日志见
+relay-bin-host-20261217，364 项清单 SHA-256
+aeea4e6b93c57f064524d2cef3028e1063839cf22f6aa666425d97f55c3c49c6。
+以下均从仓库根运行，重建使用新目录，不写入证据原件。
+
+```sh
+a=artifacts/ws63-audio
+d=$a/relay-presence-distribution-20261217
+python3 -B "$d/replay.py" | cmp - "$d/ledger.json"
+p=$a/relay-bin-host-20261217
+out=$(mktemp -d "$a/rebuild-distribution.XXXXXXXX")
+cp "$p/host.sh" "$p/replay.sh" "$p/source.sha256" "$out/"
+for cc in gcc clang; do bash "$out/host.sh" "$cc" && bash "$out/replay.sh" "$cc" || exit 1; done
+```
+
+### 2026-12-17　BIN 两端 SDK 核验
+
+**构建通过，未部署。** 278956dedea4ed3757181cb119e556dc73288042。
+沿用 PRESENCE 两条 build_audio.py 命令，仅改输出名。两端均复查 SDK 清单、
+Controller 归档各成员内容、ELF、签名及 FWPKG 内的两个文件、地址、长度与校验。
+对比实板前版，只变动 ws63_native_work.c 和两份测试。两份候选和所有分析均在
+artifacts/ws63-audio/。保留现有两块板的 PRESENCE，未用本次构建覆盖回读。
+
+|项目|node1 对应 305 G|node2 对应 301 T|
+|---|---|---|
+|ELF SHA-256|20ddd66dae8902909f52a52c6823eb3465f070cc7061ce19e1ba1d0034486b2c|8dd1a5819312ab7cb5693bd296403b869c69742849904cc5992a99c056d62689|
+|签名应用 SHA-256|76b17c4d37a918f18b5d5953a5b24c0f192f9470d0dc2a5f447cebbf69553203|0a0dc262dd96c30df7d04bf425be2d440191fe8274b0a5cefde26cda91108448|
+|FWPKG SHA-256|099a05307ad28e5b3690ce0fd5e809a7fe1df3a7803452736f9707811cb279c7|37f4a4a828274d0d66a4ff5f10155fe88f663a6935aa4d973828a22982ebb818|
+|source_distribution_finish 入口|0x2a5c28|0x2a5ca8|
+|预检写入、累加读回|0x2a5dc0、0x2a5e1c|0x2a5e40、0x2a5e9c|
+
+两个入口各 606 B 指令已按 ELF 装载段、签名及反汇编复核。预检中内联一次
+分桶，更新循环通过 lbu 使用同一下标。原函数 518 B 和独立分类函数 88 B
+合计也是 606 B。函数自身栈帧从 128 B 降至 80 B，未发现追加压栈。
+此前优化的 audio_ws63_host_flush_submissions 保持 518 B，签名内容逐字节相同。
+比较脚本从上次的“扫描实现发生变化”改为要求本次扫描实现长度和字节完全一致，
+见 retain_scan.py、prior-stack-check.txt。未改变板端或交付判据。
+
+每端可比 60 条路径不变，各有 24 条未闭合。增量 .su 各 3 和 2 份。
+音频 SRAM 输入段 184804 B，其中可写 177820 B，未增加。不能由局部栈帧
+下降推定任务峰值下降，或把首次超时、接收准入、播放过期及 4 MHz 高格式
+列为已修复。未追加因果相同的板测或 IQ。下一次评估应分别检查当前源退出
+之后的 Host 余段和下一次唤醒，不将更早已完成的发送计入收益。
+
+|证据目录|项数|SHA256SUMS 的 SHA-256|
+|---|---|---|
+|build-host-relay-bin-node1-20261217|1442|a57cf508176cd373e754641bcc1c75ae85166793fdd84d71d00d613fc13f22bb|
+|build-host-relay-bin-node2-20261217|1441|c01f3e1014052d9ab2e5e470348de1079ba60ff8a1d2a6e5c2db12a6c7964d9b|
+|relay-bin-sdk-20261217|43|6512a6879593c656248707ebd1ac91306f763ae7037ecf3f53568b0262ad0381|
+
+构建原命令与次序见 pair.sh。pin.py 还要求源码身份、原回读和未用目录，
+原地重建将被拒绝。以下离线复核命令只需原件和 Python 3。
+
+```sh
+a=artifacts/ws63-audio
+d=$a/relay-bin-sdk-20261217
+for i in "$d" "$a"/build-host-relay-bin-node[12]-20261217; do
+    (cd "$i" && sha256sum --quiet -c SHA256SUMS) || exit 1
+done
+python3 -B "$d/bin_sites.py" | cmp - "$d/bin-receipts.json"
+python3 -B "$d/stack.py" | cmp - "$d/stack.json"
 ```
