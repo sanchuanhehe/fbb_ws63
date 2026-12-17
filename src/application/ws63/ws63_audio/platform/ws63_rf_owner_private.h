@@ -24,7 +24,10 @@ static volatile uint8_t rf_wait;
  * before all parent copies have been erased. */
 typedef struct { uint32_t para_map; const uint8_t *text; } receipt_args;
 static const at_para_parse_syntax_t receipt_syntax[] = {{
-    .type=AT_SYNTAX_TYPE_STRING,.last=true,.attribute=AT_SYNTAX_ATTR_MAX_LENGTH,
+    /* The normal string parser folds the argument to upper case unless
+     * FIX_CASE is set. Keep the single-use lower-case comparison exact. */
+    .type=AT_SYNTAX_TYPE_STRING,.last=true,
+    .attribute=AT_SYNTAX_ATTR_MAX_LENGTH|AT_SYNTAX_ATTR_FIX_CASE,
     .entry.string.max_length=128,.offset=offsetof(receipt_args,text)
 }};
 static int rf_claim(int expire,uint64_t now)
@@ -149,7 +152,7 @@ void ws63_rf_proof_retire(void)
     rf_ready=0;rf.closed=1;
     uint64_t now=uapi_tcxo_get_us();
     int ok=rf.eligible && !rf.error && now && now<=UINT64_MAX-UINT64_C(1800000000);
-    if(ok)ok=uapi_at_cmd_table_register(receipt_cmd,1,0)==ERRCODE_SUCC;
+    if(ok)ok=uapi_at_cmd_table_register(receipt_cmd,1,sizeof(receipt_args))==ERRCODE_SUCC;
     if(ok) {rf.until=now+UINT64_C(1800000000);rf_wait=1;}
     else (void)ws63_rf_compare(&rf,NULL,now);
     osal_printk("[AUDIOCTRL] RF_RECEIPTS version=1 used=%u eligible=%u checked=%u selected=%u unchanged=%u over2ms=%u error=%u ready=%u irq=0\r\n",
