@@ -3024,3 +3024,37 @@ group 和 next_opening 的区间。单包准入已验证周期等于组间隔。
   10/10。隔离环境中 LeakSanitizer 无法跟踪线程的首次运行也留存。复现用
   bash artifacts/ws63-audio/relay-adjacent-sdk-20261217/host-check.sh plain
   及相同命令末参 sanitize。本节未判双端 SDK 或实板性能。
+
+### 2026-12-17　ADJACENT 双 WS63 4 MHz 单窗口冻结
+
+只验证同一份回执内相邻组计算短路。源码 6412c3a5bdcb1bb4c4a666a0c6e13c2ad5fa2a57。
+证据根目录为 artifacts/ws63-audio/。两次 SDK 构建在
+build-host-relay-adjacent-node{1,2}-20261217。G305 和 T301 的签名摘要依次为
+03f747ee4771083d6eeba9d1f37d55a448f2fcb6f2fe407a864d2d9305b81fb2、
+ba57100b3cafe8736836908177edfc6b2c5751d77486272f40a4ec49b45a2d96。
+两个 FWPKG、ELF、签名与旧版整区 SHA 绑定在下列计划和 SDK 核查中。
+首次归档检查在成员 45 停止，见 relay-adjacent-sdk-20261217/initial。
+archive-review.json 复核 245 项，除索引时间外仅有 14 个 ar 头中权限
+100644→100600，正文、索引内容和填充均相同。后续 check.py 固定差异集合。
+
+同目录 stack.py 要求人工复核，原退出状态保留。两端各 60 条有值的路径
+只有 tx_collection_arithmetic 从 960 增至 976 B。目标函数在
+0x25fbc8 和 0x25fc48 的签名指令均为 112 B 栈帧，原为 96 B。两端代码或
+只读段各增 236 B，静态 SRAM 输入 184804 B 不变。增量构建 node2 只保存
+2 个 .su，另 100 个未配对，不能把 node1 报告计为 node2。实机前可复算
+python3 -B artifacts/ws63-audio/relay-adjacent-sdk-20261217/manual-review.py。
+ENTRY_IRQ 的 Host 观测峰值 4244/3960 B。结合 16 B 增量可进入一次有界
+测量。仍有每端 24 条未闭合路径及中断、ROM 边界，需实测 8192 B 栈、
+峰值不超过 7168 B 且无溢出。没有最坏值证明。
+
+relay-adjacent-window-20261217/build/plan.json 的 SHA-256 固定为
+a80033b1d778aa2158fbab8cade7b87dea861f14d5fcb62b71280a3cb3708e85。
+复现及冻结顺序见 relay-adjacent-operator-review-20261217/README.md。
+五个入口静态复核、149 项工具身份及截断在设备会话前的预演通过。
+仅 23121305 G／23121301 T 各自 [0x230000,0x3e6000) 的应用区。
+先核前一窗口资源、整区和末扇区复读、备恢复包，再逐板写入与完整回读。
+一轮零重试，60 秒观察，每端两段各 300 格名义 3 秒。加密 320 B/10 ms，
+保留时隙、时间轴、2 ms、缓存、信用、看门狗及原准入。无方格、309 或 E310。
+按原 control、两代正式回调、内容、消费、补零、取消和资源核验。额外核查
+原有 Host 入口 IRQ 覆盖及同一回执的相邻组可达性。单轮不能断定性能因果，
+原始判据失败仍保留。当前仅冻结，尚未操作设备。
