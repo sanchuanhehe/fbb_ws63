@@ -3632,3 +3632,17 @@ WS63 操作或 IQ 窗口。每次读取先对比，差异立即结束并尝试�
 `python3 -B "$p/media_stages_exit.py" verify` 仅离线核对二次板读、原始回执和
 独立探针日志。成功只说明两次观测点一致。原始严格失败、正常释放未完成、
 禁止同启动复用三项保持不变。
+
+### 原厂协商的 AC2 读点
+
+`ac2_evidence.py` 只在独立 AC2 方案中使用。复用 ccm_selector 的 G 成员、
+T 的 v2 及逐笔解析，输入为同一事务已验的 UART、配对回执、归属和有效读点。
+要求真实 1c07、默认管理能力、配对鉴权、AC2/HA2 和全保护。
+完整有效的双读和逐笔匹配才给肯定结果。未归属的零值没有 AES 通过含义。
+G 没有报告 KDF，独立 MIC 和硬件实际选择的描述符须另验。
+不改变 AC1 判据，无设备、构建或采样操作。Python 3 从仓库根运行模拟用例。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+PYTHONPATH=tools/ws63_audio:$p python3 -B "$p/test_ac2_evidence.py" -v
+```
