@@ -3565,3 +3565,34 @@ UART0 为 115200。格式检查在读取字节前退出，未改端口、未发�
 程序异常，主机的串口设置也不能解释复位。配置不符的窗口不重试。
 relay-pairs-post-guard-uart-20261228/ 清单
 3fffe74e9260cd46b974f89da6f05c8abfb722778a8a4c588076ad2400d2d833。
+
+#### 2026-12-28 · 固定对端失败后的发现所有权
+
+在 PAIRS 新写入前就终止的原窗口仍为 FAIL，没有新 PCM 数据。本节只处理
+旧 DUE 发现路径。证据均在 artifacts/ws63-audio/。relay-due-owner-ap1-20261228/
+首读缺少调试器占用期间的证明。后续 relay-due-discovery-ap1-20261228/
+（清单 a9a8834f81ad045df7adb5cf0e50d6145dec0fb46e07df54f3009ccbe5c47005）
+保留运行中 AP1、前中后占用及原始记录。301 三点 stage=98，扫描活动位 0。
+305 在首点 stage=99、未附着、无父连接和下线通知、watch=1，扫描活动位 1，
+stop=0，按约定停读。未复位，未写内存。缓存侧快照不构成完整静止证明。
+
+relay-due-failed-scan-review-20261228/ 对照了原 DUE 的 ELF 和控制流。
+未建立过连接时等不到正常 DISCONNECTED。原厂停扫接口最多处理扫描，
+不会退休应用的 SSAP watch。旧 305 未解除隔离，不将空闲连接槽计成清退。
+
+本次修改限默认固定地址、加密、首次配对、4 MHz relay ready 优先的单次夹具。
+audio_control.c 只在确认发现已启动、从未接到连接事件且仍持有同代 watch
+时接管发现超时退场。G 等停扫成功，T 等待停播、移除两次成功，广播终结
+不能代替回执。原 Host 复核状态和借用后才清退未绑定的 watch。每一步沿用
+2 s 响应保护。外来、迟到或冲突事件阻止本分支报告成功。阶段 99 和原失败
+不变。DISCOVERY_CLEANUP 的 phase 4/6 只表示接口调用，11 表示阻塞。
+确认回收须同时见到同代 PREBIND_RETIRED、PARTIAL_CONTROL_RETIRED
+（conn=65535、acquired=0）和 phase=12 status=0 watch=0。
+
+复现用 cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-fixed -DCMAKE_BUILD_TYPE=Debug，
+cmake --build /tmp/ws63-fixed -j4 后运行 ctest --test-dir /tmp/ws63-fixed --output-on-failure。
+relay-idle-cleanup-host-20261228/ 清单
+6b07e177572222d7036a60e6c0ca17e77654b33e4f0cd9891c50d4e3f8aa5232。
+GCC 1892/1892，Clang ASan/UBSan 新增两例通过，未执行 LSan。
+六组排除配置的主机目标文件逐字节相同。SDK 签名尺寸、栈、真实回执及
+4 MHz 无线性能仍需独立验证。没有改变时隙、缓存、credit 或性能门槛。

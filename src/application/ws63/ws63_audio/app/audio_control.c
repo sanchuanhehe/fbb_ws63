@@ -61,6 +61,17 @@ enum { ACQUIRED_SSAP=1,ACQUIRED_CATALOG=2,ACQUIRED_PROPERTIES=4,
 static unsigned attempt_acquired;
 static unsigned fault_control_retired;
 static unsigned pcm_watch;
+#if defined(WS63_AUDIO_PCM_BODY_PSK4M) && defined(WS63_AUDIO_PCM_RELAY_READY_PRIORITY) && \
+    defined(WS63_AUDIO_PCM_SECURE) && defined(WS63_AUDIO_PARENT_FRESH_PAIR) && \
+    defined(WS63_AUDIO_PARENT_AUTH) && defined(WS63_AUDIO_SERVICE_CHANNEL) && defined(WS63_AUDIO_SERVICE_PROPERTIES) && \
+    !defined(WS63_AUDIO_PCM_RECOVERY) && !defined(WS63_AUDIO_DEVICE_DISCOVERY) && \
+    !defined(WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES) && !defined(WS63_AUDIO_QUERY_RESPONDER) && \
+    !defined(WS63_AUDIO_VENDOR_INSTALL) && !defined(WS63_AUDIO_PEER_DISCOVERY)
+/* Single-boot, fixed-address encrypted relay fixture only. The discovery
+ * callbacks carry no attempt token, so never rearm this owner. */
+#define WS63_FIXED_DISCOVERY_TIMEOUT
+#include "audio_discovery.h"
+#endif
 #ifndef WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES
 #define WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES 2,0x63,0,0,0,WS63_AUDIO_CONTROL_NODE
 #endif
@@ -206,7 +217,13 @@ static struct {
     unsigned enable,found,seek_stopped,connected,info,server_info,discovery,services,down;
     errcode_t enable_status,info_status,discovery_status;
     uint16_t conn_id,mtu; sle_addr_t peer;
+#ifdef WS63_FIXED_DISCOVERY_TIMEOUT
+    uint8_t discovery_phase;
+#endif
 } mailbox;
+#ifdef WS63_FIXED_DISCOVERY_TIMEOUT
+_Static_assert(sizeof(mailbox)==60,"Discovery state must fit the existing mailbox");
+#endif
 static unsigned stage,method_done,method_ok,bound;
 #ifdef WS63_AUDIO_PCM_SESSION
 static unsigned reported_down;
@@ -346,6 +363,42 @@ static void control_timing_report(void)
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
 static void fault_pool_observation(unsigned final);
+#ifdef WS63_FIXED_DISCOVERY_TIMEOUT
+enum { FIXED_NEW,FIXED_STARTING,FIXED_ACTIVE,FIXED_DISARMED,
+       FIXED_STOP,FIXED_WAIT_STOP,FIXED_REMOVE,FIXED_WAIT_REMOVE,FIXED_DRAIN,
+       FIXED_RETIRING,FIXED_CONFLICT,FIXED_FAILED,FIXED_DONE,FIXED_BLOCKED };
+/* Called with interrupts locked. A late or foreign connection disarms this
+ * path even if it would be filtered out of the application's mailbox. */
+static void fixed_discovery_disarm(void)
+{
+    uint8_t phase=mailbox.discovery_phase;
+    if(phase==FIXED_RETIRING || phase==FIXED_CONFLICT)mailbox.discovery_phase=FIXED_CONFLICT;
+    else if(phase>=FIXED_STOP && phase<=FIXED_DRAIN)mailbox.discovery_phase=FIXED_FAILED;
+    else if(phase<FIXED_STOP)mailbox.discovery_phase=FIXED_DISARMED;
+}
+static int fixed_unused(void)
+{
+    return generation==1 && pcm_watch && !pcm_attached && !bound && !attempt_acquired &&
+        !mailbox.connected && !mailbox.down && native_acb==UINT16_MAX && !fault_control_retired &&
+        parent_auth.state==WS63_AUTH_IDLE && parent_unpair.state==2 && !parent_unpair.fault &&
+        !parent_unpair.foreign && property_connection_error==AUDIO_OK;
+}
+/* Recheck after property retirement. The SSAP watch release checks ownership,
+ * pending loans and transport absence and only clears the local watch. */
+static audio_result fixed_watch_retire(void)
+{
+    unsigned key=osal_irq_lock();
+    if(mailbox.discovery_phase!=FIXED_RETIRING && mailbox.discovery_phase!=FIXED_CONFLICT) {
+        osal_irq_restore(key);
+        return ws63_native_ssap_watch_retire(pcm_peer,generation);
+    }
+    audio_result r=mailbox.discovery_phase==FIXED_RETIRING && fixed_unused()?
+        ws63_native_connection_quiescent():AUDIO_E_STATE;
+    if(r==AUDIO_OK)r=ws63_native_ssap_watch_retire(pcm_peer,generation);
+    osal_irq_restore(key);
+    return r;
+}
+#endif
 static audio_result retire_pcm_watch(void)
 {
     if(!pcm_watch)return AUDIO_OK;
@@ -355,7 +408,11 @@ static audio_result retire_pcm_watch(void)
     if(r!=AUDIO_OK)return r;
     r=(attempt_acquired&ACQUIRED_LLCP)?ws63_native_hci_rx_quiescent(native_acb):ws63_native_hci_rx_all_quiescent();
     if(r!=AUDIO_OK)return r;
-    r=ws63_native_ssap_watch_retire(pcm_peer,generation);
+#ifdef WS63_FIXED_DISCOVERY_TIMEOUT
+    if(stage==99)r=fixed_watch_retire();
+    else
+#endif
+        r=ws63_native_ssap_watch_retire(pcm_peer,generation);
     if(r==AUDIO_OK) {
         pcm_watch=0;
         /* One owning Host report, no large shared-stack snapshot. Lifetime
@@ -529,8 +586,9 @@ static void query_open_ingress_report(void)
 static void retire_prehost_control(uint16_t conn)
 {
     if(fault_control_retired || pcm_attached || !pcm_watch)return;
-    /* Called only after the actual DISCONNECTED transition. Native service
-     * callbacks finish after publishing that transition; drain them first. */
+    /* A prior parent requires actual DISCONNECTED. For a never-connected
+     * watch the caller must first confirm radio retirement. Drain pending
+     * native notifications before touching either owner's resources. */
     audio_result r=ws63_native_connection_quiescent();if(r!=AUDIO_OK)return;
     if(attempt_acquired&ACQUIRED_SESSION) {
         r=audio_service_session_retire_prehost(lcid,generation);if(r!=AUDIO_OK)return;
@@ -1171,8 +1229,128 @@ static void control_event_ready(void)
 }
 static void enabled(errcode_t status)
 { unsigned k=osal_irq_lock(); mailbox.enable_status=status; mailbox.enable=1; osal_irq_restore(k); control_event_ready(); }
+#ifdef WS63_FIXED_DISCOVERY_TIMEOUT
+static void fixed_discovery_starting(void)
+{
+    unsigned key=osal_irq_lock();
+    if(mailbox.discovery_phase==FIXED_NEW)mailbox.discovery_phase=FIXED_STARTING;
+    else fixed_discovery_disarm();
+    osal_irq_restore(key);
+}
+/* No radio calls from discovery callbacks. Only an exact successful completion
+ * advances the pending action. An unexpected event cannot start cleanup. */
+static int fixed_discovery_event(uint8_t expected,uint8_t next,uint32_t handle,errcode_t status)
+{
+    int task=!osal_in_interrupt();
+    unsigned key=osal_irq_lock();
+    int pending=mailbox.discovery_phase==expected;
+    if(task && handle==1 && !status && pending)mailbox.discovery_phase=next;
+    else fixed_discovery_disarm();
+    osal_irq_restore(key);
+#if WS63_AUDIO_CONTROL_NODE == 2
+    /* Ordinary connected T already has its own stop/remove sequence. */
+    if(task && pending && expected!=FIXED_STARTING)control_event_ready();
+#endif
+    return task || !pending; /* Keep the original out-of-transaction seek callback. */
+}
+#if WS63_AUDIO_CONTROL_NODE == 1
+static void fixed_seek_enabled(errcode_t status)
+{fixed_discovery_event(FIXED_STARTING,FIXED_ACTIVE,1,status);}
+#else
+static void fixed_announce_enabled(uint32_t h,errcode_t status)
+{fixed_discovery_event(FIXED_STARTING,FIXED_ACTIVE,h,status);}
+static void fixed_announce_stopped(uint32_t h,errcode_t status)
+{fixed_discovery_event(FIXED_WAIT_STOP,FIXED_REMOVE,h,status);}
+static void fixed_announce_removed(uint32_t h,errcode_t status)
+{fixed_discovery_event(FIXED_WAIT_REMOVE,FIXED_DRAIN,h,status);}
+static void fixed_announce_terminal(uint32_t h)
+{
+    (void)h; /* Terminal can indicate a new connection. It is never our STOP. */
+    unsigned key=osal_irq_lock();fixed_discovery_disarm();osal_irq_restore(key);
+}
+#endif
+static void fixed_discovery_expired(uint64_t t)
+{
+    if(stage!=(WS63_AUDIO_CONTROL_NODE==1?2u:4u))return;
+    unsigned key=osal_irq_lock();
+    if(mailbox.discovery_phase==FIXED_ACTIVE && fixed_unused()) {
+        mailbox.discovery_phase=FIXED_STOP;
+        /* The discovery attempt has failed. Reuse its expired clock solely
+         * for the existing discovery response bound, never extend the run. */
+        deadline=t+AUDIO_DISCOVERY_RESPONSE_US/1000u;
+    }
+    osal_irq_restore(key);
+}
+/* Bound cold-path strings. STOP/REMOVE report only the API result. DONE
+ * requires the matching callback(s) and successful prebind retirement. */
+static __attribute__((noinline,cold)) void fixed_discovery_report(unsigned phase,unsigned status)
+{
+    osal_printk("[AUDIOCTRL] DISCOVERY_CLEANUP node=%u generation=%u phase=%u status=0x%x watch=%u irq=0\r\n",
+        WS63_AUDIO_CONTROL_NODE,generation,phase,status,pcm_watch);
+}
+static __attribute__((noinline,cold)) void fixed_discovery_poll(void)
+{
+    if(stage!=99 || osal_in_interrupt() || osal_get_current_tid()!=parent_unpair.task)return;
+    unsigned key=osal_irq_lock();
+    uint8_t phase=mailbox.discovery_phase;
+    int owned=phase>=FIXED_STOP && phase<=FIXED_DRAIN && fixed_unused();
+    osal_irq_restore(key);
+    if((phase<FIXED_STOP || phase>FIXED_DRAIN) && phase!=FIXED_FAILED)return;
+    audio_result r=owned?ws63_native_connection_quiescent():AUDIO_E_STATE;
+    if(r==AUDIO_OK)r=ws63_native_llcp_peer_quiescent(pcm_peer,generation);
+    if(r==AUDIO_OK)r=ws63_native_ssap_watch_quiescent(pcm_peer,generation);
+    uint64_t t=now();
+    key=osal_irq_lock();
+    if(phase!=mailbox.discovery_phase) {osal_irq_restore(key);return;}
+    if(t>=deadline || !fixed_unused() || phase==FIXED_FAILED ||
+       (r!=AUDIO_OK && r!=AUDIO_E_BUSY)) {
+        mailbox.discovery_phase=FIXED_BLOCKED;
+        osal_irq_restore(key);
+        fixed_discovery_report(FIXED_FAILED,(unsigned)(t>=deadline?AUDIO_E_TIMEOUT:
+            r==AUDIO_OK?AUDIO_E_STATE:r));
+        return;
+    }
+    if(r!=AUDIO_OK || phase==FIXED_WAIT_STOP || phase==FIXED_WAIT_REMOVE) {
+        osal_irq_restore(key);return;
+    }
+    if(phase==FIXED_DRAIN) {
+        mailbox.discovery_phase=FIXED_RETIRING;
+        osal_irq_restore(key);
+        /* No connection notification, so conn_id has only its BSS value.
+         * Pass the unassigned sentinel without inventing DISCONNECTED. */
+        retire_prehost_control(UINT16_MAX);
+        key=osal_irq_lock();
+        int ok=mailbox.discovery_phase==FIXED_RETIRING && fault_control_retired && !pcm_watch;
+        mailbox.discovery_phase=ok?FIXED_DONE:
+            mailbox.discovery_phase==FIXED_RETIRING?FIXED_DRAIN:FIXED_FAILED;
+        osal_irq_restore(key);
+        if(ok)fixed_discovery_report(FIXED_DONE,0);
+        return;
+    }
+    /* Publish the pending action before entering the SDK. A synchronous
+     * callback is provisional until the API also reports acceptance. */
+    if(phase!=FIXED_STOP && phase!=FIXED_REMOVE) {osal_irq_restore(key);return;}
+    mailbox.discovery_phase=phase==FIXED_STOP?FIXED_WAIT_STOP:FIXED_WAIT_REMOVE;
+    deadline=t+AUDIO_DISCOVERY_RESPONSE_US/1000u;
+    osal_irq_restore(key);
+#if WS63_AUDIO_CONTROL_NODE == 1
+    errcode_t status=sle_stop_seek();
+#else
+    errcode_t status=phase==FIXED_STOP?sle_stop_announce(1):sle_remove_announce(1);
+#endif
+    if(status) {
+        key=osal_irq_lock();mailbox.discovery_phase=FIXED_FAILED;osal_irq_restore(key);
+    }
+    fixed_discovery_report(phase,status);
+}
+#endif
 static void seek_stopped(errcode_t status)
-{ unsigned k=osal_irq_lock(); mailbox.seek_stopped=status?2u:1u; osal_irq_restore(k); control_event_ready(); }
+{
+#if defined(WS63_FIXED_DISCOVERY_TIMEOUT) && WS63_AUDIO_CONTROL_NODE == 1
+    if(!fixed_discovery_event(FIXED_WAIT_STOP,FIXED_DRAIN,1,status))return;
+#endif
+    unsigned k=osal_irq_lock(); mailbox.seek_stopped=status?2u:1u; osal_irq_restore(k); control_event_ready();
+}
 static void found(sle_seek_result_info_t *r)
 {
     if(!r || !r->data || r->data_status || r->data_length!=sizeof(name) || memcmp(r->data,name,sizeof(name))) return;
@@ -1407,6 +1585,9 @@ static __attribute__((noinline,noclone)) audio_result parent_auth_retired(void)
 static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t state,sle_pair_state_t pair,sle_disc_reason_t reason)
 {
     (void)pair;
+#ifdef WS63_FIXED_DISCOVERY_TIMEOUT
+    unsigned discovery_key=osal_irq_lock();fixed_discovery_disarm();osal_irq_restore(discovery_key);
+#endif
 #ifdef WS63_AUDIO_DEVICE_SERVER
     if(!device_server_connection(id,address,state,reason)) {control_event_ready();return;}
 #elif defined(WS63_AUDIO_DEVICE_DISCOVERY) && !defined(WS63_AUDIO_DEVICE_CONNECT)
@@ -2210,7 +2391,16 @@ void ws63_audio_control_init(void)
     osal_printk("[AUDIOCTRL] PEER_SESSION_BUILD version=1 scope=selected-peer-formal-PCM irq=0\r\n");
 #endif
     CONTROL_TIME(INIT_ENTER);
-    static sle_announce_seek_callbacks_t discovery_callbacks={.sle_enable_cb=enabled,.seek_disable_cb=seek_stopped,.seek_result_cb=found};
+    static sle_announce_seek_callbacks_t discovery_callbacks={.sle_enable_cb=enabled,.seek_disable_cb=seek_stopped,.seek_result_cb=found
+#ifdef WS63_FIXED_DISCOVERY_TIMEOUT
+#if WS63_AUDIO_CONTROL_NODE == 1
+        ,.seek_enable_cb=fixed_seek_enabled
+#else
+        ,.announce_enable_cb=fixed_announce_enabled,.announce_disable_cb=fixed_announce_stopped,
+        .announce_remove_cb=fixed_announce_removed,.announce_terminal_cb=fixed_announce_terminal
+#endif
+#endif
+    };
 #ifdef WS63_AUDIO_DEVICE_DISCOVERY
     ws63_device_discovery_callbacks(&discovery_callbacks);
 #endif
@@ -2721,6 +2911,9 @@ void ws63_audio_control_poll(void *unused)
 #if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
     WS63_HOST_STAGE(WS63_STAGE_CONTROL);
     fail_prehost_parent_down(down,connected);
+#ifdef WS63_FIXED_DISCOVERY_TIMEOUT
+    if(stage==99 && !down && !connected)fixed_discovery_poll();
+#endif
 #ifdef WS63_AUDIO_DEVICE_SERVER
     /* No DISCONNECTED can arrive for a parent that never existed. This gate
      * proves radio removal/no accepted parent; the original retirement helper
@@ -2838,7 +3031,12 @@ void ws63_audio_control_poll(void *unused)
 #endif
     }
 #endif
-    if(t>deadline) { fail("deadline",stage); return; }
+    if(t>deadline) {
+#ifdef WS63_FIXED_DISCOVERY_TIMEOUT
+        fixed_discovery_expired(t);
+#endif
+        fail("deadline",stage); return;
+    }
     if(stage==1 && enabled_done) {
 #ifdef WS63_AUDIO_SERVICE_DB
         if(!catalog_submitted) {
@@ -2925,7 +3123,11 @@ void ws63_audio_control_poll(void *unused)
 #endif
         if(WS63_AUDIO_CONTROL_NODE==1) {
             sle_seek_param_t seek={0}; seek.seek_phys=1; seek.seek_interval[0]=800; seek.seek_window[0]=800;
-            if(!check(sle_set_seek_param(&seek),"seek_parameters") || !check(sle_start_seek(),"seek_start")) return;
+            if(!check(sle_set_seek_param(&seek),"seek_parameters"))return;
+#ifdef WS63_FIXED_DISCOVERY_TIMEOUT
+            fixed_discovery_starting();
+#endif
+            if(!check(sle_start_seek(),"seek_start"))return;
             stage=2;
         } else {
             sle_announce_param_t announce={0}; announce.own_addr=control_local_address; announce.announce_handle=1;
@@ -2933,7 +3135,11 @@ void ws63_audio_control_poll(void *unused)
             announce.announce_level=SLE_ANNOUNCE_LEVEL_NORMAL; announce.announce_channel_map=7;
             announce.announce_interval_min=800; announce.announce_interval_max=800; announce.conn_interval_min=PARENT_INITIAL_NATIVE; announce.conn_interval_max=PARENT_INITIAL_NATIVE; announce.conn_supervision_timeout=PARENT_TIMEOUT_NATIVE;
             sle_announce_data_t data={.announce_data=(uint8_t *)name,.announce_data_len=sizeof(name),.seek_rsp_data=(uint8_t *)name,.seek_rsp_data_len=sizeof(name)};
-            if(!check(sle_set_announce_param(1,&announce),"announce_parameters") || !check(sle_set_announce_data(1,&data),"announce_data") || !check(sle_start_announce(1),"announce_start")) return;
+            if(!check(sle_set_announce_param(1,&announce),"announce_parameters") || !check(sle_set_announce_data(1,&data),"announce_data"))return;
+#ifdef WS63_FIXED_DISCOVERY_TIMEOUT
+            fixed_discovery_starting();
+#endif
+            if(!check(sle_start_announce(1),"announce_start"))return;
             stage=4;
         }
         deadline=t+60000;
