@@ -430,6 +430,16 @@ def serial_install(binding, trial):
     check(port.is_char_device() and re.fullmatch('/dev/ttyUSB[0-9]+', str(port)), 'unexpected T UART')
     flash = old['flash'][:2] + [str(port)] + old['flash'][3:-1] + [str(build/PKG)]
     meta = dict(**flash_identity(binding, trial), reset=reset, flash=flash, phase='prepared', terminal=False)
+    _serial_transfer(out, meta)
+    print('309 transfer ended, listening passively to the first boot for 30 seconds', flush=True)
+    collect_boot(binding, trial)
+    verify_boot(trial)
+    verify_flash(trial)
+
+
+def _serial_transfer(out, meta):
+    """Run the already verified 309 transaction once. Caller owns preimage and boot checks."""
+    reset, flash = meta['reset'], meta['flash']
 
     def save():
         t.receipt(out/'metadata.json', meta)
@@ -456,10 +466,6 @@ def serial_install(binding, trial):
                 meta.update(flash_exit=process.wait(), phase='finished', terminal=True)
                 save()
     check(meta['reset_exit'] == meta['flash_exit'] == 0, 'failed reset or transfer, stop here')
-    print('309 transfer ended, listening passively to the first boot for 30 seconds', flush=True)
-    collect_boot(binding, trial)
-    verify_boot(trial)
-    verify_flash(trial)
 
 
 def ap1_receipt(trial, pre, nonce, binding, data, log, rc, expected):

@@ -4040,3 +4040,15 @@ mark 取自互通记录。依赖原始 trial、setup、install、raw-decode 和�
 会短暂停核读取并恢复运行，不写 Flash、不复位，输出到 artifacts/ws63-audio/hi3372-ac2-order-isolation-20261228。
 本次机会已使用，不得重复。两时点相同只允许继续评估冷隔离，不能报告正常 RELEASE。
 原始工具身份随实验冻结，复核历史结果请用本节所在提交的工具及同一证据目录。
+
+### BMIC_INPUT 固定 309 部署
+
+依赖仓库根、Python 3、原 AC2_ORDER 部署与隔离证据、固定 OpenOCD 与 hisiflash。
+`python3 -I -B tools/ws63_audio/hi3372_peer/bmic_install.py plan` 离线检查身份。
+先将输出逐字节绑定到同名 setup 的 install-plan.json 和 install 的 plan.json。
+`preimage` 只在 23121309 运行中读取旧应用。仅当旧图完全匹配且设备空闲才可
+执行一次 `install`，它会拉 nRESET、通过原下载串口写指定应用、监听 30 秒冷启动、
+复核独立运行状态及回读旧应用全区。禁止重试。设备操作时保留完整 stdout 和 stderr。
+`check` 离线重建 19 项回执，不接触设备。旧尾页仅比对，不扩写。输出在
+artifacts/ws63-audio/hi3372-bmic-input-{setup,install}-20261228。
+这些命令不启动方格或 IQ，不接受任意镜像、串口、板号或地址。

@@ -12569,3 +12569,19 @@ MIC、调度、缓存、r1、验收和停止策略。此配置只供单次合成
 `45c9ff99dd727a164f4f6edb41bd315e04026d64c54ddcbbc832ca704208f61e`。
 将 mark 设为审查表摘要，按工具 README 的 verify 复算。两个 test_ac2_order 脚本
 共 20 个离线检查通过，覆盖首次差异停止、重复拒绝及原始故障分账。
+
+### 2026-12-28 BMIC_INPUT 309 单次实装冻结
+
+源码 `12601387d`，SDK 输出 `artifacts/ws63-audio/build-fangge-media-309-bmic-input-20261228`，
+原始命令见 driver-command.json，完整构建日志在同级 hi3372-bmic-input-host-20261228。
+47 项链接检查通过。签名镜像 SHA-256
+`d801496824131d93961e75bb824e7a50ad63ef517b007179cd9b1b93ea91defc`，
+包 `eb2bd3d26e625eb6a801ebca9947fce9ffea9a2247d4285c120d3584c1f4312a`。
+复用原 nRESET 和串口事务。应用 [0x230000, 0x3c7000)，签名长度 1665536，
+余下 1536 字节应为 FF。前后 AP1 比较 [0x230000, 0x3c8000)，均需两次运行状态，
+旧最后一页 4096 B 必须保持不变。原始计划
+`hi3372-bmic-input-install-20261228/plan.json` 摘要
+`08a74cab8b91508f9c89bddc8f363c3ab0bd5938ee0b76cd45813f27efe5d5b3`。
+安装一次、零重试。无 G 连接的首次启动要求广播停止和移除回调、stage 14 父等待超时及无外来活动。
+本步骤不启动媒体。公开向量沿用 AC2_ORDER 已验证记录，本镜像不提供 RF 离线验算器。
+6 项新部署边界测试与 3 项原串口测试通过，实装另记。
