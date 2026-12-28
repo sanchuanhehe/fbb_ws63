@@ -4867,3 +4867,14 @@ clock_errors、最终 END 和第二次启动。旧 TURN 指令及周期 BODY 选
 端点 session 非零，未取得第二点。用该提交的 `check` 重放。后续同工具固定
 `hi3372-turn-init-309-20261228`，独立核对 ELF 初始化写 1 和相邻四个 Host
 计数的同次请求，不从旧布尔值推算 session，不回填或放松计数相等条件。
+
+### 方格独立启动的 FT2 时长读取
+
+`phy_boot.py check` 只核对先前 AP0 不可用、方格 TURN 退场和 309 同期隔离读数。
+从仓库根目录用 `~/.hs-fbb/venv/bin/python3 -IB tools/ws63_audio/hi3372_peer/phy_boot.py`
+加子命令。仅限当时的固件及接线，`capture` 需要独占已授权的方格 HSLink、P2。
+逐字节核对前一次已退场的 50 份对象和两份代码标识后，单次 PMU 复位方格，
+短暂停核，使用已核对的 AP2 读例程及两个公开指令见证，读 240 B PHY 代码并
+恢复运行和调试资源。等满 30 s 检查空扫、未见 309 及零成员。不会写 Flash、
+启动 PCM 或复位 309。失败不追加重试。证据目录 `hi3372-ft2-phy-code-20261228`。
+`review` 离线核对，`test_phy_boot.py` 用 tclsh 模拟命令与错误，仅依赖本机归档。
