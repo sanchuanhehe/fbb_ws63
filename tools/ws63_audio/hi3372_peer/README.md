@@ -4199,3 +4199,22 @@ python3 -I -B "$p/duplex_events.py" --lags
 `g_index_if_fixed_offset` 是相位外推。只有 `t_callback_ramp` 和 `g_psn`
 对应各自实收，`g_consumed` 另计数字消费。不要把 T 清退时钟、原始状态、
 G 区间增量和同一空口包混为一谈。前述一次性观察入口已使用完毕。
+
+### 旧窗口的本地拒收间隔
+
+`rx_spacing.py` 复用同目录的事件、地图和窗口回放。依赖 Python 3.10+、
+原始 SHA256SUMS、双端计划、309 包、签名应用、构建清单、窗口回执和 UART。
+不联网、不复位、不写设备，JSON 输出到标准输出。不要在已封存目录写入。
+`--list` 只枚举候选名称。复现 12 月 28 日结果请用原清单，避免未来记录混入。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+python3 -I -B "$p/rx_spacing.py" --list
+a=artifacts/ws63-audio/hi3372-bmic-spacing-20261228
+python3 -I -B "$p/rx_spacing.py" --inventory "$a/inventory.json" | cmp - "$a/analysis.json"
+PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_rx_spacing test_map_replay test_rx_edge test_duplex_events
+```
+
+`pairs` 为同一启动内 i 和 i+k 两个位置均命中某掩码的次数。`preceding`
+只统计仍有后续 k 个位置的前项命中。`opportunities` 为可组成的位置对数。
+峰值并列单列，不跨窗口连接，不把预测中心频点当作射频实测。
