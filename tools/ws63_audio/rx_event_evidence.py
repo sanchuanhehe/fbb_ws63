@@ -1,5 +1,6 @@
 """Bounded native RX callback evidence; neither RF nor application delivery."""
 import re
+from bisect import bisect_left
 from stack_audit import instructions
 from secure_pcm_evidence import _row
 
@@ -51,9 +52,12 @@ def linked_rx_copy(assembly,symbols,enabled):
         'enabled':enabled,'address':start,'size':size,'copy_sites':sites,'full_acceptance':False}
 
 
-def linked_rx_events(assembly,symbols,link_map,enabled):
+def linked_rx_events(assembly,symbols,link_map,enabled,*,turn_elf=None):
     """Selected ELF text bounds from nm/map, never the next label or data."""
     if type(enabled) is not bool:raise ValueError('explicit RX event selection required')
+    if turn_elf is not None:
+        if enabled:raise ValueError('TURN and 1440 RX observers cannot share the dispatcher')
+        return _turn_link(assembly,symbols,link_map,turn_elf)
     if not enabled:
         aliases=[name for name in CALLBACKS if ' native_'+name in symbols]
         if aliases:
@@ -62,9 +66,28 @@ def linked_rx_events(assembly,symbols,link_map,enabled):
             # sampling. Accept only its fully audited original routing.
             native_event_fence_link(assembly)
         return {'scope':__doc__,'enabled':False,'full_acceptance':False}
-    parsed=instructions(assembly);bounds={}
     names=CALLBACKS+tuple('native_'+n for n in CALLBACKS)+('evt_task_gle_iob_create',
         'parent_auth_retired','audio_service_session_rx_events_report')
+    bounds=_text_bounds(assembly,symbols,link_map,names)
+    if any(bounds[n]['address']==bounds['native_'+n]['address'] for n in CALLBACKS):
+        raise ValueError('RX native alias resolves to its wrapper')
+    edges={name:('native_'+name,) for name in CALLBACKS}
+    edges['native_evt_task_gle_iob_isr_cbk']=CALLBACKS[:2]+('evt_task_gle_iob_start_cbk',)
+    edges['parent_auth_retired']=('audio_service_session_rx_events_report',)
+    edges['audio_service_session_rx_events_report']=('audio_service_session_media_quiescent',)
+    found={}
+    for caller,targets in edges.items():
+        for target in targets:
+            sites=[a for a,op,args in bounds[caller]['instructions']
+                   if op in ('j','j16','jal','jal16','call','tail') and '<'+target+'>' in args]
+            if not sites:raise ValueError('RX linked edge absent: '+caller+' -> '+target)
+            found[caller+' -> '+target]=sites
+    return {'scope':'selected final ELF callback registration/delegation/report edges; not runtime, IRQ timing, ownership or RF proof',
+        'enabled':True,'functions':bounds,'edges':found,'registration':_registration(bounds),'full_acceptance':False}
+
+
+def _text_bounds(assembly,symbols,link_map,names):
+    parsed=instructions(assembly);bounds={}
     for name in names:
         if name.startswith('native_'):
             aliases=re.findall(r'^([0-9a-f]+) T '+re.escape(name)+r'$',symbols,re.M)
@@ -79,30 +102,109 @@ def linked_rx_events(assembly,symbols,link_map,enabled):
             entries=re.findall(r'^([0-9a-f]+) ([0-9a-f]+) [tT] '+re.escape(name)+r'$',symbols,re.M)
             if len(entries)!=1:raise ValueError('missing/ambiguous RX text '+name)
             start,size=(int(v,16) for v in entries[0])
-        rows=[(a,op,args) for a,op,args in parsed if start<=a<start+size]
+        rows=parsed[bisect_left(parsed,(start,)):bisect_left(parsed,(start+size,))]
         if not size or not rows:raise ValueError('missing RX text body '+name)
         bounds[name]={'address':start,'size':size,'instructions':rows,
             'unresolved_indirect':[a for a,op,args in rows if op in ('jr','jalr')]}
-    if any(bounds[n]['address']==bounds['native_'+n]['address'] for n in CALLBACKS):
-        raise ValueError('RX native alias resolves to its wrapper')
-    edges={name:('native_'+name,) for name in CALLBACKS}
-    edges['native_evt_task_gle_iob_isr_cbk']=CALLBACKS[:2]+('evt_task_gle_iob_start_cbk',)
-    edges['parent_auth_retired']=('audio_service_session_rx_events_report',)
-    edges['audio_service_session_rx_events_report']=('audio_service_session_media_quiescent',)
-    found={}
-    for caller,targets in edges.items():
-        for target in targets:
-            sites=[a for a,op,args in bounds[caller]['instructions']
-                   if op in ('j','j16','jal','jal16','call','tail') and '<'+target+'>' in args]
-            if not sites:raise ValueError('RX linked edge absent: '+caller+' -> '+target)
-            found[caller+' -> '+target]=sites
+    return bounds
+
+
+def _registration(bounds):
     address=bounds['evt_task_gle_iob_isr_cbk']['address']
     creation=bounds['evt_task_gle_iob_create']['instructions']
     registration=[a for i,(a,op,args) in enumerate(creation[:-1])
                   if op=='l.li' and args=='a5,0x'+format(address,'x') and creation[i+1][1:]==('sw','a5,8(s0)')]
-    if not registration:raise ValueError('RX ISR callback registration differs')
-    return {'scope':'selected final ELF callback registration/delegation/report edges; not runtime, IRQ timing, ownership or RF proof',
-        'enabled':True,'functions':bounds,'edges':found,'registration':registration,'full_acceptance':False}
+    if len(registration)!=1:raise ValueError('RX ISR callback registration differs')
+    return registration
+
+
+def _turn_link(assembly,symbols,link_map,elf):
+    """Two-window T only. The 1440-B observer and the ordinary profile stay disjoint."""
+    import struct
+    from firmware_equivalence import allocated_bytes
+    prefix='evt_task_gle_iob_'
+    isr=prefix+'isr_cbk'
+    walk=prefix+'flush_and_free_txnode'
+    pred=prefix+'status'
+    clock='__wrap_dts_gle_read_cur_clock'
+    original='native_'+walk
+    stats=prefix+'statistics'
+    raw='native_'+isr
+    check='native_'+pred
+    event='native_'+prefix+'evt_cbk'
+    slots=('start_cbk','sket_cbk','late_cbk','evt_cbk','evt_cbk','rx_cbk')
+    if [n for n in CALLBACKS if ' native_'+n in symbols]!=[CALLBACKS[0],isr]:
+        raise ValueError('unexpected TURN dispatcher aliases')
+    # Exact text extents. In particular, the following six pointers are data.
+    names=[raw,check,original,event,clock,isr,pred,walk,stats,'native_'+prefix+'judge_flush',
+           'ws63_native_tx_flush_clock','tx_retire_report','turn_report']
+    names+=[prefix+n for n in (*dict.fromkeys(slots),'create','idle_event_int','ending_event_int',
+            'tx_node_free','free_tx_prog_queue','process_rx_desc_isr','recv_data_isr','destory','env_deinit')]
+    b=_text_bounds(assembly,symbols,link_map,names)
+    def addr(n):return b[n]['address']
+    def body(n):return b[n]['instructions']
+    def need(ok,msg):
+        if not ok:raise ValueError('TURN link mismatch: '+msg)
+    need(len(set(map(addr,names)))==len(names),'aliased text')
+    calls={}
+    def edge(src,dst,count=1):
+        found=re.findall(r'^([0-9a-f]+)(?: [0-9a-f]+)? [tTA] '+re.escape(dst)+r'$',symbols,re.M)
+        need(len(found)==1,dst+' address')
+        location=r'\b'+format(int(found[0],16),'x')+r' <'+re.escape(dst)+r'>$'
+        sites=[pc for pc,op,args in body(src) if op in ('j','j16','jal','jal16','call','tail') and
+               re.search(location,args)]
+        need(len(sites)==count,src+' -> '+dst)
+        calls[src+' -> '+dst]=sites
+        return sites[0]
+    edge(isr,raw,2)  # one transparent fallback and one observed branch
+    edge(walk,original);edge(pred,check)
+    table=addr(raw)+b[raw]['size']
+    mapped=re.findall(r'^ \.rodata\.evt_task_gle_iob_isr_cbk\n\s+0x([0-9a-f]+)\s+0x18 [^\n]*'
+                      r'libbgtp\.a\(evt_task_gle_iob\.c\.obj\)$',link_map,re.M)
+    need([int(x,16) for x in mapped]==[table],'dispatch table')
+    targets=struct.unpack('<6I',allocated_bytes(elf,table,24))
+    need(all(pc==edge(raw,prefix+name) for pc,name in zip(targets,slots)),'8/9 END and 10 RX')
+    edge(prefix+'start_cbk','ws63_turn_arm_locked')
+    edge(prefix+'destory','ws63_turn_retire_locked')
+    edge(prefix+'env_deinit','ws63_turn_retire_locked',2)
+    edge(prefix+'rx_cbk',prefix+'recv_data_isr')
+    need(edge(event,prefix+'recv_data_isr') < edge(event,stats) <
+         edge(event,'fsm_send_basic_msg_without_log'),'END RX, statistics, publication')
+    edge(prefix+'recv_data_isr',prefix+'process_rx_desc_isr')
+    edge(prefix+'process_rx_desc_isr','ws63_turn_rx_locked')
+    edge(prefix+'ending_event_int',prefix+'idle_event_int')
+    for caller,mode,back in ((prefix+'idle_event_int',1,1),('native_'+prefix+'judge_flush',0,2)):
+        call=edge(caller,walk)
+        i=next(i for i,row in enumerate(body(caller)) if row[0]==call)
+        need(i>=back and body(caller)[i-back][1:]==('li','a1,'+str(mode)),caller+' mode')
+    returned={}
+    edge(clock,'dts_gle_read_cur_clock')
+    need(any(args=='136576 <dts_gle_read_cur_clock>' for _,_,args in body(clock)),'ROM clock')
+    for caller,offset,hook in ((stats,8,'ws63_turn_stats_clock'),(original,12,'ws63_native_tx_flush_clock')):
+        call=edge(caller,clock)
+        i=next(i for i,r in enumerate(body(caller)) if r[0]==call)
+        returned[caller]=addr(caller)+offset
+        need(i+1<len(body(caller)) and body(caller)[i+1][0]==returned[caller],caller+' return PC')
+        guard=[i for i,(_,op,args) in enumerate(body(clock)) if (op,args)==('l.li',f'a5,0x{addr(caller):x}')]
+        need(len(guard)==1 and body(clock)[guard[0]+1][1:]==('addi',f'a5,a5,{offset}'),caller+' guard')
+        site=edge(clock,hook)
+        need(any(body(clock)[guard[0]][0]<pc<site and op=='bne' and args.startswith('a5,s1,')
+                 for pc,op,args in body(clock)),caller+' comparison')
+    need(edge(original,pred)<edge(original,'list_pop')<edge(original,prefix+'tx_node_free'),'pop order')
+    need([(op,args) for _,op,args in body(check) if op in ('lhu','andi','srli')][-5:]==[
+        ('lhu','a4,10(a5)'),('andi','a4,a4,128'),('lhu','a0,8(a5)'),('srli','a0,a0,0x7'),
+        ('andi','a0,a0,1')],'original TXPD predicate')
+    edge('ws63_native_tx_flush_clock','ws63_turn_first_locked')
+    edge(prefix+'tx_node_free','ws63_turn_free_locked')
+    edge(prefix+'free_tx_prog_queue',prefix+'tx_node_free')
+    edge('tx_retire_report','turn_report')
+    edge('turn_report','ws63_turn_closed')
+    native_event_fence_link(assembly,True)
+    return dict(scope='TURN v1 link only. No runtime clock, delivery or air result.',
+                enabled=False,vendor_turn_version=1,full_acceptance=False,
+                registration=_registration(b),dispatch_table=table,dispatch_targets=targets,
+                clock_returns=returned,edges=calls,
+                functions={n:[addr(n),b[n]['size']] for n in names})
 
 
 def native_rx_events_observation(data,role):

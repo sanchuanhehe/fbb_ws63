@@ -3074,7 +3074,8 @@ def main():
         if (b'RX_EVENTS_END generation=' in raw.read_bytes())!=a.pcm_1440_session:
             raise RuntimeError('selected1440B native callback trace not linked consistently')
         (out/'rx-event-link-audit.json').write_text(json.dumps(linked_rx_events(disassembly,nm,
-            (out/(prefix+'.map')).read_text(),a.pcm_1440_session),indent=2)+'\n')
+            (out/(prefix+'.map')).read_text(),a.pcm_1440_session,
+            turn_elf=(out/(prefix+'.elf')).read_bytes() if a.vendor_turn else None),indent=2)+'\n')
         (out/'rx-copy-link-audit.json').write_text(json.dumps(linked_rx_copy(disassembly,nm,
             a.pcm_1440_session or a.pcm_rx_checked_copy),indent=2)+'\n')
     linked_policy(raw.read_bytes(),disassembly,a.pcm_session)
@@ -3412,7 +3413,7 @@ def main():
     if native_config and not a.peer_discovery:
         (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly,a.pcm_1440_session or a.vendor_turn,not a.repair_probe,a.service_channel),indent=2)+'\n')
         if not a.repair_probe:
-            (out/'event-fence-link-audit.json').write_text(json.dumps(native_event_fence_link(disassembly,a.pcm_1440_session),indent=2)+'\n')
+            (out/'event-fence-link-audit.json').write_text(json.dumps(native_event_fence_link(disassembly,a.pcm_1440_session or a.vendor_turn),indent=2)+'\n')
     if a.service_channel and not a.peer_discovery:
         (out/'tx-drain-link-audit.json').write_text(json.dumps(linked_tx_drain(disassembly),indent=2)+'\n')
     if not a.repair_probe:

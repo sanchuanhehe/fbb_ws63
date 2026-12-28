@@ -13890,3 +13890,30 @@ T 实装事件与对向条件轴重叠 263、262 个机会。跨组分别 40、3
   EM、调度和原厂回调使用夹具。另对固定库 017a773c… 的副本实际提取三处别名，
   见 turn-alias.txt。保留早期夹具编译、沙箱 LeakSanitizer 和路径错误记录。
   命令见 tools/ws63_audio/README.txt。尚未验证最终链接、实装、真实事件或媒体。
+
+### TURN 首个候选的构建阻断及独立审计
+
+源码 5aeb6cd0a。首轮链接成功，签名应用 1,677,056 B，SHA-256
+`2cce4e8707a1b44b91ccf87239e4fee27c6a6e96b36df0eb7ec935f2f8b68961`。
+驱动退出 1，未制作发布凭据或写板。失败原因是 linked_rx_events 仍将
+新增的 isr_cbk 别名送入普通构建规则，报 unexpected RX event native aliases
+in ordinary build。完整目录迁入
+`artifacts/ws63-audio/hi3372-turn-sdk-audit-20261228/first-link`，
+原路径见同级 build.cmd，错误见 build.log。保留原结果和普通构建的拒绝逻辑。
+
+本次只改构建审计。TURN 与 1440 B 入口互斥，原厂 evt_cbk 围栏检查保留。
+以 map 输入段、nm 文本范围和 ELF 文件内实际六项数据表确认分派 8/9 到原厂
+END 围栏、10 到 RX。检查原厂谓词顺序、真正的节点 free 和独立清队入口。
+首个 ELF 的统计、flush 时钟返回地址分别为 0x34dec0、0x34e4ac。
+这两处相对入口分别为 +8、+12，核验作用域限于固定镜像和此构建。
+从工程根复现（Python 3.12）
+
+```sh
+WS63_TURN_BUILD=artifacts/ws63-audio/hi3372-turn-sdk-audit-20261228/first-link \
+ PYTHONPATH=tools/ws63_audio:tools/iso_probe python3 -B -m unittest \
+ test_rx_event_evidence test_device_server_evidence test_open_map_abi
+```
+
+rx-link.log 共 34/34。更改真实跳表字、错误时钟偏移、错误调用模式和
+错误 PD 位来源都拒绝。相同文本的 config/LLCP 审计独立通过。
+这不补发原失败候选的安装凭证，部署必须使用重新完整构建的独立产物。

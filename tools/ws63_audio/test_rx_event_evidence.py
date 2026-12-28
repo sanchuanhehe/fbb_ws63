@@ -1,3 +1,4 @@
+import os
 import unittest
 from rx_event_evidence import CALLBACKS,linked_rx_events,linked_rx_copy,native_rx_events_observation
 
@@ -125,6 +126,53 @@ def link_fixture():
 
 
 class RxLink(unittest.TestCase):
+    def test_turn_cannot_coexist_with_1440_or_use_the_ordinary_isr(self):
+        with self.assertRaisesRegex(ValueError,'cannot share'):
+            linked_rx_events('', '', '',True,turn_elf=b'')
+        with self.assertRaisesRegex(ValueError,'unexpected TURN'):
+            linked_rx_events('', '', '',False,turn_elf=b'')
+
+    @unittest.skipUnless(os.getenv('WS63_TURN_BUILD'),'requires a retained 309 TURN ELF')
+    def test_actual_turn_link_and_independent_failures(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        import rx_event_evidence as rx
+        import struct
+        root=Path(os.environ['WS63_TURN_BUILD'])
+        a,s,m=[(root/n).read_text() for n in ('linked.asm','symbols.txt','ws63-audio.map')]
+        elf=(root/'ws63-audio.elf').read_bytes()
+        with self.assertRaisesRegex(ValueError,'ordinary build'):
+            linked_rx_events(a,s,m,False)
+        audit=linked_rx_events(a,s,m,False,turn_elf=elf)
+        self.assertEqual((audit['vendor_turn_version'],audit['enabled'],audit['full_acceptance']),
+                         (1,False,False))
+        self.assertEqual(len(audit['edges']),33)
+        # Mutate actual linked words and separately the decoder's instruction
+        # inputs. Reuse the exact text extents for these negative checks only.
+        words=struct.pack('<6I',*audit['dispatch_targets'])
+        self.assertEqual(elf.count(words),1)
+        wrong=elf.replace(words,words[:16]+words[20:]+words[16:20])
+        text=rx._text_bounds(a,s,m,audit['functions'])
+        with patch.object(rx,'_text_bounds',return_value=text):
+            with self.assertRaisesRegex(ValueError,'END and 10 RX'):
+                linked_rx_events(a,s,m,False,turn_elf=wrong)
+            for name,op,args,replace in (
+                    ('__wrap_dts_gle_read_cur_clock','addi','a5,a5,12','a5,a5,8'),
+                    ('__wrap_dts_gle_read_cur_clock','addi','a5,a5,8','a5,a5,12'),
+                    ('evt_task_gle_iob_idle_event_int','li','a1,1','a1,0'),
+                    ('native_evt_task_gle_iob_judge_flush','li','a1,0','a1,1'),
+                    ('native_evt_task_gle_iob_status','lhu','a4,10(a5)','a4,8(a5)')):
+                with self.subTest(name=name,args=args):
+                    rows=text[name]['instructions']
+                    i=next(i for i,r in enumerate(rows) if r[1:]==(op,args))
+                    old=rows[i]
+                    try:
+                        rows[i]=(old[0],op,replace)
+                        with self.assertRaisesRegex(ValueError,'TURN link mismatch'):
+                            linked_rx_events(a,s,m,False,turn_elf=elf)
+                    finally:
+                        rows[i]=old
+
     def test_exact_text_edges_registration_and_disabled_selection(self):
         a,s,m=link_fixture();r=linked_rx_events(a,s,m,True)
         self.assertEqual(len(r['edges']),8);self.assertEqual(r['registration'],[0x1300]);self.assertFalse(r['full_acceptance'])
