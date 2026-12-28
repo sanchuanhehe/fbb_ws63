@@ -3972,3 +3972,27 @@ verify 离线复查。相同快照不代表正常 RELEASE，不再复用故障�
 向量及正文和整帧摘要。任何不一致以非零退出。无设备、外部输入或文件输出。
 实板还需核对 RF_IMPORT_KAT、RF_MEDIA_KAT，及退休时的 RF_CHECK_TIME。
 旧版只能提供超时合计，不能推断某张票的时长。
+
+### 309 公开输入检查与独立安装
+
+`ac2_install.py` 沿用本机 OpenOCD、串口下载器、Python 3 及本目录依赖。
+identity、plan、check 离线，不获取设备。只接受 AC2_ORDER、上次封存的
+MEMBER_EVENTS 隔离记录及固定应用区。首次部署须在对应工具提交下运行。
+从仓库根执行 `python3 -B -m unittest test_ac2_install` 时设置
+`PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer`。这些测试只模拟设备。
+
+```sh
+F=tools/ws63_audio/hi3372_peer
+A=artifacts/ws63-audio
+S=$A/hi3372-ac2-order-setup-20261228
+D=$A/hi3372-ac2-order-install-20261228
+python3 -I -B "$F/ac2_install.py" identity
+python3 -I -B "$F/ac2_install.py" plan
+```
+
+只在首次窗口将审过的 plan 标准输出原样保留在 S/install-plan.json 和
+D/plan.json。preimage 只读 309 AP1，前后必须 running。核实后 install
+才进行一次 nRESET 和 309 串口应用更新，采集 30 秒无指令的独立启动，
+检查广播停止及移除，最后再通过 AP1 核对整个应用区。不得重放。
+保持方格静止。check 输出单独存为 S/install-check.json，后续只读
+`media_receipt` 核对该回执和 19 项原件。无媒体、RF 或对端验收。

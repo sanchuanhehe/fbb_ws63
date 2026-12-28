@@ -12410,3 +12410,15 @@ rf_import_ac2。只在父链原生任务完成回调内核对消费者、代次�
 和 0x27d1de 改为调出至 word，导致完成函数内不再能直接核对 +52、+56。
 固定四字节读取为内联以保留原审计，未修改审计规则。两套编译器
 inline-test-{gcc,clang}.log 各 33/33 通过，两个失败构建均未部署。
+
+**SDK 实际构建**  8109a50ed，目录
+`artifacts/ws63-audio/build-fangge-media-309-ac2-order-20261228/`。
+复现时使用 driver-command.json 的 argv，仅更换未用的输出目录名。
+manifest 665deda248223111ce07739c497c759d2c095168feccea8552038274e0e8b21b。
+ELF 306c188903a164ac519adc9278849c67c20f4d076b8875263f54179360b62801。
+SDK 签名格式文件 d1ebba3f674b20893a7f234223aa477d8d6d8422299001960f622c6ff625ae78。
+FWPKG f61975b3a530e4584efacfbeda4e790b0bb6b50b757c0af18b1abd2d808f04e8。
+链接审计原项均通过，linked.asm 0x292b54 调元数据见证，0x293aac 和
+0x293d70 均调用 0x29284a。应用 1670208 B，原范围 [0x230000,0x3c8000)
+含 960 B FF。独立安装计划 23fcd5fb7ab3c4141359691387575fde5cc2c93695d333babdafc057643b91ce。
+9 项离线测试覆盖完整模拟与失败停止。实板另记。SDK 文件格式检查不证明安全启动状态。
