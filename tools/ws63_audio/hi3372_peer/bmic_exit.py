@@ -15,7 +15,7 @@ import media_observe as o
 import bmic_window as w
 import deploy_309 as d
 
-T = w.WINDOW
+T = w.INPUT
 G = T/'observed-3372'
 ABORT = 'c5c8f0d6482db8d897ce28316698e0ce06fa941d7677326947001c4bf2e16fd8'
 PLAN = '7e00b0781cf07096694ca4dab2cf44731ed0414cef3264577558f33c4003aeed'
@@ -67,9 +67,9 @@ def normal_t(data):
 
 
 def check():
-    o.need(o.sha(T/'plan.json')==PLAN and o.sha(w.SETUP/'armed.sha256')==ARMED and
+    o.need(o.sha(T/'plan.json')==PLAN and o.sha(w.INPUT_SETUP/'armed.sha256')==ARMED and
            o.sha(T/'media-abort.json')==ABORT and
-           o.sha(w.SETUP/'retired.log')=='29fe48ad0e2e69e1beb850c737daa84847874c8aea8c5c24b388576ee252bd53',
+           o.sha(w.INPUT_SETUP/'retired.log')=='29fe48ad0e2e69e1beb850c737daa84847874c8aea8c5c24b388576ee252bd53',
            'different original gate')
     o.fields(o.get(T/'media-abort.json'),trial=T.name,stage='retired',error=ERROR)
     o.absent(T,'mode-abort.json','live-map-go','passive-transition','passive-inventory','rf.exit','rf.log')
@@ -81,10 +81,10 @@ def check():
     info = o.board_inputs(T,o.plan(T)|o.prior(T)|o.g_install(T))
     raw = o.read(T/'observe/23121309.uart.bin')
     r = o.get(T/'observe/result.json')
-    o.fields(r,serial='23121309',image=w.spec().signed,package_sha256=w.spec().package,
-             readback_sha256=w.spec().full,uart_sha256='7c62e8169612924f90c041999c2e09aa0349487d2dc6af54ae9860bbb403c5c2',
+    o.fields(r,serial='23121309',image=w.input_spec().signed,package_sha256=w.input_spec().package,
+             readback_sha256=w.input_spec().full,uart_sha256='7c62e8169612924f90c041999c2e09aa0349487d2dc6af54ae9860bbb403c5c2',
              window_seconds=30,query_media=True,nominal_source_ms=3000,boot_count=1,start_seen=True,
-             iq_captures=0,installation_receipt=w.CHECK)
+             iq_captures=0,installation_receipt=w.INPUT_CHECK)
     off = r['reset_boundary']['offset']
     o.need(type(off) is int and 0<=off<len(raw) and o.sha(T/'observe/23121309.uart.bin')==r['uart_sha256']
            and 30<=r['elapsed_seconds']<60 and o.t.BOOT not in raw[:off],'changed T epoch')
@@ -112,7 +112,7 @@ def snapshot():
     with o.SELF.open('rb') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         info = check()
-        subprocess.run(['sha256sum','--quiet','-c',str(w.SETUP/'armed.sha256')],check=True)
+        subprocess.run(['sha256sum','--quiet','-c',str(w.INPUT_SETUP/'armed.sha256')],check=True)
         o.absent(G,'retired-operation.json','result.json','records.log','records-console.log')
         o.absent(G,*(name+'.bin' for name in o.layout(T)))
         o.need(time.monotonic_ns()>=o.get(T/'media-abort.json')['monotonic_ns'] and

@@ -6,8 +6,8 @@ export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi
 [[ -z "${PYTHONOPTIMIZE:-}" ]]
 p=$PWD/tools/ws63_audio/hi3372_peer
 a=$PWD/artifacts/ws63-audio
-base=$a/hi3372-bmic-input-setup-20261228
-t=$a/hi3372-bmic-input-20261228
+base=$a/hi3372-bmic-timing-bound-setup-20261228
+t=$a/hi3372-bmic-timing-20261228
 cdc=$a/hi3372-ccm-dual-window-20261216
 [[ "$0" -ef "$p/bmic_observe.sh" ]]
 exec 7<"$0"

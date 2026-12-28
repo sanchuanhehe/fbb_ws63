@@ -68,6 +68,7 @@ RX_LABEL=stock.RX_LABEL
 MEMBER=member.WINDOW
 ORDER=order.WINDOW
 BMIC=bmic.WINDOW
+INPUT=bmic.INPUT
 LEGACY_PLAN='2f3b9be085eb035aad603f2d00f39c1e7314492d58f0347317e4905621551a29'
 LEGACY_CODE=ART/'hi3372-media-stages-setup-20261217/work'
 LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
@@ -79,6 +80,8 @@ LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
 def profile(trial):
     if trial==BMIC:
         return bmic.spec()
+    if trial==INPUT:
+        return bmic.input_spec()
     if trial==ORDER:
         return order.spec()
     if trial==MEMBER:
@@ -93,6 +96,8 @@ def profile(trial):
 
 def g_entry(trial):
     """An archived record names its actual operator, never the newer replay tool."""
+    if trial==INPUT:
+        return bmic.INPUT_CODE/'media_observe.py'
     if trial==bmic.OLD:
         return bmic.RELEASE/'media_observe.py'
     if trial==TRIAL and sha(trial/'plan.json')==LEGACY_PLAN:
@@ -112,11 +117,11 @@ def g_entry(trial):
 
 
 def g_signed(trial):
-    return member.SIGNED if trial in (MEMBER,ORDER,BMIC) else SIGNED
+    return member.SIGNED if trial in (MEMBER,ORDER,BMIC,INPUT) else SIGNED
 
 
 def g_image(trial):
-    if trial in (ORDER,BMIC):
+    if trial in (ORDER,BMIC,INPUT):
         return g_image(MEMBER)
     return read((TRIAL if trial in stock.PROFILES else trial)/'flash3372/after.bin')
 
@@ -163,10 +168,10 @@ def preflight(trial,stage):
 
 
 def layout(trial=None):
-    source=profile(trial).tcl if trial in (MEMBER,ORDER,BMIC) else TCL
+    source=profile(trial).tcl if trial in (MEMBER,ORDER,BMIC,INPUT) else TCL
     rows = re.findall(r'(?m)^ +([\w-]+) +(\w+) +(0x[0-9a-f]{8}) (\d+)$',read(source).decode())
     names = {name for name,_ in g.records_for(g.CCM_SELECTOR_LAYOUT)} | {'tx-first-order'}
-    if trial in (MEMBER,ORDER,BMIC):
+    if trial in (MEMBER,ORDER,BMIC,INPUT):
         names.update(member.EXTRA)
     need(len(rows)==len(names) and {r[0] for r in rows}==names and len({r[1] for r in rows})==len(names),
          'unexpected record set')
@@ -174,7 +179,7 @@ def layout(trial=None):
 
 
 def static_check(trial):
-    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER,ORDER,BMIC) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER,ORDER,BMIC,INPUT) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
          Path(iq.__file__).resolve()==TOOLS/'passive_transition.py','unexpected observer tree')
     spec=profile(trial)
     if trial in stock.PROFILES:
@@ -182,11 +187,13 @@ def static_check(trial):
     need(g.PROBE=='F35E19CFB4F465E2EED7E97A8CEE09F0' and t.SERIAL=='23121309','wrong board identities')
     for path,digest in PINS.items():
         need(hashlib.sha256(path.read_bytes()).hexdigest()==digest,'changed input '+str(path))
-    candidate=trial in (MEMBER,ORDER,BMIC)
+    candidate=trial in (MEMBER,ORDER,BMIC,INPUT)
     build=member.BUILD if candidate else G
     elf=member.ELF if candidate else ELF
     if candidate:
         member.verify_build(sys.modules[__name__])
+        if trial==INPUT:
+            need(read(spec.tcl)==bmic.program(sys.modules[__name__],historical=True),'unexpected v8 operator')
         if trial==BMIC:
             need(read(spec.tcl)==bmic.program(sys.modules[__name__]),'unexpected BMIC operator')
         if trial==ORDER:
@@ -228,6 +235,8 @@ def static_check(trial):
 def plan(trial):
     if trial==BMIC:
         return bmic.verify_plan(sys.modules[__name__])
+    if trial==INPUT:
+        return bmic.input_plan(sys.modules[__name__])
     if trial==bmic.OLD:
         return bmic.archived_plan(sys.modules[__name__])
     if trial==ORDER:
@@ -307,6 +316,8 @@ def plan(trial):
 def prior(trial=TRIAL):
     if trial==BMIC:
         return bmic.prior(sys.modules[__name__])
+    if trial==INPUT:
+        return bmic.input_prior(sys.modules[__name__])
     if trial==ORDER:
         return order.prior(sys.modules[__name__])
     if trial==MEMBER:
@@ -323,7 +334,7 @@ def prior(trial=TRIAL):
 
 
 def g_install(trial):
-    if trial in (ORDER,BMIC):
+    if trial in (ORDER,BMIC,INPUT):
         return stock.reused(sys.modules[__name__],trial)
     if trial in stock.PROFILES:
         return stock.reused(sys.modules[__name__],trial)
@@ -346,6 +357,8 @@ def g_install(trial):
 def t_install(trial):
     if trial==BMIC:
         return bmic.t_install(sys.modules[__name__])
+    if trial==INPUT:
+        return bmic.t_install(sys.modules[__name__],historical=True)
     if trial==ORDER:
         return order.t_install(sys.modules[__name__])
     out=trial/'readback309'
@@ -421,7 +434,7 @@ def raw_witness(trial,stage):
     if stage=='idle':
         g.read_objects(out,g.CCM_SELECTOR_LAYOUT)
         idle_state(out)
-        if trial in (MEMBER,ORDER,BMIC):
+        if trial in (MEMBER,ORDER,BMIC,INPUT):
             for name,(_,size) in member.EXTRA.items():
                 need(read(out/(name+'.bin'))==bytes(size),'stale '+name)
     else:
@@ -514,7 +527,7 @@ def require_armed(trial):
 
 
 def arm_digest(trial):
-    if trial==BMIC:
+    if trial in (BMIC,INPUT):
         return sha(outdir(trial,'boot')/'armed')
     return sha(trial/'passive-transition/armed.json')
 
@@ -537,7 +550,7 @@ def marker_info(trial,armed,gate):
     elif trial in (RX_LABEL,MEMBER):
         t.public_kats(uart)
     import ac2_evidence
-    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial in (MEMBER,ORDER,BMIC) else
+    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial in (MEMBER,ORDER,BMIC,INPUT) else
               b'[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0')
     need(type(pos) is int and 0<=pos<len(uart)<=65536 and uart.startswith(t.ANNOUNCE,pos)
          and uart.count(t.BOOT)==uart.count(t.ANNOUNCE)==1 and uart.index(t.BOOT)<pos
@@ -648,7 +661,18 @@ def t_window(trial):
            window_seconds=30,query_media=True,nominal_source_ms=3000,uart_sha256=sha(ot/'23121309.uart.bin'))
     offset=r['reset_boundary']['offset']
     need(type(offset) is int and 0<=offset<len(uart) and uart[offset:].count(t.BOOT)==1,'invalid T boot count')
-    return uart,offset,quiet_t(uart[offset:])
+    return uart,offset,t_quiet_for_trial(trial,uart[offset:])
+
+
+def t_quiet_for_trial(trial,data):
+    # The v8 rejection is left intact. In the timing run a normal release
+    # requires the independent ordered ledger, including both retirements.
+    if trial==BMIC and any(line.startswith(b'[AUDIOCTRL] QUERY_RESPONDER_END ') and
+                           b'state=98' in line.split() for line in data.splitlines()):
+        from bmic_exit import normal_t
+        normal_t(data)
+        return 'connected_then_disconnected'
+    return quiet_t(data)
 
 
 def window_witness(trial,info,uart,offset):
@@ -660,7 +684,7 @@ def window_witness(trial,info,uart,offset):
            window=trial.name,tcl_sha256=sha(profile(trial).tcl),plan_sha256=info['plan_sha256'])
     row=get(og/'window.json')
     marker=get(ot/'announce-request.json')
-    if trial==BMIC:
+    if trial in (BMIC,INPUT):
         bmic.marker(uart[offset:])
     elif trial==ORDER:
         order.install.public_kats(uart[offset:])
@@ -898,12 +922,12 @@ def decode(trial,info):
              (b'CCM_SELECTOR_RETIRED',b'CCM_PD ',b'CCM_BLOCK ',b'QUERY_SUITE_')),'T metadata before reset')
     def fetch(name):
         return read(og/(name+'.bin'))
-    result=analyse(fetch,uart[offset:],ac2=trial in stock.PROFILES or trial in (MEMBER,ORDER,BMIC))
-    if trial in (MEMBER,ORDER,BMIC):
+    result=analyse(fetch,uart[offset:],ac2=trial in stock.PROFILES or trial in (MEMBER,ORDER,BMIC,INPUT))
+    if trial in (MEMBER,ORDER,BMIC,INPUT):
         from early_owner import observe_peer
         result.update(observe_peer(fetch,uart[offset:],result,result))
         result['errors'].update(result['peer_errors'])
-    if trial in (RX_LABEL,MEMBER,ORDER,BMIC) and verified:
+    if trial in (RX_LABEL,MEMBER,ORDER,BMIC,INPUT) and verified:
         try:
             need('record_decode_error' not in receipt,'incomplete retired G snapshot')
             result['rx_labels']=bind_labels(uart,offset,get(trial/'plan.json'),result.get('tx_selection'))
@@ -948,7 +972,7 @@ def main():
     cli.add_argument('trial',type=Path)
     args=cli.parse_args()
     trial=args.trial.absolute()
-    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER,ORDER,BMIC) and trial.resolve()==trial,'wrong media trial')
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER,ORDER,BMIC,INPUT) and trial.resolve()==trial,'wrong media trial')
     need(trial==BMIC or args.stage in ('check','decode'),'archived windows are read only')
     if args.stage in ('check','decode'):
         result=operation(trial,args.stage)

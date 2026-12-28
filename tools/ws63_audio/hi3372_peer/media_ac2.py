@@ -268,7 +268,8 @@ def program(o,trial=TRIAL):
 
 def isolate_program(o,trial=TRIAL):
     # Only the fixed G reset and two state reads. No loader, dump or SWD writes to Flash.
-    text=(o.bmic.program(o) if trial==o.BMIC else
+    text=(o.bmic.program(o,historical=True) if trial==o.INPUT else
+          o.bmic.program(o) if trial==o.BMIC else
           o.order.program(o) if trial==o.ORDER else program(o,trial)).decode()
     header=text[text.index('init\nset before'):text.index('if {$stage eq "boot"} {\n    if {[file exists')]
     restart=text[text.index('    set result [hi3372_chip_reset run]'):text.index('} else {\n    set rd')]
@@ -325,7 +326,7 @@ def isolation_boot(o,trial):
 def reused(o,trial=TRIAL):
     """G install identity is historical; fresh code markers and the idle BSS are separate."""
     o.absent(trial,'flash3372','first-boot')
-    source=o.MEMBER if trial in (o.ORDER,o.BMIC) else OLD
+    source=o.MEMBER if trial in (o.ORDER,o.BMIC,o.INPUT) else OLD
     old=o.g_install(source)
     d=trial/'g-isolate'
     binding=o.sha(trial/'plan.json')

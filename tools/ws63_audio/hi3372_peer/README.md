@@ -4041,7 +4041,7 @@ mark 取自互通记录。依赖原始 trial、setup、install、raw-decode 和�
 本次机会已使用，不得重复。两时点相同只允许继续评估冷隔离，不能报告正常 RELEASE。
 原始工具身份随实验冻结，复核历史结果请用本节所在提交的工具及同一证据目录。
 
-### BMIC_INPUT 固定 309 部署
+### BMIC_INPUT 固定 309 部署（v8 历史步骤，现仅离线）
 
 依赖仓库根、Python 3、原 AC2_ORDER 部署与隔离证据、固定 OpenOCD 与 hisiflash。
 `python3 -I -B tools/ws63_audio/hi3372_peer/bmic_install.py plan` 离线检查身份。
@@ -4053,7 +4053,10 @@ mark 取自互通记录。依赖原始 trial、setup、install、raw-decode 和�
 artifacts/ws63-audio/hi3372-bmic-input-{setup,install}-20261228。
 这些命令不启动方格或 IQ，不接受任意镜像、串口、板号或地址。
 
-### BMIC_INPUT 双端观察
+### BMIC_INPUT 双端观察（v8 已关闭）
+
+下列步骤仅描述原提交。当前版本的硬件入口只接受文末所列的 timing v9；
+旧窗口使用原记录及离线命令，保留 v8 的失败和独立核验结果。
 
 复用现有 media_observe.py、observe_309.py、方格 F35E… HSLink 和 309，
 依赖 Python 3、Bash、tclsh、readelf、两板原实装及退场回执。仅限仓库根、
@@ -4158,3 +4161,22 @@ w=tools/ws63_audio
 PYTHONPATH="$w/hi3372_peer:$w" python3 -B -m unittest \
   test_query_rx_map test_tx_flush_first test_tx_retire_track test_duplex_events
 ```
+
+### 309 timing 单次双端观察（v9）
+
+依赖与 v8 相同。仅在 309 的 timing-bound 实装回执、方格签名映像、上轮
+双端清退和空闲条件核对后适用。仓库根设置
+`p=tools/ws63_audio/hi3372_peer`，`t=$PWD/artifacts/ws63-audio/hi3372-bmic-timing-20261228`。
+冻结计划只允许一次方格 G／309 T。G 与 T 的输出写入各自子目录，
+环境清单及安装回执在 `hi3372-bmic-timing-bound-setup-20261228`。
+
+1. `python3 -B "$p/bmic_window.py" freeze` 离线生成一次性计划与 Tcl。
+2. `python3 -B "$p/media_observe.py" isolate "$t"` 重启方格进入独立空闲。
+   相同入口 `idle` 短暂停核查验再恢复，`bmic_window.py ready` 离线核定身份。
+3. `bash "$p/bmic_observe.sh"` 复位两板各一次，30 秒观察，3 秒名义源。不烧录或采 IQ。
+4. 确认观察进程退出后，`python3 -B "$p/media_observe.py" retired "$t"`
+   验证 309 退场并短暂停核读取方格快照后恢复。状态 98 必须验证顺序和完整资源账。
+   `check` 和 `decode` 仅离线，二者都不证明空口完整或正式交付率达到要求。
+
+各硬件步骤仅限本次，失败保存现场，无自动重试。回放旧窗口用
+`python3 -I -B "$p/bmic_exit.py" verify` 及 `python3 -I -B "$p/duplex_events.py"`。

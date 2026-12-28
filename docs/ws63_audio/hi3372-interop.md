@@ -12812,3 +12812,28 @@ preimage-bound.json 已从原始 AP1 记录精确重建。
 真实前像回执。包括真实命令构造到模拟传输边界的 29 项主机测例通过。
 单独先只读确认旧应用整区，失败则不写。候选、写入边界、方格固件与媒体轮数
 不变，真正写入和回读成功后才允许首次 timing 媒体实验。
+
+### 2026-12-28 309 timing-bound 实装和配对前检查
+
+实板只涉及 23121309。部署器 `2fbf71858`，应用 `d9c4fd5af`。
+`artifacts/ws63-audio/hi3372-bmic-timing-bound-install-20261228/` 中的
+preimage309/application.bin 与错误写入前以及上一轮 v8 读回逐字节一致，
+SHA-256 d4a94f38850c724581cd7ff0956355533bfaaccbf64d61d45c3c71efd5385aa0。
+新的 `flash309/metadata.json` 记录实际选中的包，`flash309/flash.log`
+列出的应用与离线 `hi3372-bmic-timing-bound-setup-20261228/transfer-bound.json` 相符。
+FWPKG c755813f0caccbc42b498f5f7ad9285057c9f8debd021f74c567b7032763631a，
+签名应用 961a2921a18d3dfa89ec3c67152f1747430909e7f8b3d5f7b0456a84668c3d73。
+应用 [0x230000,0x3c7000) 共 1666816 字节和 256 字节 FF。冷启动无连接，
+广播停止、移除各完成。独立 AP1 复读至 0x3c8000，1671168 字节完整匹配，
+两次读前后 CPU 均 running，最后 4096 字节未变，整区哈希
+bb48703504e181651f37799e670c6f76d129a0503a3b8feb67a3954d2387d7ab。
+19 项清单 SHA-256 44260fe4e65379e5f74be050578a8dee1e4b4f53623d54cf81da18880af5ed57。
+`python3 -I -B tools/ws63_audio/hi3372_peer/bmic_install.py check --timing-bound`
+输出 37554109dd645a4ff6f428ad988defe3e078ba50860b634f2c363f6e565ed62c。
+
+v9 复用方格应用与 300 帧双向配置。仅新增 309 退休后的回调位图和首个在途时钟记录，
+离线读取器见 9a6b2abd7。主机测试 167 项通过，v8 退场回执、统计和 364 个事件
+逐字节一致。只在 v9 正常状态 98 使用已验证的有序清退检查。其余故障保留原门槛。
+v9 仅作诊断，检查每票的首次时钟相对期限、实际回收所在事件与对端内容编号的关联。
+完整性认证、发送成功、射频方向和跨端时延不能由该观测单独证明。沿用前述一轮，
+两端窗口未执行前无新媒体结果，不追加 RF。

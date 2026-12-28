@@ -225,7 +225,7 @@ def summarize(raw, body, mapped):
 
 def replay():
     _inventory(exit_check.T, WINDOW_SEAL, 144)
-    _inventory(exit_check.w.SETUP, SETUP_SEAL, 30)
+    _inventory(exit_check.w.INPUT_SETUP, SETUP_SEAL, 30)
     fields(exit_check.verify(), snapshot_verified=True, g_parent_down=True,
            original_window_gate=False, decode_error=None)
     uart = read(exit_check.T/'observe/23121309.uart.bin')

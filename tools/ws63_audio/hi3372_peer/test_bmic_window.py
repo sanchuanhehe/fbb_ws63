@@ -38,6 +38,29 @@ class Window(unittest.TestCase):
         self.assertEqual(w.PAIR.read_text().count('--label-status-parent-window'),1)
         self.assertEqual(o.stock.isolate_program(o,self.trial).count(b'hi3372_chip_reset run'),1)
 
+    def test_v8_is_read_only_and_terminal_proof_is_scoped(self):
+        # Replay the real, archived ordering. A missing retirement, wrong order
+        # or status change must fail even when a terminal "down" line is present.
+        for stage in ('isolate','idle','window','retired'):
+            self.assertRaises(ValueError,o.operation,w.INPUT,stage)
+        self.assertRaises(ValueError,o.t_window,w.INPUT)
+        self.assertEqual(o.plan(w.INPUT)['trial'],w.INPUT.name)
+        self.assertEqual(o.t_install(w.INPUT)['t_flash_sha256'],w.input_spec().full)
+        self.assertNotEqual(o.t_install(self.trial),o.t_install(w.INPUT))
+        self.assertEqual(self.p['prior_window'],w.INPUT.name)
+        for key in ('vendor_query_rx_map_version','vendor_flush_first_version'):
+            self.assertEqual(self.p[key],1)
+            self.plan.write_text(json.dumps(self.p|{key:0}))
+            self.assertRaises(ValueError,w.verify_plan,o)
+        raw = o.read(w.INPUT/'observe/23121309.uart.bin')
+        before = o.get(w.INPUT/'observe/result.json')['reset_boundary']['offset']
+        self.assertEqual(o.t_quiet_for_trial(self.trial,raw[before:]),'connected_then_disconnected')
+        for old,new in ((b'collected=300',b'collected=299'),
+                        (b'PARENT_AUTH_RETIRED',b'PARENT_RETIRE_MISSING'),
+                        (b'state=98 down=1',b'state=98 down=0')):
+            self.assertIn(old,raw[before:])
+            self.assertRaises(ValueError,o.t_quiet_for_trial,self.trial,raw[before:].replace(old,new))
+
     def test_crossed(self):
         for k,v in [('iq_captures',1),('receive_first_us',0),('same_boot_reuse',True),
                     ('vendor_bmic_input_version',False),('retry',1),('vendor_receipt_version',1),
