@@ -268,7 +268,8 @@ def program(o,trial=TRIAL):
 
 def isolate_program(o,trial=TRIAL):
     # Only the fixed G reset and two state reads. No loader, dump or SWD writes to Flash.
-    text=(o.order.program(o) if trial==o.ORDER else program(o,trial)).decode()
+    text=(o.bmic.program(o) if trial==o.BMIC else
+          o.order.program(o) if trial==o.ORDER else program(o,trial)).decode()
     header=text[text.index('init\nset before'):text.index('if {$stage eq "boot"} {\n    if {[file exists')]
     restart=text[text.index('    set result [hi3372_chip_reset run]'):text.index('} else {\n    set rd')]
     o.need(restart.count('hi3372_chip_reset run')==1 and 'dump_image' not in header+restart,
@@ -279,7 +280,7 @@ def isolate_program(o,trial=TRIAL):
 def isolation_boot(o,trial):
     """One normal G restart after quarantine. T already stopped after standalone readback."""
     import deploy_309 as dep
-    o.need(trial==o.ORDER,'only the fresh approved observation may restart')
+    o.need(trial==o.BMIC,'only the fresh approved observation may restart')
     o.no_abort(trial)
     o.absent(trial,'g-isolate','observe','observed-3372','flash3372','flash309',
              'boot309','readback309','hi3372-boot-records','passive-transition')
@@ -288,8 +289,7 @@ def isolation_boot(o,trial):
     o.t_install(trial)
     o.g_install(o.MEMBER)
     binding=o.plan(trial)['plan_sha256']
-    o.fields(o.get(trial/'passive-inventory/inventory.json'),
-             boot=o.iq.BOOT,serial=o.iq.DEVICE,idle=True)
+    o.bmic.no_rf(o)
     d=trial/'g-isolate'
     script=isolate_program(o,trial)
     dep.owner_guard()
@@ -325,7 +325,7 @@ def isolation_boot(o,trial):
 def reused(o,trial=TRIAL):
     """G install identity is historical; fresh code markers and the idle BSS are separate."""
     o.absent(trial,'flash3372','first-boot')
-    source=o.MEMBER if trial==o.ORDER else OLD
+    source=o.MEMBER if trial in (o.ORDER,o.BMIC) else OLD
     old=o.g_install(source)
     d=trial/'g-isolate'
     binding=o.sha(trial/'plan.json')

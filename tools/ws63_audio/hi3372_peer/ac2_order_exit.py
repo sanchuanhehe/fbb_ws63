@@ -220,7 +220,7 @@ def _sealed():
            scope=[0x230000,0x3c8000],bytes_read=0x198000,sha256_read=plan['readback_309_expected'],
            whole_range_matches=True,same_signed_image=True,erased_pad=True,cpu_running_before_and_after=True,
            openocd_exit=0)
-    _file(o.SELF,ENTRY)
+    _file(o.g_entry(TRIAL),ENTRY)
     _file(PEER/'member_exit.py','d18e24220d8410757bfe6ee674825897f786de509dd801ffded39e4513d19d3f')
     _file(PEER/'media_evidence.py','fb808ff207907db5348d0036cf974381dc80d69082b7461ad4390b31d396e85b')
     _file(PEER/'tx_retire_track.py','5cee4f240daab76ada8726b271772ec5cbbe7390908af6fd4f73d05c27784259')
@@ -298,15 +298,24 @@ def _program():
     return program
 
 
+def reviewed_reader():
+    # The physical reread has already been used. Replay its immutable reader
+    # as data, without executing any source from the evidence directory.
+    if REVIEW==PEER.parents[2]/'artifacts/ws63-audio/hi3372-ac2-order-exit-review-20261228':
+        return _file(o.bmic.RELEASE/'ac2_order_exit.py',
+                     '94c36bbeace35c4f590804acaea178f51202c85e0beaf777be1b0b2b597dd841')
+    return _file(SELF)
+
+
 def layout():
     """Review metadata only. No device lookup or operation authorization."""
     need(TRIAL==o.ORDER and OUT==o.ART/'hi3372-ac2-order-isolation-20261228' and
          o.SELF==PEER/'media_observe.py' and PROBE==o.g.PROBE and
          (SIGNED,ELF,FULL)==(o.member.SIGNED,o.member.ELF,o.member.FULL),'different observer')
-    _file(o.SELF,ENTRY)
+    _file(o.g_entry(TRIAL),ENTRY)
     _file(SETUP/'armed.sha256',ARMED)
     rows=previous._rows(_program())
-    return dict(trial=TRIAL.name,serial=PROBE,entry_sha256=_sha(_file(SELF)),
+    return dict(trial=TRIAL.name,serial=PROBE,entry_sha256=_sha(reviewed_reader()),
                 program_sha256=PROGRAM,tcl_sha256=TCL,archive_sha256=SEAL,plan_sha256=PLAN,
                 setup_sha256=SETUP_SEAL,install_sha256=INSTALL_SEAL,decode_sha256=DECODE,
                 prior_receipt_sha256=G_RECEIPT,t_receipt_sha256=T_RECEIPT,armed_sha256=ARMED,
@@ -321,7 +330,7 @@ def _review(mark):
          mark not in (PLAN,SEAL,SETUP_SEAL,INSTALL_SEAL,DECODE,PROGRAM),'missing independent review')
     _inventory(REVIEW,mark,len(_file(REVIEW/'SHA256SUMS',mark).splitlines()))
     meta=layout()
-    need(_file(REVIEW/'ac2_order_exit.py',meta['entry_sha256'])==_file(SELF) and
+    need(_file(REVIEW/'ac2_order_exit.py',meta['entry_sha256'])==reviewed_reader() and
          _file(REVIEW/'records.tcl.template',PROGRAM)==_program(),'changed reviewed code')
     fields(dict(operator=o.get(REVIEW/'operator.json')),operator=meta)
     return meta['entry_sha256']
@@ -411,6 +420,7 @@ def reread(mark,*,cold_stability_required=False):
          OUT.resolve()==OUT==o.ART/'hi3372-ac2-order-isolation-20261228' and
          REVIEW.resolve()==REVIEW==o.ART/'hi3372-ac2-order-exit-review-20261228',
          'reviewed installed reader only')
+    need(_file(SELF)==reviewed_reader(),'closed reader is replay only')
     entry=_review(mark)
     with o.SELF.open('rb') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)

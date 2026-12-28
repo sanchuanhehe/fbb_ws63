@@ -27,6 +27,7 @@ sys.path[:0] = [str(PEER), str(TOOLS)]
 import media_ac2 as stock
 import member_window as member
 import ac2_window as order
+import bmic_window as bmic
 import observe_3372 as g
 import observe_309 as t
 import passive_transition as iq
@@ -66,6 +67,7 @@ RECEIPT=stock.RECEIPT
 RX_LABEL=stock.RX_LABEL
 MEMBER=member.WINDOW
 ORDER=order.WINDOW
+BMIC=bmic.WINDOW
 LEGACY_PLAN='2f3b9be085eb035aad603f2d00f39c1e7314492d58f0347317e4905621551a29'
 LEGACY_CODE=ART/'hi3372-media-stages-setup-20261217/work'
 LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
@@ -75,6 +77,8 @@ LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
 
 
 def profile(trial):
+    if trial==BMIC:
+        return bmic.spec()
     if trial==ORDER:
         return order.spec()
     if trial==MEMBER:
@@ -89,6 +93,8 @@ def profile(trial):
 
 def g_entry(trial):
     """An archived record names its actual operator, never the newer replay tool."""
+    if trial==bmic.OLD:
+        return bmic.RELEASE/'media_observe.py'
     if trial==TRIAL and sha(trial/'plan.json')==LEGACY_PLAN:
         return LEGACY_CODE/'hi3372_peer/media_observe.py'
     if trial==AC2:
@@ -106,11 +112,11 @@ def g_entry(trial):
 
 
 def g_signed(trial):
-    return member.SIGNED if trial in (MEMBER,ORDER) else SIGNED
+    return member.SIGNED if trial in (MEMBER,ORDER,BMIC) else SIGNED
 
 
 def g_image(trial):
-    if trial==ORDER:
+    if trial in (ORDER,BMIC):
         return g_image(MEMBER)
     return read((TRIAL if trial in stock.PROFILES else trial)/'flash3372/after.bin')
 
@@ -157,10 +163,10 @@ def preflight(trial,stage):
 
 
 def layout(trial=None):
-    source=profile(trial).tcl if trial in (MEMBER,ORDER) else TCL
+    source=profile(trial).tcl if trial in (MEMBER,ORDER,BMIC) else TCL
     rows = re.findall(r'(?m)^ +([\w-]+) +(\w+) +(0x[0-9a-f]{8}) (\d+)$',read(source).decode())
     names = {name for name,_ in g.records_for(g.CCM_SELECTOR_LAYOUT)} | {'tx-first-order'}
-    if trial in (MEMBER,ORDER):
+    if trial in (MEMBER,ORDER,BMIC):
         names.update(member.EXTRA)
     need(len(rows)==len(names) and {r[0] for r in rows}==names and len({r[1] for r in rows})==len(names),
          'unexpected record set')
@@ -168,7 +174,7 @@ def layout(trial=None):
 
 
 def static_check(trial):
-    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER,ORDER) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER,ORDER,BMIC) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
          Path(iq.__file__).resolve()==TOOLS/'passive_transition.py','unexpected observer tree')
     spec=profile(trial)
     if trial in stock.PROFILES:
@@ -176,11 +182,13 @@ def static_check(trial):
     need(g.PROBE=='F35E19CFB4F465E2EED7E97A8CEE09F0' and t.SERIAL=='23121309','wrong board identities')
     for path,digest in PINS.items():
         need(hashlib.sha256(path.read_bytes()).hexdigest()==digest,'changed input '+str(path))
-    candidate=trial in (MEMBER,ORDER)
+    candidate=trial in (MEMBER,ORDER,BMIC)
     build=member.BUILD if candidate else G
     elf=member.ELF if candidate else ELF
     if candidate:
         member.verify_build(sys.modules[__name__])
+        if trial==BMIC:
+            need(read(spec.tcl)==bmic.program(sys.modules[__name__]),'unexpected BMIC operator')
         if trial==ORDER:
             need(read(spec.tcl)==order.program(sys.modules[__name__]),'unexpected ORDER operator')
     m = get(build/'manifest.json')
@@ -218,6 +226,10 @@ def static_check(trial):
 
 
 def plan(trial):
+    if trial==BMIC:
+        return bmic.verify_plan(sys.modules[__name__])
+    if trial==bmic.OLD:
+        return bmic.archived_plan(sys.modules[__name__])
     if trial==ORDER:
         return order.verify_plan(sys.modules[__name__])
     if trial==MEMBER:
@@ -293,6 +305,8 @@ def plan(trial):
 
 
 def prior(trial=TRIAL):
+    if trial==BMIC:
+        return bmic.prior(sys.modules[__name__])
     if trial==ORDER:
         return order.prior(sys.modules[__name__])
     if trial==MEMBER:
@@ -309,7 +323,7 @@ def prior(trial=TRIAL):
 
 
 def g_install(trial):
-    if trial==ORDER:
+    if trial in (ORDER,BMIC):
         return stock.reused(sys.modules[__name__],trial)
     if trial in stock.PROFILES:
         return stock.reused(sys.modules[__name__],trial)
@@ -330,6 +344,8 @@ def g_install(trial):
 
 
 def t_install(trial):
+    if trial==BMIC:
+        return bmic.t_install(sys.modules[__name__])
     if trial==ORDER:
         return order.t_install(sys.modules[__name__])
     out=trial/'readback309'
@@ -405,7 +421,7 @@ def raw_witness(trial,stage):
     if stage=='idle':
         g.read_objects(out,g.CCM_SELECTOR_LAYOUT)
         idle_state(out)
-        if trial in (MEMBER,ORDER):
+        if trial in (MEMBER,ORDER,BMIC):
             for name,(_,size) in member.EXTRA.items():
                 need(read(out/(name+'.bin'))==bytes(size),'stale '+name)
     else:
@@ -490,23 +506,38 @@ def abort(trial,stage,exc):
         pass
 
 
+def require_armed(trial):
+    if trial==BMIC:
+        bmic.armed(sys.modules[__name__])
+    else:
+        iq.require_armed(trial)
+
+
+def arm_digest(trial):
+    if trial==BMIC:
+        return sha(outdir(trial,'boot')/'armed')
+    return sha(trial/'passive-transition/armed.json')
+
+
 def marker_info(trial,armed,gate):
     out=outdir(trial,'boot')
     absent(trial,'media-abort.json','observe/result.json','observe/label-status-boundaries.json',
            'observe/label-status-parent-retired.json','observed-3372/window.json','observed-3372/result.json')
-    iq.require_armed(trial)
+    require_armed(trial)
     ann=trial/'observe/announce-request.json'
     mark=get(ann)
     seen=time.monotonic_ns()
     g.accept_marker(mark,armed,seen)
     uart=read(trial/'observe/23121309.uart.bin')
     pos=mark['uart_offset']
-    if trial==ORDER:
+    if trial==BMIC:
+        bmic.marker(uart)
+    elif trial==ORDER:
         order.install.public_kats(uart)
     elif trial in (RX_LABEL,MEMBER):
         t.public_kats(uart)
     import ac2_evidence
-    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial in (MEMBER,ORDER) else
+    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial in (MEMBER,ORDER,BMIC) else
               b'[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0')
     need(type(pos) is int and 0<=pos<len(uart)<=65536 and uart.startswith(t.ANNOUNCE,pos)
          and uart.count(t.BOOT)==uart.count(t.ANNOUNCE)==1 and uart.index(t.BOOT)<pos
@@ -515,7 +546,7 @@ def marker_info(trial,armed,gate):
          'T announcement lacks matching fresh media boot, suite readback or UART flush')
     need(gate==get(out/'tcl-preflight.json') and gate['plan_sha256']==sha(trial/'plan.json')
          and gate['tcl_sha256']==sha(profile(trial).tcl),'changed inputs before launch')
-    binding=dict(trial=trial.name,armed_sha256=sha(trial/'passive-transition/armed.json'),
+    binding=dict(trial=trial.name,armed_sha256=arm_digest(trial),
                  plan_sha256=gate['plan_sha256'],preflight_sha256=sha(out/'tcl-preflight.json'),
                  announce_sha256=sha(ann),uart_offset=pos,announce_monotonic_ns=mark['receipt_monotonic_ns'],
                  uart_prefix_sha256=hashlib.sha256(uart[:pos+len(t.ANNOUNCE)]).hexdigest())
@@ -527,7 +558,7 @@ def marker_info(trial,armed,gate):
 
 def observe(trial,info):
     og=outdir(trial,'boot')
-    iq.require_armed(trial)
+    require_armed(trial)
     g.require_free_retired_probe()
     og.mkdir(mode=0o700)
     before,raw=bytearray(),bytearray()
@@ -537,7 +568,7 @@ def observe(trial,info):
         env=environment(trial,'boot')
         with g.p2_port() as fd,(og/'boot-console.log').open('xb') as log:
             g.collect(fd,before,0)
-            iq.require_armed(trial)
+            require_armed(trial)
             armed=time.monotonic_ns()
             gate=dict(window=trial.name,flags=profile(trial).name,tcl_sha256=sha(profile(trial).tcl),signed=g_signed(trial),
                       stage='before-init',armed_ns=armed,plan_sha256=info['plan_sha256'])
@@ -629,7 +660,9 @@ def window_witness(trial,info,uart,offset):
            window=trial.name,tcl_sha256=sha(profile(trial).tcl),plan_sha256=info['plan_sha256'])
     row=get(og/'window.json')
     marker=get(ot/'announce-request.json')
-    if trial==ORDER:
+    if trial==BMIC:
+        bmic.marker(uart[offset:])
+    elif trial==ORDER:
         order.install.public_kats(uart[offset:])
     elif trial in (RX_LABEL,MEMBER):
         t.public_kats(uart[offset:])
@@ -638,7 +671,7 @@ def window_witness(trial,info,uart,offset):
     begin=get(og/'mode-g-start.json')
     pos=marker['uart_offset']
     fields(begin,trial=trial.name,plan_sha256=info['plan_sha256'],preflight_sha256=sha(og/'tcl-preflight.json'),
-           armed_sha256=sha(trial/'passive-transition/armed.json'),announce_sha256=sha(ot/'announce-request.json'),
+           armed_sha256=arm_digest(trial),announce_sha256=sha(ot/'announce-request.json'),
            uart_offset=pos,announce_monotonic_ns=marker['receipt_monotonic_ns'],
            uart_prefix_sha256=hashlib.sha256(uart[:pos+len(t.ANNOUNCE)]).hexdigest())
     g.accept_marker(marker,armed,row['marker_seen_ns'])
@@ -661,7 +694,10 @@ def retire(trial,info):
     fields(get(og/'window.json'),**info)
     need(time.monotonic_ns()>=begin['g_start_monotonic_ns']+30_000_000_000 and
          time.time_ns()>=begin['g_start_unix_ns']+30_000_000_000,'G retirement boundary not reached')
-    fields(get(trial/'passive-transition/result.json'),plan_sha256=info['plan_sha256'])
+    if trial==BMIC:
+        bmic.retired(sys.modules[__name__])
+    else:
+        fields(get(trial/'passive-transition/result.json'),plan_sha256=info['plan_sha256'])
     uart,offset,quiet=t_window(trial)
     original=info
     info=dict(info,t_quiet=quiet)
@@ -851,6 +887,8 @@ def decode(trial,info):
            **raw_witness(trial,'retired'))
     verified=False
     if receipt['confirmed']:
+        if trial==BMIC:
+            bmic.retired(sys.modules[__name__])
         fields(receipt,g_parent_down=True,same_boot_reuse=False)
         no_abort(trial)
         fields(receipt,**window_witness(trial,info,uart,offset))
@@ -860,12 +898,12 @@ def decode(trial,info):
              (b'CCM_SELECTOR_RETIRED',b'CCM_PD ',b'CCM_BLOCK ',b'QUERY_SUITE_')),'T metadata before reset')
     def fetch(name):
         return read(og/(name+'.bin'))
-    result=analyse(fetch,uart[offset:],ac2=trial in stock.PROFILES or trial in (MEMBER,ORDER))
-    if trial in (MEMBER,ORDER):
+    result=analyse(fetch,uart[offset:],ac2=trial in stock.PROFILES or trial in (MEMBER,ORDER,BMIC))
+    if trial in (MEMBER,ORDER,BMIC):
         from early_owner import observe_peer
         result.update(observe_peer(fetch,uart[offset:],result,result))
         result['errors'].update(result['peer_errors'])
-    if trial in (RX_LABEL,MEMBER,ORDER) and verified:
+    if trial in (RX_LABEL,MEMBER,ORDER,BMIC) and verified:
         try:
             need('record_decode_error' not in receipt,'incomplete retired G snapshot')
             result['rx_labels']=bind_labels(uart,offset,get(trial/'plan.json'),result.get('tx_selection'))
@@ -880,7 +918,7 @@ def decode(trial,info):
 
 
 def operation(trial,stage):
-    need(trial==ORDER or stage in ('check','decode'),'closed hardware window')
+    need(trial==BMIC or stage in ('check','decode'),'closed hardware window')
     proof=static_check(trial)
     if stage=='check':
         if (trial/'plan.json').exists():
@@ -910,8 +948,8 @@ def main():
     cli.add_argument('trial',type=Path)
     args=cli.parse_args()
     trial=args.trial.absolute()
-    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER,ORDER) and trial.resolve()==trial,'wrong media trial')
-    need(trial==ORDER or args.stage in ('check','decode'),'archived windows are read only')
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER,ORDER,BMIC) and trial.resolve()==trial,'wrong media trial')
+    need(trial==BMIC or args.stage in ('check','decode'),'archived windows are read only')
     if args.stage in ('check','decode'):
         result=operation(trial,args.stage)
     else:

@@ -4052,3 +4052,19 @@ mark 取自互通记录。依赖原始 trial、setup、install、raw-decode 和�
 `check` 离线重建 19 项回执，不接触设备。旧尾页仅比对，不扩写。输出在
 artifacts/ws63-audio/hi3372-bmic-input-{setup,install}-20261228。
 这些命令不启动方格或 IQ，不接受任意镜像、串口、板号或地址。
+
+### BMIC_INPUT 双端观察
+
+复用现有 media_observe.py、observe_309.py、方格 F35E… HSLink 和 309，
+依赖 Python 3、Bash、tclsh、readelf、两板原实装及退场回执。仅限仓库根、
+一次固定方向。设置 p=tools/ws63_audio/hi3372_peer 及
+t=$PWD/artifacts/ws63-audio/hi3372-bmic-input-20261228。按先后顺序执行，
+每步先核对上一回执。硬件步骤不烧录、不发串口命令、不访问 E310。
+
+* `python3 -B "$p/bmic_window.py" freeze` 只生成一次 Tcl、计划与清单，无设备访问。
+* `python3 -B "$p/media_observe.py" isolate "$t"` 复位方格并监听 30 秒，随后
+  同入口 `idle` 仅短暂停核、核对空闲和应用身份、恢复运行。
+* `bash "$p/bmic_observe.sh"` 只在两边已就绪后各重启一次，记录实时握手和 30 秒双端窗口。
+  不重启失败窗口。确认两端退出后，同入口 `retired` 读取方格原固定范围。原始文件留在 t。
+* 同入口 `check` 和 `decode` 只做离线证据检查。不能按进程退出码判断媒体通过。
+  历史 v7 按本轮 setup/install-release 中原始操作文件核对，旧观察与读取入口已关闭。

@@ -163,8 +163,9 @@ class Snapshot(unittest.TestCase):
     def test_review_and_original_snapshot_replay(self):
         with TemporaryDirectory(dir='/tmp') as tmp:
             folder=Path(tmp)
-            review={'operator.json':json.dumps(x.layout()).encode(),'records.tcl.template':self.program,
-                    'ac2_order_exit.py':x.SELF.read_bytes(),'check-first.json':json.dumps(x.check()).encode()}
+            with patch.object(x,'REVIEW',folder):
+                review={'operator.json':json.dumps(x.layout()).encode(),'records.tcl.template':self.program,
+                        'ac2_order_exit.py':x.SELF.read_bytes(),'check-first.json':json.dumps(x.check()).encode()}
             for name,raw in review.items():
                 (folder/name).write_bytes(raw)
             inventory=''.join(x._sha(raw)+'  '+name+'\n' for name,raw in review.items()).encode()
