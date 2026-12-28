@@ -3683,3 +3683,30 @@ G 0x2890b2/0x2890b8，T 0x289132/0x289138。旧启动值只用于尺度复核。
 1005 B，区别延迟到达、任务归属、仍持有的资源与未清的历史位。任一不一致时
 保留失败，不重复读取。主机运行 65 项测试及两份原 ELF 离线复核，
 命令见 tools/ws63_audio/relay_idle/README.md。只读样本不授予烧写或复位许可。
+
+### 2026-12-28　DUE 两端各一次只读采样
+
+13f003364 的两个探针都在 running 进入和退出。未暂停、复位、烧录、重发停扫命令或新开媒体。
+`artifacts/ws63-audio/relay-due-isolation-23121305-20261228/` 清单
+`43935dba5f388cc657b1268be7efd71e74a4d7c46048e667e8f97d4a6bff5a38`，
+`relay-due-isolation-23121301-20261228/` 清单
+`c2b557dcb2d5cdccee5ed04d8fee35bbdef61c0b3fddc7f3ea48916d48519e86`。
+两端实际字段都与固定 32768 Hz 不相容。G 启动 32100 Hz，区间差
+28419324 tick。T 启动 31749 Hz，低字 4064731097→73300421，模差 303536620。
+两组均落在各自校准值的主机观测范围，不作跨板时延或绝对连续性证明。
+
+- G 保留 stage 99、watch 1，停扫回调状态 1，未见连接、媒体和发送预留。
+  OWNER_STOP 在公开投影判错之前结束观察，工作 pending 非零，verify 返回 2。
+- T 首点 stage 98、watch 0、down 1。pending、callback_active、槽 0 installed 三项非零，
+  触发 ISO_PUBLIC_MISMATCH，后两点未采，不伪造完整报告。
+  槽 0 used 和 crypto_owned 均零。实际 DUE 的销毁函数清 used 和 env，
+  installed 在重建时清零，单独的 installed 不等于正在使用。
+- 两端的常驻工作线程在终态仍能投递 Host 轮询。execute 在回调前置 active，
+  返回后才清 active 与 pending。不同读取非原子，尚不能排除工作没有完成。
+  不以单点判断冻结，亦不能据此确认完全静止或准许新实验。
+
+`relay-due-calibrated-review-20261228/pair-replay.json` 独立复算两个首点，
+各检查 12 个函数。历史 ELF、签名区及历史整区回读的对应字节相同，
+G 3010 条指令／9280 B，T 3037 条／9370 B。清单摘要
+`9482d2489e91ee04bd3a5c79b6889c3f371257490a60ba85639985aa80aee984`。
+下一判断需要同一 Host 发布的执行或取消进展，G 异常退出与正常清退分开。

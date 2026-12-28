@@ -94,3 +94,9 @@ python3 -I -B "$r/isolation.py" verify 23121301
 一次性输出目录为 `artifacts/ws63-audio/relay-due-isolation-<序号>-20261228/`。
 用首尾主机时刻和板上启动自校准值核对 RTC 低字，保留固定 32768 Hz 的旧结果。
 两种读数均不证明连续运行、回调静止或绑定释放。G 的残留 watch 仍是原始失败。
+
+两板首点已采完，禁止重开。G 的 verify 返回 2，T 首点不符后停止，
+verify 不会产出三点报告。保留两项失败。用 `python3 -I -B tools/ws63_audio/relay_idle/review_isolation.py`
+离线检查首点、失败出口、当次启动时基及历史应用代码。需要 readelf，
+不启用 -O。stdout 应与 `relay-due-calibrated-review-20261228/pair-replay.json` 相同。
+不访问设备、不作为复位或部署放行。
