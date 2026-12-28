@@ -3501,3 +3501,33 @@ relay-due-recheck-20261228/README.md。T301 的 197 次过期中 192 次在复�
 破坏和边界保护。result.json SHA256
 8aa97a4d491b7fcda4cacb405ca3267aefa227e4cddfa97e42aed41137ff5830。
 源码归档在同目录 source/，SDK 和硬件须单独验证。
+
+### 2026-12-28　PAIRS 构建和唯一一次板测冻结
+
+源码 96733f158，保持 DUE 的 85 项 argv，仅替换输出名。构建目录
+build-host-relay-pairs-node1-20261228 和 build-host-relay-pairs-node2-20261228
+各自包含 driver-command.json、清单、ELF、map、签名及 FWPKG。下列均相对
+artifacts/ws63-audio/。签名应用和补 FF 至 [0x230000,0x3e6000) 的整区 SHA256 如下。
+
+|映射|签名字节／尾部|签名 SHA256|整区 SHA256|
+|---|---|---|---|
+|G305 node1|1792512／1536|f5bf056c8e20e887d70e41b66b0b4e1e257208dc3854cc6e839311045644dd9d|5eea2a1f0e3836d62d709663d59f8912b887e68cf294eb384cd1a512ccf7d9c3|
+|T301 node2|1792640／1408|06aa4b0da3355d2f2d1e5426da54c2349497e61b930fce0e84e72ec3de098a69|262cf83ab0ad917d475fc769f10fe4e2a2f2775249997ce92f8d87840f3be739|
+
+* relay-pairs-sdk-20261228/ 的 check.json、stack.json、stack1 和 stack2，13 项清单
+  994f33f5ef8d09a16156fdf48d310e06a3357235a10eb00bfc198609561d97de。
+  `bash artifacts/ws63-audio/relay-pairs-sdk-review-20261228/replay.sh` 离线复核。
+  与 DUE 各 35 项源变化，245 个归档成员内容均一致。两端静态栈各 60 条可比、
+  24 条未闭合，.su 各 102/2 份。SRAM 输入 184804 B，可写 177820 B，均无变化。
+  保留 initial-stack.json 的待审结果。单片准备要求 fragments=1，实际提交函数
+  栈 112 B、长度 1570 B。双片特化 1516→1526 B，未推定等价或实测栈上界。
+* relay-pairs-operator-review-20261228/ 清单
+  e7dee34cf888cef229f414fb72fbef40a3853fdefb73c816d85ec9f60bcfe79e。
+  核对 150 个实际观察器、历史退出和烧录边界。预检在 Session 前被拦截，
+  无复位，双端各核对 328 项。relay-pairs-window-20261228/build/plan.json
+  SHA256 658d47f1ace3efbd7d3e5b752b11296b07ab93ab55dffaa1b0cbe69acf7c52a9。
+* 冻结一次 G305／T301 的 4 MHz 受保护周期 BODY，320 B／10 ms，两段各名义
+  300 帧，60 s 只作观察。正常 STOP、复用和最终清退，保留跳格、发送过期、
+  接收偏差、内容、消费、补零与额度原判据。无 RF，不访问方格和 309。
+  只在 DUE 旧签名、整区、重复末页、历史、静止和恢复包均核实后写入上述应用区。
+  身份或资源不符即停止，零重试。单轮不支持单因素归因，不证明 AUTO 或长期性能。
