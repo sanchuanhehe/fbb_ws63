@@ -1,5 +1,6 @@
 """Host-only checks. No port, reset, probe or external process."""
 from pathlib import Path
+from dataclasses import replace
 import sys
 import tempfile
 import unittest
@@ -56,8 +57,8 @@ class Install(unittest.TestCase):
             self.assertFalse(self.evidence(self.new,**changes)['cpu_running_before_and_after'])
 
     def test_foreign_probe_or_package(self):
-        self.assertRaises(ValueError,b.command,'/dev/ttyUSB3')
-        self.assertIn('adapter serial 23121309;',b.command('/dev/ttyUSB4')[0][6])
+        self.assertRaises(ValueError,b.command,'/dev/ttyUSB3',b.ARCHIVED)
+        self.assertIn('adapter serial 23121309;',b.command('/dev/ttyUSB4',b.ARCHIVED)[0][6])
         with patch.object(b,'PACKAGE',b.IMAGE):
             self.assertRaises(ValueError,b.images)
 
@@ -71,6 +72,48 @@ class Install(unittest.TestCase):
 
 
 class TimingInstall(unittest.TestCase):
+    def test_install_to_last_boundary(self):
+        # Exercise execute() itself. Both probe operations are mocked, the real
+        # package, plans, hashes and command arguments are still checked.
+        class AtTransfer(Exception):
+            pass
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            t = replace(b.TIMING,TRIAL=root/'candidate',SETUP=root/'setup')
+            with patch.object(b,'TIMING',t), patch.object(b,'guard') as guard, \
+                    patch.object(b,'ap1') as ap, patch.object(b,'serial_target',return_value='/dev/ttyUSB4'), \
+                    patch.object(b.d.rf,'mapping'), patch.object(b.d,'_serial_transfer',side_effect=AtTransfer) as send:
+                pre = b.apdir(True,t)
+                pre.mkdir(parents=True)
+                t.SETUP.mkdir()
+                plan = b.canonical(b.plan(t))
+                (t.SETUP/'install-plan.json').write_bytes(plan)
+                (t.TRIAL/'plan.json').write_bytes(plan)
+                bound = b.binding(t)
+                raw = b.images(t)[0]
+                (pre/'application.bin').write_bytes(raw)
+                nonce = 'b'*32
+                tag = b.ap1_command(True,bound,nonce,t)[0]
+                log = ('CODE_BEGIN=running\nDump image success!\n'+tag+'\nCODE_END=running\n').encode()
+                (pre/'result.json').write_bytes(b.canonical(b.proof(True,bound,nonce,raw,raw,log,0,t)))
+                actual = b.flash_record(bound,'/dev/ttyUSB4',t)
+                stale = b.flash_record(bound,'/dev/ttyUSB4',b.ARCHIVED)
+                for change in [stale, *({k:v} for k,v in stale.items() if v!=actual[k]),
+                               {'serial':'23121305'},{'application_end':0x3c8000},
+                               {'flash':actual['flash'][:2]+['/dev/ttyUSB3']+actual['flash'][3:]}]:
+                    with self.subTest(fields=list(change)), \
+                            patch.object(b,'flash_record',return_value=actual|change):
+                        self.assertRaises(ValueError,b.execute,'install',t)
+                        self.assertFalse((t.TRIAL/'flash309').exists())
+                        send.assert_not_called()
+                self.assertRaises(AtTransfer,b.execute,'install',t)
+                send.assert_called_once_with(t.TRIAL/'flash309', dict(actual,phase='prepared',terminal=False))
+                self.assertEqual(send.call_args.args[1]['flash'][-1],str(t.BUILD/b.d.PKG))
+                guard.assert_called_with(bound,t)
+                ap.assert_called_with(True,bound,raw,t=t)
+                self.assertRaises(ValueError,b.execute,'install',t)
+                self.assertEqual(send.call_count,1)
+
     def test_operator_preflight(self):
         # The intervening release changed only the observer pin in the deployer.
         old = b.read(b.V8_OPERATOR.with_name('deploy_309.py'),

@@ -44,8 +44,8 @@ PROFILE = 'bmic-input-309-only-v1'
 
 @dataclass(frozen=True)
 class Timing:
-    SETUP: Path = ART/'hi3372-bmic-timing-setup-20261228'
-    TRIAL: Path = ART/'hi3372-bmic-timing-install-20261228'
+    SETUP: Path = ART/'hi3372-bmic-timing-bound-setup-20261228'
+    TRIAL: Path = ART/'hi3372-bmic-timing-bound-install-20261228'
     BUILD: Path = ART/'build-fangge-media-309-bmic-timing-20261228'
     SOURCE: str = 'd9c4fd5afa5a19df778b27c8d021366facc75155'
     MANIFEST: str = '42b197be2304f8f71f10c74b304013a01f19d2a5a96cc943220400968e87c5ee'
@@ -56,7 +56,7 @@ class Timing:
     AFTER: str = '6483acf65d95870acfc7070308297c271fed9982c939366f09fdbe606568a37f'
     WHOLE: str = 'bb48703504e181651f37799e670c6f76d129a0503a3b8feb67a3954d2387d7ab'
     LENGTH: int = 1666816
-    PROFILE: str = 'bmic-timing-309-only-v1'
+    PROFILE: str = 'bmic-timing-bound-309'
 
 
 TIMING = Timing()
@@ -66,6 +66,8 @@ V8_SHA = '280536ea6bcb7c30f273ac28e1451102d852bf316a80fd564e5d2b9a9a432135'
 PREVIOUS_RESULT = ART/'hi3372-bmic-input-result-20261228'
 PAIRED = '641bf8cbf81d446c607fcd66659767e45998ff9f66f9cb5119751add3b4e276b'
 TERMINAL = '2d145f3713471655e3da1d6c1698d857f8567cf6f9fa5579ac82de94f0d95b6f'
+FAILED = ART/'hi3372-bmic-timing-install-20261228'
+FAILURE_SEAL = '15d9d5fac747e8390760fd7b43f430c89f9eaaf6a3a78da48e067c693afdbbcb'
 
 
 def prior_release():
@@ -78,7 +80,21 @@ def prior_release():
     d.match(final,stage='retired',snapshot_verified=True,g_parent_down=True,
             original_window_gate=False,decode_error=None)
     read(ART/paired['trial']/'observed-3372/result.json',final['receipt'])
-    return dict(prior_duplex=PAIRED,prior_terminal=TERMINAL)
+    # A previous command selected the old package despite carrying the new plan id.
+    # Check the failed transaction, but never use it as a successful installation.
+    for line in read(FAILED/'SHA256SUMS',FAILURE_SEAL).decode().splitlines():
+        digest, name = line.split('  ',1)
+        read(FAILED/name,digest)
+    failed = json.loads(read(FAILED/'flash309/metadata.json'))
+    d.match(failed, serial=SERIAL,phase='finished',terminal=True,reset_exit=0,flash_exit=0,
+            profile=PROFILE, image_sha256=IMAGE, package_sha256=PACKAGE,
+            plan_sha256=sha(read(FAILED/'plan.json')))
+    check(failed['flash'][-1]==str(BUILD/d.PKG) and not (FAILED/'readback309').exists(),
+          'unexpected previous command')
+    d.match(json.loads(read(FAILED/'boot309/result.json')),confirmed=True,connection_seen=False,
+            stop_callback=True,removal_callback=True,primary_requests=0,authentication_events=0,
+            uart_sha256=sha(read(FAILED/'boot309'/f'{SERIAL}.uart.bin')))
+    return dict(prior_duplex=PAIRED,prior_terminal=TERMINAL,prior_wrong_package=FAILURE_SEAL)
 
 
 def images(t=ARCHIVED):
@@ -231,7 +247,7 @@ def ap1(pre,bound,expected,live=False,*,t=ARCHIVED):
     return actual
 
 
-def command(port,t=ARCHIVED):
+def command(port,t):
     old = json.loads(read(prev.TRIAL/'flash309/metadata.json',
                           '08e084322d8bc5bb0fd6e575c10b9d47f9da5f6bb2d8cd83602fcef248244782'))
     reset,flash = old['reset'],old['flash']
@@ -241,13 +257,41 @@ def command(port,t=ARCHIVED):
     return reset,flash[:-1]+[str(t.BUILD/d.PKG)]
 
 
-def flash_record(bound,port,t=ARCHIVED):
+def flash_record(bound,port,t):
     reset,flash = command(port,t)
     return dict(serial=SERIAL, profile=t.PROFILE, plan_sha256=bound, reset=reset, flash=flash,
                 application_begin=SCOPE[0], application_end=SCOPE[1], read_scope=READ_SCOPE,
                 preimage_sha256=t.BEFORE, image_sha256=t.IMAGE, package_sha256=t.PACKAGE,
                 flasher_sha256=d.FLASHER_SHA, expected_readback_sha256=t.WHOLE,
                 preimage_receipt=sha(read(apdir(True,t)/'result.json')))
+
+
+def prepare_flash(bound, port, t):
+    """Last barrier before creating flash309 or starting either subprocess."""
+    check(t is TIMING and binding(t)==bound,'unbound or archived transfer')
+    p = json.loads(read(t.TRIAL/'plan.json',bound))
+    pre = apdir(True,t)
+    receipt = json.loads(read(pre/'result.json'))
+    d.match(receipt,serial=SERIAL,trial=p['trial'],plan_sha256=bound,preimage=True,
+            sha256_read=p['preimage'],bytes_read=TOTAL,whole_range_matches=True,
+            same_signed_image=True,cpu_running_before_and_after=True,scope=READ_SCOPE)
+    read(pre/'application.bin',p['preimage'])
+    meta = flash_record(bound,port,t)
+    d.match(meta,serial=SERIAL,profile=p['profile'],plan_sha256=bound,
+            image_sha256=p['signed'],package_sha256=p['package'],preimage_sha256=p['preimage'],
+            expected_readback_sha256=p['expected_readback'],read_scope=p['read_scope'],
+            application_begin=p['application_scope'][0],application_end=p['application_scope'][1],
+            preimage_receipt=sha(read(pre/'result.json')),flasher_sha256=d.FLASHER_SHA)
+    reset, flash = command(port,t)
+    artifact = ART/p['build']
+    check(meta['reset']==reset and meta['flash']==flash and flash[2]==port and
+          flash[-1]==str(artifact/d.PKG) and artifact==t.BUILD and p['serial']==SERIAL,
+          'transfer arguments disagree with frozen target')
+    payload = read(artifact/d.APP,p['signed'])
+    package = read(Path(meta['flash'][-1]),p['package'])
+    check(len(payload)==p['length'] and package[31940:-16]==payload and
+          len(payload)+p['pad']==SPAN, 'wrong transfer payload')
+    return dict(**meta,phase='prepared',terminal=False)
 
 
 def verify_flash(bound,t=ARCHIVED):
@@ -299,6 +343,13 @@ def finish(bound,old,new,t=ARCHIVED):
                 package_sha256=t.PACKAGE,iq_captures=0,media_assessed=False,evidence=evidence)
 
 
+def serial_target():
+    port = Path(d.rf.mapping()[SERIAL]['uart']).resolve(strict=True)
+    check(port.is_char_device() and all(os.access(f,os.X_OK) for f in (d.FLASHER,d.t.HS/'openocd')),
+          'wrong serial or unavailable tool')
+    return str(port)
+
+
 def execute(step,t=ARCHIVED):
     old,new = images(t)
     if step=='plan':
@@ -315,10 +366,7 @@ def execute(step,t=ARCHIVED):
             return ap1(True,bound,old,live=True,t=t)
         ap1(True,bound,old,t=t)
         guard(bound,t)
-        port = Path(d.rf.mapping()[SERIAL]['uart']).resolve(strict=True)
-        check(port.is_char_device() and all(os.access(f,os.X_OK) for f in (d.FLASHER,d.t.HS/'openocd')),
-              'wrong serial or unavailable tool')
-        meta = dict(**flash_record(bound,str(port)),phase='prepared',terminal=False)
+        meta = prepare_flash(bound,serial_target(),t)
         out.mkdir(mode=0o700)
         d.rf.mapping(out)
         d._serial_transfer(out,meta)
@@ -332,7 +380,7 @@ def execute(step,t=ARCHIVED):
 if __name__=='__main__':
     p = argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     p.add_argument('step',choices=('plan','preimage','install','check'))
-    p.add_argument("--timing",action="store_true",help="only profile admitting fresh device operations")
+    p.add_argument("--timing-bound",action="store_true",help="only profile admitting fresh device operations")
     args = p.parse_args()
     os.umask(0o077)
-    sys.stdout.buffer.write(canonical(execute(args.step,TIMING if args.timing else ARCHIVED)))
+    sys.stdout.buffer.write(canonical(execute(args.step,TIMING if args.timing_bound else ARCHIVED)))
