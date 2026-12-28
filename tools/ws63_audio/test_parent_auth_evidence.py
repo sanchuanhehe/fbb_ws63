@@ -1,3 +1,4 @@
+import os
 import unittest
 from parent_auth_evidence import observe_fresh_pair, observe_security_timers, observe_security_queue, linked_security_queue, linked_iso_install, linked_secure_pcm, linked_auth, observe_parent_auth, observe_secure_ssap, observe_native_material
 from lifecycle_evidence import pcm_capability_bytes
@@ -12,6 +13,42 @@ GOOD = POLICY+CLOSE+REQUEST+DONE+RETIRED+END
 
 
 class AuthEvidence(unittest.TestCase):
+    @unittest.skipUnless(os.getenv('WS63_FT2_T_BUILD'),'requires the pinned 309 FT2 T ELF')
+    def test_actual_ft2_needs_stock_open_map_and_two_live_checks(self):
+        from pathlib import Path
+        from parent_auth_evidence import _stock_ft2_calls
+        from unittest.mock import patch
+        from kernel_context_evidence import selected_functions as actual
+        root=Path(os.environ['WS63_FT2_T_BUILD'])
+        assembly=(root/'linked.asm').read_text()
+        with self.assertRaisesRegex(RuntimeError,'g_identity'):
+            linked_secure_pcm(assembly,root,media_rebind=True)
+        with self.assertRaises(ValueError):
+            linked_secure_pcm(assembly,root,vendor_ft2_p0=True)
+        audit=linked_secure_pcm(assembly,root,media_rebind=True,vendor_ft2_p0=True)
+        self.assertTrue(all(audit['checks'].values()))
+        self.assertFalse(any(audit['absent_standard_and_g_edges'].values()))
+        self.assertFalse(audit['full_acceptance'])
+        seen={}
+        def select(*args):
+            seen.update(actual(*args))
+            return seen
+        with patch('kernel_context_evidence.selected_functions',select):
+            sites=_stock_ft2_calls(assembly,root)
+        self.assertEqual(sites,audit['stock_t_edges'])
+        with patch('kernel_context_evidence.selected_functions',return_value=seen):
+            for caller,targets in sites.items():
+                rows=seen[caller]['instructions']
+                for target,pcs in targets.items():
+                    for pc in pcs:
+                        with self.subTest(caller=caller,target=target,pc=pc):
+                            pos=next(i for i,r in enumerate(rows) if r[0]==pc)
+                            saved=rows[pos]
+                            rows[pos]=(pc,'nop','')
+                            try:
+                                with self.assertRaises(ValueError):_stock_ft2_calls(assembly,root)
+                            finally:rows[pos]=saved
+
     def test_fresh_pair_cannot_be_existing_auth_or_unexercised(self):
         prefix=(b'[AUDIOCTRL] SECURITY_FRESH_PAIR enabled=1 scope=remove-only-test-peer-before-connect irq=0\n'
                 b'[AUDIOCTRL] PAIR_REMOVE_REQUEST initial_record=1 accepted=1 scope=only-test-peer irq=0\n'

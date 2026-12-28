@@ -3494,7 +3494,8 @@ def main():
             from parent_auth_evidence import linked_identity_encoding
             (out/'crypto-identity-encoding-link-audit.json').write_text(json.dumps(linked_identity_encoding(disassembly,out),indent=2)+'\n')
         if a.pcm_secure and (not a.query_native_auth or a.query_media):
-            (out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly,out,media_rebind=True),indent=2)+'\n')
+            (out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly,out,media_rebind=True,
+                vendor_ft2_p0=a.vendor_ft2_p0),indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
     shutil.copy2(sdk/'output/ws63/acore/boot_bin/root_loaderboot_sign.bin',out/'loaderboot.bin')

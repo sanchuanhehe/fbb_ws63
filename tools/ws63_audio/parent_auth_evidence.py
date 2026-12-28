@@ -382,7 +382,46 @@ def linked_iso_install(disassembly,build=None,*,publication=False):
             'indirect_guard_order_proven':False,'full_acceptance': False}
 
 
-def linked_secure_pcm(disassembly,build=None,*,media_rebind=False):
+def _stock_ft2_calls(assembly,build):
+    """T-only OPEN has no local G proposal or accepted standard 0x22 peer.
+    Check its real replacement path and two live validations around proposal.
+    """
+    from kernel_context_evidence import image_layout, selected_functions
+    from wake_budget_evidence import logical_tail_sites
+    required={
+        'ws63_native_llcp_poll':('vendor_radio_compare',),
+        'vendor_radio_compare':('vendor_layout','audio_ws63_radio_airtime','audio_iob_slots_measure',
+                                'audio_iob_parent_measure','ws63_native_llcp_first_map'),
+        'audio_ws63_radio_airtime':('audio_iob_psk2_airtime',),
+        'work_open':('ws63_vendor_open_plan','ws63_parent_crypto_reserve_iob','ws63_native_channel_open_secure'),
+        'ws63_vendor_open_plan':('vendor_active','audio_ws63_pcm_proposal','vendor_ft2_wire'),
+        'vendor_active':('live','vendor_group_unchanged','vendor_layout'),
+        'ws63_native_iob_start_into':('first_map_capture','ws63_native_iob_start_configured'),
+        'first_map_capture':('ws63_native_llcp_first_map','ws63_vendor_first_guard'),
+        'ws63_vendor_first_guard':('vendor_active','vendor_ft2_wire'),
+        'ws63_parent_crypto_install_iob':('identity','child_sync_matches'),
+        'ws63_parent_crypto_iob_live':('identity','child_sync_matches'),
+    }
+    if build is None:raise ValueError('FT2 requires the linked follower ELF')
+    selected=selected_functions(image_layout(build),assembly,required)
+    sites={}
+    for caller,targets in required.items():
+        code=selected[caller]['instructions']
+        sites[caller]={}
+        for name in targets:
+            pcs,_=logical_tail_sites(code,name)
+            count=2 if (caller,name) in (('ws63_vendor_open_plan','vendor_active'),
+                                         ('ws63_parent_crypto_install_iob','child_sync_matches')) else 1
+            if len(pcs)!=count:raise ValueError(f'FT2 follower edge {caller} -> {name}: {len(pcs)}')
+            sites[caller][name]=pcs
+    proposal=sites['ws63_vendor_open_plan']
+    if not (proposal['vendor_active'][0] < proposal['audio_ws63_pcm_proposal'][0] <
+            proposal['vendor_ft2_wire'][0] < proposal['vendor_active'][1]):
+        raise ValueError('FT2 OPEN no longer brackets the proposal with both live checks')
+    return sites
+
+
+def linked_secure_pcm(disassembly,build=None,*,media_rebind=False,vendor_ft2_p0=False):
     """Explicit experimental path; no inference from a profile name alone."""
     edges={
         'g_identity':('send_proposal','ws63_parent_crypto_reserve_iob'),
@@ -406,6 +445,8 @@ def linked_secure_pcm(disassembly,build=None,*,media_rebind=False):
         'public_private_owner':('audio_service_session_security_ready','ws63_parent_crypto_ready'),
     }
     if type(media_rebind) is not bool:raise ValueError('typed media rebind selection required')
+    if type(vendor_ft2_p0) is not bool or vendor_ft2_p0 and not media_rebind:
+        raise ValueError('FT2 requires the explicit retained T profile')
     if media_rebind:
         edges.update(media_private_health=('media','ws63_native_iob_secure'),
             media_retained_storage=('media','ws63_native_tx_quiescent'),
@@ -413,6 +454,16 @@ def linked_secure_pcm(disassembly,build=None,*,media_rebind=False):
     bodies=re.findall(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
     checks={label:sum(name==caller and '<'+callee+'>' in code for name,code in bodies)==1
             for label,(caller,callee) in edges.items()}
+    follower={}
+    if vendor_ft2_p0:
+        # Keep all shared security, capacity, publication and retirement tests.
+        # Deliberately reject a dual-role or mixed OPEN image under this gate.
+        excluded={label:checks.pop(label) for label in ('g_identity','proposal_budget','peer_subset')}
+        if any(excluded.values()) or any(name in ('send_proposal','audio_ws63_pcm_peer_supported')
+                                         for name,_ in bodies):
+            raise ValueError('FT2 T image contains another OPEN path')
+        follower=dict(stock_t_edges=_stock_ft2_calls(disassembly,build),
+                      absent_standard_and_g_edges=excluded,stock_t_profile='FT2/P0')
     from relay_budget_evidence import linked_channel_edge
     paths={label:linked_channel_edge(disassembly,target,build) for label,target in
         (('live_budget','ws63_native_iob_translate_owned'),('owned_constructor','ws63_native_iob_start_owned'))}
@@ -437,7 +488,7 @@ def linked_secure_pcm(disassembly,build=None,*,media_rebind=False):
         '<ws63_parent_update_begin>' not in prepare[0] and '<ws63_parent_crypto_ready>' in prepare[0])
     if not all(checks.values()):raise RuntimeError('Secure PCM path link audit failed: '+repr(checks))
     return {'scope':'real linked secure candidate path only; no RF/MIC/PCM acceptance',
-            'checks':checks,'channel_paths':paths,'workspace_constructor':workspace['pass_'],
+            'checks':checks,'channel_paths':paths,'workspace_constructor':workspace['pass_'],**follower,
             'media_rebind_version':int(media_rebind),'full_acceptance':False}
 
 
