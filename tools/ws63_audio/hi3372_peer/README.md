@@ -4557,3 +4557,14 @@ boot_ab_restore.sh 仅将方格从已经隔离的双段故障状态切回 MEMBER
 读回命令，与无线更新无关。用另一入口独立确认空闲状态后才可测媒体。
 B 的 preimage-b、install-b、check-b 额外要求 A 新链清退和仪器恢复。
 不重写引导器、校准区或安全存储，不操作其他探针。
+
+### 实际任务入口和注册中断
+
+boot_ab_roster.capture(trial) 仅由已通过新轮正常退场的调度入口调用。
+要求仓库根、python3 -IB、已释放两探针和串口、SDK GDB、固定的 OpenOCD 和
+完整 A/B 回读。只对 23121309 短暂停核一次，按该 ELF 的公开 TaskCB 布局
+采集 88 字和首尾 IRQ 指针，前后核对代码身份并检查恢复运行。不烧录，不复位。
+原操作、脚本、设备检查及日志在 trial/roster309/。离线
+boot_ab_roster.check(trial) 仅校验同一份证据。入口身份取自各自 ELF 和
+UART。任务结束后的单点不能代表整个播放期。运行测试用
+`PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_boot_ab_roster test_boot_task_309`。
