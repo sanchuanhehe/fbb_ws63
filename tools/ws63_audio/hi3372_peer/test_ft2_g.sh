@@ -7,6 +7,7 @@ trap 'rm -rf -- "$Q"' EXIT
 export TMPDIR="$Q" CCACHE_DISABLE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$P:tools/ws63_audio"
 python3 -B "$P/test_restart_slots_build.py" -v
 python3 -B "$P/test_ft2_read.py" -v
+python3 -B "$P/test_ft2_sync64.py" -v
 H=../hi3372/headset/include
 M=../hi3372/microphone/include/middleware/services/bts/sle
 C=src/application/ws63/ws63_audio
@@ -58,14 +59,21 @@ common=(-std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined
  -I"$P" -I"$H" -I"$H/osal" -I"$H/middleware/services/bts/sle" -I"$M" -I"$C/core" -I"$C/include"
  -I"$H/../middleware/chips/socmn2/include/shared" -I"$H/../drivers/chips/socmn2/include/shared"
  "$P/test_peer_install_check.c")
-for variant in original ft2; do
+for variant in original ft2 sync64; do
  opts=()
- if [[ $variant == ft2 ]]; then opts=(-DHI3372_FT2_SED=1); fi
+ if [[ $variant != original ]]; then opts=(-DHI3372_FT2_SED=1); fi
+ if [[ $variant == sync64 ]]; then opts+=(-DHI3372_FT2_SYNC64=1); fi
  /usr/bin/clang "${common[@]}" "${opts[@]}" -o "$Q/sed-$variant"
  "$Q/sed-$variant"
  /usr/bin/clang "${common[@]}" "${opts[@]}" -fno-sanitize=all -Os -o "$Q/sed-$variant-os"
  "$Q/sed-$variant-os"
 done
 nm -S "$Q/sed-ft2-os" | grep ' 0000000000000060 b hi3372_ft2_sed$'
+nm -S "$Q/sed-sync64-os" | grep ' 0000000000000060 b hi3372_ft2_sed$'
+for flags in '-DHI3372_FT2_SYNC64=1' '-DHI3372_FT2_SED=1 -DHI3372_FT2_SYNC64=0'; do
+ read -ra opts <<< "$flags"
+ if /usr/bin/clang "${common[@]}" "${opts[@]}" -fsyntax-only > "$Q/reject.log" 2>&1; then exit 1; fi
+ grep -q 'F2P2 requires the explicit FT2 SED observer' "$Q/reject.log"
+done
 if nm -S "$Q/sed-original-os" | grep 'hi3372_ft2_sed'; then exit 1; fi
 echo '96B SED witness for FT2 only'

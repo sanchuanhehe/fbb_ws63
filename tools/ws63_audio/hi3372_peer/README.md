@@ -4947,3 +4947,9 @@ cmp "$R/census.json" /tmp/replay-p0.json
 不能据此宣布重放成功。输出分别保留旧图复核失败、XO 行原字节与位置、
 原八桶溢出和 726 条 TURN 校验。只把完整 324 B 有效位置与回调位图对账。
 T 消费只有计数。独立读数不会签发再次运行、部署或通过整体验收的许可。
+
+`python3 -IB tools/ws63_audio/hi3372_peer/audit_ft2_sync64.py` 仅输出静态 JSON。
+使用本机 10002 V2.2.0 PDF、pdftotext、bmic 签名镜像、ROM 符号与原有 mapped ASM。
+`bash tools/ws63_audio/hi3372_peer/test_ft2_g.sh` 用 clang 与 SDK 头运行主机夹具。
+F2P2 读数由 `ft2_sync64.read_sed` 联合 96 B、ISC1 与成员快照解码，须另给经
+B0 确认的实际 PID 才可确认匹配。以上不复位、不写板、不推断 RF。

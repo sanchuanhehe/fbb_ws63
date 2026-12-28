@@ -8,7 +8,11 @@
 enum { BOTH=3, MEMBER=0x12000, GROUP=0x14000 };
 static struct { uint32_t member,streaming,accepted,generation,conn,generated; } stats;
 static struct { uint32_t set,slot,member; } proof;
+#ifdef HI3372_FT2_SYNC64
+static uint16_t parent[38],child[101];
+#else
 static uint16_t parent[38],child[97];
+#endif
 static unsigned fault,reads,owners,event_reads,clock_us;
 #ifdef HI3372_MEMBER_CLOCK
 #include "peer_media_rate.h"
@@ -43,6 +47,11 @@ static uint32_t fixture(unsigned a)
             ++owners;
 #ifdef HI3372_FT2_SED
             if(fault==32 && owners==2)child[46]^=1;
+#ifdef HI3372_FT2_SYNC64
+            if(owners==2 && fault>=33 && fault<=36)child[97+fault-33]^=1;
+            if(owners==2 && fault==37)child[96]^=0x0800;
+            if(owners==2 && fault==38)child[67]^=0x4000;
+#endif
 #endif
             return fault==4 && owners==2?0:MEMBER;
         case MEMBER+92: return fault==5?++event_reads:23;
@@ -174,6 +183,11 @@ static void reset(unsigned why)
     parent[4]=0x89ab;
     child[3]=0x1234;
     child[4]=0x3456;
+#ifdef HI3372_FT2_SYNC64
+    child[67]=0x4000;child[96]=0x0800;
+    child[97]=0x17c3;child[98]=0x5310;
+    child[99]=child[3];child[100]=child[4];
+#endif
     for(unsigned i=27;i<=30;i++)child[i]=parent[i]=(uint16_t)(0x100+i);
     child[32]=23;
     child[34]=0x8000;
@@ -287,10 +301,21 @@ static void test_ft2_sed(void)
         stats.accepted=i<2?0:i==2?1:32;
         sample_install(9,1,i);
         const ft2_sed_point *s=&ft2_sed.points[i];
+#ifdef HI3372_FT2_SYNC64
+        assert(install_check.samples[i].valid && s->sync_hi==0x531017c3 &&
+               install_check.samples[i].before==23 && install_check.samples[i].after==23 &&
+               member_samples[i].event==23);
+#else
         assert(install_check.samples[i].valid && s->event==23);
+#endif
         assert(!memcmp(want,s->first,sizeof(want)) && !memcmp(want,s->last,sizeof(want)));
     }
-    assert(ft2_sed.magic==0x31503246 && ft2_sed.generation==9 && ft2_sed.set==8 &&
+#ifdef HI3372_FT2_SYNC64
+    assert(ft2_sed.magic==0x32503246);
+#else
+    assert(ft2_sed.magic==0x31503246);
+#endif
+    assert(ft2_sed.generation==9 && ft2_sed.set==8 &&
            ft2_sed.conn==1 && ft2_sed.member==0xa2);
     assert(ft2_sed.began==15 && ft2_sed.ended==15 && ft2_sed.stable==15);
     __typeof__(ft2_sed) frozen=ft2_sed;
@@ -315,6 +340,46 @@ static void test_ft2_sed(void)
     sample_install(9,1,1);
     assert(ft2_sed.began==1 && ft2_sed.ended==1 && ft2_sed.stable==1);
     first_stop_epoch=0;
+#ifdef HI3372_FT2_SYNC64
+    /* Public PID 0x123456 from test_iob_syncword.c. The unused FT1 field
+     * really is zero. Neither adjacent words nor natural address order work. */
+    reset(0);
+    child[3]=child[4]=0;
+    child[99]=0xaee9;child[100]=0x34cf;
+    child[46]=0x4101;child[57]=0x5a;
+    for(unsigned j=0;j<4;j++) {
+        stats.accepted=j<2?0:j==2?1:32;
+        sample_install(9,1,j);
+        assert(install_check.samples[j].valid && install_check.samples[j].child_sync==0x34cfaee9 &&
+               ft2_sed.points[j].sync_hi==0x531017c3);
+    }
+    assert(ft2_sed.stable==15 && !install_check.invalid && owners==12);
+    for(unsigned f=33;f<=38;f++) {
+        reset(f);
+        sample_install(9,1,0);
+        sample_install(9,1,0);
+        assert(install_check.attempts==1 && install_check.invalid==1 &&
+               install_check.samples[0].reason==3 && !install_check.samples[0].valid &&
+               ft2_sed.began==1 && ft2_sed.ended==1 && !ft2_sed.stable);
+    }
+    for(unsigned a=0;a<4;a++)for(unsigned b=0;b<4;b++) {
+        reset(0);
+        child[96]=(uint16_t)(a<<10);child[67]=(uint16_t)(b<<13);
+        sample_install(9,1,0);
+        assert(ft2_sed.began==1);
+        if(a==2 && b==2)assert(ft2_sed.stable && install_check.samples[0].valid);
+        else assert(install_check.samples[0].reason==2 && !ft2_sed.ended &&
+                    !ft2_sed.stable && !ft2_sed.points[0].sync_hi);
+    }
+    reset(0);child[98]|=0x8000;
+    sample_install(9,1,0);
+    assert(install_check.samples[0].reason==2 && !ft2_sed.stable);
+    reset(0);first_stop_epoch=3;
+    sample_install(9,1,0);
+    assert(!install_check.attempts && !ft2_sed.began && !owners);
+    first_stop_epoch=0;
+    puts("F2P2 public FT2 sync, four halves, selector and no-retry boundaries passed");
+#endif
 }
 #endif
 
