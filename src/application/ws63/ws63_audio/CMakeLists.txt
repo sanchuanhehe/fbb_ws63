@@ -2278,10 +2278,12 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_parent_crypto PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME parent_crypto_capture_and_retirement COMMAND test_parent_crypto)
-foreach(child_target test_child_setup test_child_iv_last test_child_parent_iv test_ccm_selector test_ccm_ac2)
+foreach(child_target test_child_setup test_child_iv_last test_child_parent_iv test_child_bmic_input test_ccm_selector test_ccm_ac2)
     set(child_test tests/test_child_setup.c)
     if(child_target STREQUAL "test_child_parent_iv")
         set(child_test tests/test_child_parent_iv.c)
+    elseif(child_target STREQUAL "test_child_bmic_input")
+        set(child_test tests/test_child_bmic_input.c)
     elseif(child_target STREQUAL "test_ccm_selector")
         set(child_test tests/test_ccm_selector.c)
     elseif(child_target STREQUAL "test_ccm_ac2")
@@ -2300,6 +2302,12 @@ foreach(child_target test_child_setup test_child_iv_last test_child_parent_iv te
 endforeach()
 target_compile_definitions(test_child_iv_last PRIVATE WS63_AUDIO_VENDOR_IV_LAST=1)
 target_compile_definitions(test_child_parent_iv PRIVATE WS63_AUDIO_VENDOR_IV_LAST=1 WS63_AUDIO_VENDOR_PARENT_IV=1)
+target_compile_definitions(test_child_bmic_input PRIVATE WS63_AUDIO_VENDOR_IV_LAST=1
+    WS63_AUDIO_VENDOR_AC2=1 WS63_AUDIO_VENDOR_BMIC_INPUT=1)
+foreach(bmic_case valid missing-delivery collision parent-change child-change omitted enable
+                  wrong-role wrong-gen wrong-handle stale busy auth encrypted selector)
+    add_test(NAME bmic_input_${bmic_case} COMMAND test_child_bmic_input ${bmic_case})
+endforeach()
 target_compile_definitions(test_ccm_selector PRIVATE WS63_AUDIO_VENDOR_IV_LAST=1 WS63_AUDIO_VENDOR_AC1=1
     WS63_AUDIO_VENDOR_CCM_SELECTOR=1)
 target_compile_definitions(test_ccm_ac2 PRIVATE WS63_AUDIO_VENDOR_IV_LAST=1 WS63_AUDIO_VENDOR_AC2=1

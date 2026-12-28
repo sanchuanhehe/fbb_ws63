@@ -1449,6 +1449,11 @@ static __attribute__((noinline)) void child_crypto_report(void)
             ccm_track_report(&sel->rx_pd,0);
         }
 #endif
+#ifdef WS63_AUDIO_VENDOR_BMIC_INPUT
+        osal_printk("[AUDIOCTRL] BMIC_INPUT_RETIRED version=1 generation=%u epoch=%u acb=%u iob=%u "
+            "installed=%u checked=%u matched=%u retired=%u irq=0\r\n",
+            co.generation,co.epoch,co.acb,co.iob,co.installed,co.setup_checked,co.setup_matched,co.retired);
+#endif
 #ifdef WS63_AUDIO_VENDOR_PARENT_IV
         osal_printk("[AUDIOCTRL] PARENT_IV_RETIRED version=1 generation=%u epoch=%u acb=%u iob=%u "
             "installed=%u retired=%u source=parent-sed scope=synthetic-single-member irq=0\r\n",

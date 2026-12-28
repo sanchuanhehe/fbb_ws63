@@ -8,6 +8,21 @@
 #include "tcxo.h"
 #include <string.h>
 
+#ifdef WS63_AUDIO_VENDOR_BMIC_INPUT
+#if !defined(WS63_AUDIO_VENDOR_IV_LAST) || !defined(WS63_AUDIO_VENDOR_AC2) || \
+    defined(WS63_AUDIO_VENDOR_PARENT_IV) || defined(WS63_AUDIO_VENDOR_RECEIPT) || \
+    defined(WS63_AUDIO_VENDOR_AC1) || defined(WS63_AUDIO_PARENT_PROTECTION_PROBE) || \
+    defined(WS63_AUDIO_PCM_WRONG_KEY_ROLE) || (!defined(WS63_AUDIO_NATIVE_TEST) && \
+    (!defined(WS63_AUDIO_VENDOR_CCM_SELECTOR) || !defined(WS63_AUDIO_VENDOR_INSTALL) || \
+     !defined(WS63_AUDIO_VENDOR_TX_RETIRE) || !defined(WS63_AUDIO_VENDOR_B2_MAP) || \
+     !defined(WS63_AUDIO_PCM_SECURE)))
+#error "bmic input requires the isolated protected AC2 follower"
+#endif
+/* Fixed, single-use lab peer only. Never reset the lease on failure, STOP,
+ * disconnect, unbind or creation of another parent object. */
+static uint8_t bmic_installed_once;
+#endif
+
 #ifdef WS63_AUDIO_VENDOR_PARENT_IV
 #if !defined(WS63_AUDIO_VENDOR_IV_LAST) || (!defined(WS63_AUDIO_NATIVE_TEST) && \
     (!defined(WS63_AUDIO_VENDOR_INSTALL) || !defined(WS63_AUDIO_VENDOR_TX_RETIRE) || \
@@ -47,9 +62,11 @@ extern uint8_t ws63_test_em[];
 _Static_assert(sizeof(void *)==4,"Pinned WS63 SED ABI requires RV32");
 #endif
 static ws63_parent_crypto *owner;
-#ifdef WS63_AUDIO_VENDOR_RECEIPT
+#if defined(WS63_AUDIO_VENDOR_RECEIPT) || defined(WS63_AUDIO_VENDOR_BMIC_INPUT)
 #include "ws63_native_crypto_tasks.h"
 static uint8_t rf_dts_delivery;
+#endif
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
 /* Only store the public, verified per-child sync word, never the IV. */
 static uint32_t rf_sync;
 #endif
@@ -298,6 +315,9 @@ audio_result ws63_parent_crypto_bind(ws63_parent_crypto *p,uint16_t acb,uint32_t
     else if(owner)r=AUDIO_E_BUSY;
     else if(!ws63_native_llcp_parent_alive(acb,generation))r=AUDIO_E_STALE;
     else { p->acb=acb;p->generation=generation;p->bound=1;owner=p;
+#ifdef WS63_AUDIO_VENDOR_BMIC_INPUT
+        rf_dts_delivery=0;
+#endif
         p->observation.generation=generation;p->observation.acb=acb; }
     osal_irq_restore(k);return r;
 }
@@ -315,7 +335,7 @@ static void capture(unsigned algorithm,uint16_t acb,const uint8_t *bytes,int key
         else {
             p->algorithm=(uint8_t)algorithm;
             if(key) {
-#ifdef WS63_AUDIO_VENDOR_RECEIPT
+#if defined(WS63_AUDIO_VENDOR_RECEIPT) || defined(WS63_AUDIO_VENDOR_BMIC_INPUT)
                 rf_dts_delivery=(uint8_t)(algorithm==1u &&
                     ws63_crypto_task_ac2_delivery_locked(acb,p->generation));
 #endif
@@ -491,7 +511,7 @@ static __attribute__((noinline)) int ws63_child_install_matches(const ws63_paren
     }
     return different==0;
 }
-#ifdef WS63_AUDIO_VENDOR_PARENT_IV
+#if defined(WS63_AUDIO_VENDOR_PARENT_IV) || defined(WS63_AUDIO_VENDOR_BMIC_INPUT)
 /* Fixed GFSK fixture only. The parent's public selector and the actual
  * four installed halfwords must match this authenticated epoch. Do not
  * derive from the child ID, change either sync word, or copy any counters. */
@@ -502,6 +522,31 @@ static int parent_input_current(const ws63_parent_crypto *p,const volatile uint1
         s[3]==(uint16_t)p->parent_mask && s[4]==(uint16_t)(p->parent_mask>>16) &&
         ws63_child_install_matches(p,s,p->parent_mask);
 }
+#endif
+#ifdef WS63_AUDIO_VENDOR_BMIC_INPUT
+/* bmic 79ff4ed4, 0x54ac4. Its setter takes the parent table representation.
+ * WS63 retains the authenticated callback representation, so adapt it once
+ * at this boundary only. Never read key slots or mutate the parent input.
+ * Both setters are injective for the pinned 16-byte dispatch. Require a
+ * distinct installation on the two links before touching the child.
+ * This ABI is not a KDF or a policy for standard WS63 connections. */
+static __attribute__((noinline)) int ws63_bmic_distinct_input(const ws63_parent_crypto *p)
+{
+    uint32_t different=0;
+    _Static_assert(sizeof(p->session_key)==16, "bmic AC2 setter size");
+    for(unsigned i=0;i<16;++i)
+        different|=(uint32_t)(p->session_key[i]^p->session_key[15u-i]);
+    return different!=0;
+}
+static __attribute__((noinline)) void ws63_bmic_setter_args(const ws63_parent_crypto *p,
+    uint8_t arg[16],uint8_t iv[8])
+{
+    for(unsigned i=0;i<16;++i)arg[i]=p->session_key[15u-i];
+    for(unsigned i=0;i<8;++i)iv[i]=p->iv_basis[i];
+    for(unsigned i=0;i<4;++i)iv[i]^=(uint8_t)(p->parent_mask>>(8u*i));
+}
+#endif
+#ifdef WS63_AUDIO_VENDOR_PARENT_IV
 static __attribute__((noinline)) void ws63_copy_parent_input(const volatile uint16_t *parent,uint8_t iv[8])
 {
     for(unsigned i=0;i<4;i++) {
@@ -592,6 +637,13 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
     if(r==AUDIO_OK && (parent_trial_used || epoch!=1 || parent==s ||
        !parent_input_current(p,parent) || (s[84]&0xc00u) || (s[77]&0x6000u)))r=AUDIO_E_SECURITY;
 #endif
+#ifdef WS63_AUDIO_VENDOR_BMIC_INPUT
+    const volatile uint16_t *parent=sed(acb);
+    if(r==AUDIO_OK && (bmic_installed_once || !rf_dts_delivery || acb!=0 || gen!=1 || epoch!=1 ||
+       iob!=1 || role!=1 || parent==s || em_get_sed_type(acb)!=7 || !ac2_enabled(p,parent) ||
+       !parent_input_current(p,parent) || (s[84]&0xc00u) || (s[77]&0x6000u) ||
+       !ws63_bmic_distinct_input(p)))r=AUDIO_E_SECURITY;
+#endif
     if(r==AUDIO_OK) {
         /* Ownership precedes writes. Never reset a live counter on retries. */
         p->iso_active=1;p->claim_installed=1;p->iso_handle=iob;p->iso_env=env;
@@ -609,6 +661,10 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
 #ifdef WS63_AUDIO_VENDOR_PARENT_IV
         parent_trial_used=1;
         ws63_copy_parent_input(parent,iv);
+#elif defined(WS63_AUDIO_VENDOR_BMIC_INPUT)
+        _Alignas(4) uint8_t arg[16];
+        bmic_installed_once=1;
+        ws63_bmic_setter_args(p,arg,iv);
 #else
         for(unsigned i=0;i<8;i++)iv[i]=p->iv_basis[i];
         for(unsigned i=0;i<4;i++)iv[i]^=(uint8_t)(mask>>(8u*i));
@@ -630,7 +686,13 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
             if(wrong_key_installs!=UINT32_MAX)++wrong_key_installs;
         } else
 #endif
+#ifdef WS63_AUDIO_VENDOR_BMIC_INPUT
+        __real_encrypt_set_ccmctr_session_key(p->algorithm,iob,arg);
+        volatile uint8_t *erase_arg=arg;
+        for(unsigned i=0;i<sizeof(arg);++i)erase_arg[i]=0;
+#else
         __real_encrypt_set_ccmctr_session_key(p->algorithm,iob,p->session_key);
+#endif
         encrypt_set_ccmctr_initial_vector(p->algorithm,iob,iv);
 #ifndef WS63_AUDIO_VENDOR_IV_LAST
         encrypt_enable_ccmctr_enc(p->algorithm,0,iob,1,1);
@@ -641,7 +703,7 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
 #ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
         else {
             count(o,&o->setup_checked);
-#ifdef WS63_AUDIO_VENDOR_PARENT_IV
+#if defined(WS63_AUDIO_VENDOR_PARENT_IV) || defined(WS63_AUDIO_VENDOR_BMIC_INPUT)
             int matched=ws63_child_install_matches(p,s,p->parent_mask) && parent_input_current(p,parent);
 #else
             int matched=ws63_child_install_matches(p,s,mask);
@@ -714,7 +776,7 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
 #ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
         else if(!osal_in_interrupt()) {
             ws63_parent_crypto_observation *o=&p->observation;
-#ifdef WS63_AUDIO_VENDOR_PARENT_IV
+#if defined(WS63_AUDIO_VENDOR_PARENT_IV) || defined(WS63_AUDIO_VENDOR_BMIC_INPUT)
             int matched=ws63_child_install_matches(p,s,p->parent_mask) && parent_input_current(p,sed(acb));
 #else
             int matched=ws63_child_install_matches(p,s,mask);

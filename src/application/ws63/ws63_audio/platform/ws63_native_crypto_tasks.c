@@ -50,7 +50,7 @@ static ticket *find(const void *task)
     for(unsigned n=0;n<TASK_SLOTS;n++)if(tasks[n].phase && tasks[n].task==task)return &tasks[n];
     return NULL;
 }
-#ifdef WS63_AUDIO_VENDOR_RECEIPT
+#if defined(WS63_AUDIO_VENDOR_RECEIPT) || defined(WS63_AUDIO_VENDOR_BMIC_INPUT)
 int ws63_crypto_task_ac2_delivery_locked(uint16_t acb,uint32_t generation)
 {
     /* Only epoch_admit can bind a nonzero generation, for the exact native

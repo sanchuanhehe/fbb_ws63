@@ -100,11 +100,12 @@ class DeviceServerEvidence(unittest.TestCase):
         parent_iv = edge + ['--vendor-ac1','--vendor-parent-iv']
         selector = edge + ['--vendor-ac1','--vendor-ccm-selector']
         stock = edge + ['--vendor-ac2','--vendor-ccm-selector']
+        bmic = stock + ['--vendor-rx-guard','--vendor-bmic-input']
         # Stop at the first output operation, before creating files or calling the SDK.
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
             valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links, iv_last,
                      iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv,selector,stock,
-                     stock + ['--vendor-rx-guard'])
+                     stock + ['--vendor-rx-guard'],bmic)
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
@@ -143,6 +144,13 @@ class DeviceServerEvidence(unittest.TestCase):
             reject(links + ['--vendor-tx-retire'])
             reject(['--vendor-tx-retire'])
             reject(['--vendor-parent-iv'])
+            reject(['--vendor-bmic-input'])
+            reject(stock + ['--vendor-bmic-input'])
+            reject(bmic + ['--vendor-receipt'])
+            reject(bmic + ['--vendor-parent-iv'])
+            reject([x for x in bmic if x!='--pcm-secure'])
+            reject([x for x in bmic if x!='--vendor-ac2'])
+            reject(['eeef339b8d5d' if x=='eeef339b8d5c' else x for x in bmic])
             reject(edge + ['--vendor-parent-iv'])
             reject(['--vendor-ccm-selector'])
             reject(edge + ['--vendor-ccm-selector'])

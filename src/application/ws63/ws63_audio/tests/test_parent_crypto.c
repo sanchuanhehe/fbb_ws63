@@ -23,13 +23,15 @@ static void record_write(char operation)
     hw_order[hw_writes%3]=operation;++hw_writes;
 }
 static unsigned auth_queries,encryption_queries;
+static uint16_t fixture_parent=3;
+static uint32_t fixture_generation=9;
 static volatile uint16_t *reg(uint16_t h)
 { return (volatile uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u*h); }
 void *evt_task_comm_env_get(uint16_t h) { assert(h<8);return h==1 && child_live?&child_env:NULL; }
 void *lm_comm_get_desc_env(uint16_t h) { assert(h<8);return h==1 && child_lm_live?&child_lm:NULL; }
 uint8_t em_get_sed_type(uint16_t h) { return h==1?9:7; }
-unsigned gle_sm_link_is_authenticated(uint16_t h) { assert(locks && !irq && h==3);++auth_queries;return authenticated; }
-unsigned gle_sm_link_is_encrypted(uint16_t h) { assert(locks && !irq && h==3);++encryption_queries;return encrypted; }
+unsigned gle_sm_link_is_authenticated(uint16_t h) { assert(locks && !irq && h==fixture_parent);++auth_queries;return authenticated; }
+unsigned gle_sm_link_is_encrypted(uint16_t h) { assert(locks && !irq && h==fixture_parent);++encryption_queries;return encrypted; }
 #ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
 static unsigned omitted_word;
 #endif
@@ -48,7 +50,7 @@ unsigned osal_irq_lock(void) { return locks++; }
 void osal_irq_restore(unsigned k) { assert(locks==k+1);locks=k; }
 int osal_in_interrupt(void) { return (int)irq; }
 int ws63_native_llcp_parent_alive(uint16_t h,uint32_t g)
-{ assert(locks && h==3 && g==9);return alive; }
+{ assert(locks && h==fixture_parent && g==fixture_generation);return alive; }
 void native_lm_gle_acb_set_iv(unsigned alg,uint16_t h,uint8_t *p)
 {
     assert(!locks);++iv_calls;last_handle=h;last_algorithm=alg;last_pointer=p;

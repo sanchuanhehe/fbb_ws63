@@ -1333,6 +1333,8 @@ def validate_vendor_install(parser, args):
             profile['vendor_rx_guard'] = True
             if getattr(args, 'vendor_receipt', False):
                 profile['vendor_receipt'] = True
+            elif getattr(args, 'vendor_bmic_input', False):
+                profile['vendor_bmic_input'] = True
     if profile.get('vendor_ac1') and getattr(args, 'parent_protection_probe', False):
         profile['parent_protection_probe'] = True
     mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
@@ -1478,6 +1480,8 @@ def main():
                    help='sample masked parent and child protection on the protected follower')
     p.add_argument('--vendor-receipt',action='store_true',
                    help='single retired synthetic TX comparison, restricted to the AC2 RX guard')
+    p.add_argument('--vendor-bmic-input',action='store_true',
+                   help='single protected FangGe bmic G and 309 T member, fixed setter ABI, synthetic PCM only')
     p.add_argument('--vendor-rx-guard',action='store_true',
                    help='observe public T gate fields around retained native RX edges on protected AC2')
     p.add_argument('--parent-protection-probe',action='store_true',
@@ -1678,6 +1682,11 @@ def main():
                          not (a.vendor_ccm_selector and a.vendor_rxpd_window and a.query_vendor_install and
                               a.query_native_auth and a.pcm_secure and a.control_node==2)):
         p.error('--vendor-ac2 requires the stock protected --vendor-ccm-selector 309 T profile alone')
+    if a.vendor_bmic_input and not (a.vendor_rx_guard and a.vendor_ac2 and a.pcm_secure and
+            a.vendor_iv_last and a.query_media and a.query_native_auth and a.control_node==2 and
+            not a.vendor_receipt and not a.vendor_parent_iv and a.pcm_wrong_key_role is None and
+            not a.pcm_tx_unaligned_probe and not a.pcm_tx_block_start):
+        p.error('--vendor-bmic-input requires only the protected, aligned AC2 RX guard on the 309 T')
     if a.vendor_receipt and not (a.vendor_rx_guard and a.pcm_secure and not a.pcm_tx_unaligned_probe
                                  and not a.pcm_tx_block_start and not a.vendor_parent_iv and a.pcm_wrong_key_role is None):
         p.error('--vendor-receipt requires the protected, aligned AC2 RX guard and normal child')
@@ -2434,6 +2443,7 @@ def main():
     env['WS63_AUDIO_VENDOR_CCM_SELECTOR']=str(int(a.vendor_ccm_selector))
     env['WS63_AUDIO_VENDOR_RX_GUARD']=str(int(a.vendor_rx_guard))
     env['WS63_AUDIO_VENDOR_RECEIPT']=str(int(a.vendor_receipt))
+    env['WS63_AUDIO_VENDOR_BMIC_INPUT']=str(int(a.vendor_bmic_input))
     env['WS63_AUDIO_PARENT_PROTECTION_PROBE']=str(int(a.parent_protection_probe))
     env['WS63_AUDIO_VENDOR_RX_BASE']=str(int(a.vendor_rx_base))
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
@@ -2822,6 +2832,8 @@ def main():
         raise RuntimeError('FangGe diagnostic vector source marker mismatch')
     marker=b'[AUDIOCTRL] CCM_SELECTOR_RETIRED '
     selector_image=raw.read_bytes()
+    if selector_image.count(b'[AUDIOCTRL] BMIC_INPUT_RETIRED version=1 ')!=int(a.vendor_bmic_input):
+        raise RuntimeError('bmic installation marker mismatch')
     if (selector_image.count(marker)!=int(a.vendor_ccm_selector) or
             selector_image.count(marker+b'version=2 ')!=int(a.vendor_ccm_selector)):
         raise RuntimeError('FangGe protection selector marker mismatch')
@@ -3216,6 +3228,11 @@ def main():
                     if a.vendor_iv_last:
                         checks['child_enable_key_iv_sites']=child_init_order(
                             disassembly,nm)==(0x138ec2,0x138ea6,0x138e8a)
+                    if a.vendor_bmic_input:
+                        for callee in ('ws63_bmic_distinct_input','ws63_bmic_setter_args'):
+                            checks[callee]=cold_control_call_witness(disassembly,'ws63_parent_crypto_install_iob',callee)
+                        checks['bmic_verified_parent_delivery']=cold_control_call_witness(
+                            disassembly,'capture','ws63_crypto_task_ac2_delivery_locked')
                     if a.vendor_parent_iv:
                         checks['parent_iv_owned_copy']=cold_control_call_witness(
                             disassembly,'ws63_parent_crypto_install_iob','ws63_copy_parent_input')
@@ -3575,6 +3592,7 @@ def main():
         **({'vendor_ac2_version':1} if a.vendor_ac2 else {}),
         **({'parent_protection_probe_version':1} if a.parent_protection_probe else {}),
         **({'vendor_parent_iv_version':1} if a.vendor_parent_iv else {}),
+        **({'vendor_bmic_input_version':1} if a.vendor_bmic_input else {}),
         **({'vendor_ccm_selector_version':2, 'vendor_slot_trace_version':1} if a.vendor_ccm_selector else {}),
         **({'vendor_rx_guard_version':1,'vendor_rx_label_version':1} if a.vendor_rx_guard else {}),
         **({'vendor_receipt_version':1,'vendor_receipt_long_version':1,
