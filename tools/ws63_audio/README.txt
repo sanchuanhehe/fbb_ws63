@@ -10924,3 +10924,9 @@ python3 -B tools/ws63_audio/coupler_ft1_labels.py --member-events --phy --edge-b
 读取固定实板清单、UART、方格记录与同缓冲 IQ，输出 JSON 到 stdout。全窗匹配
 与 recorded_span 候选分列。没有射频控制、串口、复位、刷写或板端比较操作。
 未指定 --member-events 时仍复核 RX_LABEL。条件位置不等于硬件同包或 MIC 结论。
+
+AC2_ORDER 公开元数据
+coupler_ft1_first.select 供已核验窗口调用，输入计划、两端原生记录、
+完整主频格和控制帧观测、信道时间表、退休和计时记录，输出单个条件位置
+或首个否决原因。不读写设备。沿用 FT1 工具的 Python 依赖，从仓库根运行
+PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer OPENBLAS_NUM_THREADS=1 python3 -B -m unittest test_coupler_ft1_first test_coupler_ft1_labels test_constant_map_witness
