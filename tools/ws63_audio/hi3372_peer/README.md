@@ -4595,3 +4595,19 @@ UART。任务结束后的单点不能代表整个播放期。运行测试用
   已封存目录名、SHA256SUMS 本身和 plan.json 的哈希传给
   boot_ab_events.single 和 coupler_fixed_levels.fixed。前者核序号和持有周期，
   两组传给 compare。后者用 NumPy 复核双通道电平和有限带宽。无新的设备操作。
+
+A/B 均封存后，从已复核的四个独立摘要重新生成逐事件对账。
+使用 Python 3.10+、NumPy 和上述离线工具，在仓库根目录执行。
+`--out` 必须是 artifacts/ws63-audio/ 下的新目录。此命令不接触设备或网络。
+
+```sh
+python3 -IB tools/ws63_audio/hi3372_peer/boot_ab_report.py \
+  --a "$A_SEAL" "$A_PLAN" --b "$B_SEAL" "$B_PLAN" --levels \
+  --out artifacts/ws63-audio/hi3372-boot-ab-result-20261228
+```
+
+SEAL 指各自 SHA256SUMS 文件的 SHA-256，PLAN 指相应实装 plan.json 的
+SHA-256。输出 comparison.json 及 a.csv、b.csv，选用 --levels 时加两份 IQ
+电平分析。首 41 组仅拟合，后续盲测。空值代表缺证或不适用。T 的本机装载
+以顺序票据和 G 实际事件、内容身份核对，G 缺帧位置仅按有回调时的固定偏移
+外推。不可由 RXPD 的 324 或 0 单独推断对端实际载荷，不把缺帧改算成补零。
