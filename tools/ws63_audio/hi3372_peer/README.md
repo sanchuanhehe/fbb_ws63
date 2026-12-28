@@ -4288,3 +4288,36 @@ The full and old-PSN fixture files contain first/current pairs of the media
 record, methods, boundary and RX lead, in that order. They use simulated 2-credit
 paths, an extra matching ICB before the second response, and a simulated 1 ms
 transport delay for each STOP response. These are offline receipts only.
+
+#### Build the two-window FangGe diagnostic
+
+The ACPU build uses the previous controlled core and connection module. Run in
+this revision's repository root with the sibling headset SDK, its Python build
+dependencies, Git, tar and Bash. Use a new directory under artifacts. No probe,
+serial, power or RF operation is part of this command.
+
+```bash
+set -euo pipefail
+f=tools/ws63_audio/hi3372_peer
+s=src/application/ws63/ws63_audio
+stage=$(mktemp -d)
+git archive cfcb22153ade1b67e92abbd4ae4aa975db946c0d -- "$s" "$f" | tar -xf - -C "$stage"
+for i in peer_member_events.h peer_services.c peer_iso_group.c peer_iso_group.h peer_install_check.h peer_configure.c peer_local_audio.c peer_local_audio.h peer_source_identity.c peer_source_identity.h build.py sdu/pcm_media.c sdu/pcm_media.h sdu/pcm_sdu.c sdu/pcm_sdu.h sdu/check_link.py; do
+    cp "$f/$i" "$stage/$f/$i"
+done
+out=$(mktemp -d artifacts/ws63-audio/restart-check.XXXXXXXX)/sdk
+python3 "$stage/$f/build.py" ../hi3372/headset "$out" --native-label-control \
+    --target-309-address 026300000309 --stock-acb-offset --stock-acb-offset-phase-control \
+    --stock-peer-schedule-control --stock-peer-gfsk-2m --host-sdu --peer-control \
+    --native-media --rx-lead --tx-dispatch --retire-host-drop --check-group-install \
+    --member-clock --member-remote-features --media-restart -j8
+PYTHONPATH="$f:tools/ws63_audio" python3 -B -m unittest discover -s "$f" -p 'test_tx_handoff*.py'
+```
+
+`manifest.json` describes the image and inputs. `dispatch-link.json` must match
+this ELF, including the two-window records and actual calls through the retained
+member. A rejected ELF may be available in `link-rejected/` without a signed
+candidate. Use `tx_handoff_restart.observe_restart` with a record reader, path
+identity and the two per-window source maps. The v2 reader rejects unaccounted
+bits and event counts that cannot split across a quiet STOP. It cannot apportion
+individual completion events to frames, prove RX, or authorize programming.

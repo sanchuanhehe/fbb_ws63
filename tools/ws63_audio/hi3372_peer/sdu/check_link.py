@@ -117,7 +117,9 @@ def checked_owner_route(read, symbols):
 
 
 def check(elf, tools, paths=False, media=False, start_response=False, native_media=False, first_tx=False,
-          fault_group=False, tx_handoff=False, tx_dispatch=False, retire_host_drop=False):
+          fault_group=False, tx_handoff=False, tx_dispatch=False, retire_host_drop=False, media_restart=False):
+    if media_restart and not retire_host_drop:
+        raise ValueError("restart requires the full Host retirement and dispatch audit")
     if retire_host_drop and not (fault_group and tx_dispatch):
         raise ValueError('Host cancellation requires both dispatch and fault ownership checks')
     if tx_dispatch and not tx_handoff:
@@ -218,11 +220,24 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                 objects = read("llvm-nm", "--defined-only", "--print-size").splitlines()
                 expected_records = [("hi3372_media_boundary",544), ("hi3372_media_record",960),
                                     ("hi3372_local_audio_record",52), ("hi3372_first_icb",24)]
+                if media_restart:
+                    expected_records += [("hi3372_media_methods",144), ("hi3372_rx_lead",64),
+                                         ("hi3372_first_media_methods",144), ("hi3372_first_rx_lead",64),
+                                         ("hi3372_first_media_boundary",544), ("hi3372_first_media_record",960)]
+                    edges["run_started_window"] = edges["hi3372_peer_run_open"]
+                    edges["hi3372_peer_run_open"] = ("hi3372_local_rearm", "run_started_window")
+                    edges["hi3372_local_rearm"] = ("hi3372_peer_media_restart_locked",
+                                                    "hi3372_pcm_sdu_sample_locked")
+                    edges["hi3372_peer_media_restart_locked"] = ("hi3372_peer_media_drained_locked",
+                                                                   "tx_settled_locked")
+                    edges["hi3372_local_duplex"] += ("hi3372_pcm_media_sink_restart",)
+                    edges["hi3372_pcm_media_sink_restart"] = ("hi3372_pcm_sdu_restart",)
+                    edges["channel_method"] = ("hi3372_control_media_restart_locked",)
                 if first_tx:
                     expected_records.append(("hi3372_first_tx_icb",400))
                     edges[send] += ("hi3372_control_authorized_locked",)
                 if tx_handoff:
-                    expected_records.append(("hi3372_tx_handoff",240))
+                    expected_records.append(("hi3372_tx_handoff",400 if media_restart else 240))
                     result['parent_route'] = checked_owner_route(read,symbols)
                     edges["parent_locked"] = (result['parent_route']['call'],)
                     edges[send] += ("handoff_owner_locked",)
@@ -233,7 +248,7 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                     if calls.count("hci_data_send") != 1 or calls.count("handoff_owner_locked") != 2:
                         raise ValueError("need a single real send and two owner checks")
                 if tx_dispatch:
-                    expected_records.append(("hi3372_tx_dispatch",216))
+                    expected_records.append(("hi3372_tx_dispatch",336 if media_restart else 216))
                     # New builds require this symbol separately. Keep the old
                     # sealed ELF layouts exactly replayable when it is absent.
                     if "hi3372_tx_first_order" in symbols:
@@ -248,10 +263,20 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                                               for k in edges[retire]) + (terminal,)
                         edges[settled] = ('gle_tx_icb_data_num_get',)
                         edges[terminal] = ('hi3372_local_fault_tx_matches_locked',)
+                        expected = [terminal,settled,'sle_iso_remove_group',terminal]
+                        extra = ''
+                        if media_restart:
+                            # Both terminal cancellation gates tail-call the same
+                            # checker as the clean, complete second-window path.
+                            edges['tx_settled_locked'] = edges[terminal]
+                            edges[terminal] = ('tx_settled_locked',)
+                            edges[retire] += ('tx_settled_locked',)
+                            expected.insert(1, 'tx_settled_locked')
+                            extra = '|tx_settled_locked'
                         asm = read('llvm-objdump','-d','--disassemble-symbols='+retire)
                         order = re.findall(r'\bjal\s+ra, 0x([a-f0-9]+) <('+terminal+'|'+settled+
-                                           r'|sle_iso_remove_group)>',asm)
-                        if ([name for _,name in order] != [terminal,settled,'sle_iso_remove_group',terminal]
+                                           extra+r'|sle_iso_remove_group)>',asm)
+                        if ([name for _,name in order] != expected
                                 or any(int(pc,16)!=symbols[name] for pc,name in order)):
                             raise ValueError('unbound pre/post cancellation or Controller retirement')
                         result['fault_retirement'] = order
@@ -291,10 +316,11 @@ if __name__ == "__main__":
     parser.add_argument("--first-tx", action="store_true", help="require the first native ICB TX record and owner guard")
     parser.add_argument("--tx-handoff", action="store_true", help="check the single A4 transport and PSN ledger")
     parser.add_argument("--tx-dispatch", action="store_true", help="verify both pre-A4 FSM callbacks")
+    parser.add_argument("--media-restart", action="store_true", help="check the retained-member edges and v2 ledgers")
     parser.add_argument("--retire-host-drop", action="store_true", help="check local cancellation owner and credit fence")
     parser.add_argument("--fault-group", action="store_true", help="require the fault retirement owner and guard calls")
     parser.add_argument("--start-response", action="store_true", help="also require the SSF START response path")
     args = parser.parse_args()
     print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response,
                            args.native_media, args.first_tx, args.fault_group, args.tx_handoff,
-                           args.tx_dispatch, args.retire_host_drop), indent=2))
+                           args.tx_dispatch, args.retire_host_drop, args.media_restart), indent=2))

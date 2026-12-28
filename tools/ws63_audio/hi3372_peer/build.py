@@ -35,7 +35,16 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
           retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
           member_history=False, member_queue=False, member_auth=False, ccm_selector=False,
-          parent_protection=None, member_events=False):
+          parent_protection=None, member_events=False, media_restart=False):
+    if media_restart:
+        if (not (member_clock and native_label_control and native_media and stock_peer_gfsk_2m)
+                or target_309_address != "026300000309" or parent_protection is not None
+                or native_standard_create or native_incoming_control or local_label_update
+                or member_history or member_queue or member_auth or ccm_selector or member_events):
+            raise ValueError("retained START requires the fixed 309 G member clock and dual Host paths")
+        bt = sdk / "interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin"
+        if sha(bt) != "79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36":
+            raise ValueError("unexpected retained member Controller")
     if member_events and (not ccm_selector or not native_label_control or not native_media or
                           native_standard_create or native_incoming_control or local_label_update or
                           parent_protection is not None):
@@ -343,7 +352,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                              "pcm_sdu", "pcm_media"):
                     src = main / (name + ".c")
                     lead = "#define HI3372_RX_LEAD 1\n" if rx_lead and name == "peer_local_audio" else ""
-                    src.write_text("#define HI3372_NATIVE_MEDIA 1\n" + lead + src.read_text())
+                    restart = "#define HI3372_MEDIA_RESTART 1\n" if media_restart else ""
+                    src.write_text("#define HI3372_NATIVE_MEDIA 1\n" + lead + restart + src.read_text())
                 if check_group_install:
                     shutil.copyfile(HERE / "peer_install_check.h", main / "peer_install_check.h")
                     add_at(main / "peer_local_audio.c", "#define HI3372_NATIVE_MEDIA 1",
@@ -392,7 +402,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
                  peer_control, native_media, rx_lead, tx_dispatch, retire_host_drop, check_group_install, member_clock,
                  member_remote_features, member_history, member_queue, member_auth, ccm_selector, parent_protection,
-                 member_events)
+                 member_events, media_restart)
 
 
 def compile_in(main):
@@ -431,7 +441,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
              retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
              member_history=False, member_queue=False, member_auth=False, ccm_selector=False, parent_protection=None,
-             member_events=False):
+             member_events=False, media_restart=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -445,7 +455,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
             with (output / "dispatch-link.json").open("w") as link:
                 subprocess.run([sys.executable, str(HERE / "sdu/check_link.py"), str(built / "application.elf"),
                                 str(llvm), "--native-media", "--first-tx", "--fault-group",
-                                "--tx-handoff", "--tx-dispatch"] + (["--retire-host-drop"] if retire_host_drop else []),
+                                "--tx-handoff", "--tx-dispatch"] + (["--retire-host-drop"] if retire_host_drop else [])
+                               + (["--media-restart"] if media_restart else []),
                                stdout=link,check=True)
         except subprocess.CalledProcessError:
             # The temporary SDK disappears on exit. Preserve the rejected
@@ -498,6 +509,11 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
             if tx_dispatch:
                 symbols.extend(("hi3372_tx_dispatch", "hi3372_tx_first_order", "__wrap_gle_iso_send_data_handle",
                                 "__wrap_gle_hci_internal_imb_data_send"))
+            if media_restart:
+                symbols.extend(("hi3372_first_media_record", "hi3372_first_media_methods",
+                                "hi3372_first_media_boundary", "hi3372_first_rx_lead",
+                                "hi3372_control_media_restart_locked", "hi3372_pcm_sdu_restart",
+                                "hi3372_peer_media_restart_locked", "hi3372_local_rearm"))
         if configure_sink:
             symbols.extend(("hi3372_configure_sink", "hi3372_pcm_sink_config_record"))
         if native_parent:
@@ -631,8 +647,14 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                 manifest["rx_lead"] = {"version": 1, "lead_us": 400000, "source_frames": 300,
                                        "diagnostic_only": True, "direction": "FangGe RX before local TX"}
             if tx_dispatch:
-                manifest["tx_dispatch"] = {"version": 1, "bytes": 216, "diagnostic_only": True,
+                manifest["tx_dispatch"] = {"version": 2 if media_restart else 1,
+                                           "bytes": 336 if media_restart else 216, "diagnostic_only": True,
                                            "link_sha256": sha(output / "dispatch-link.json")}
+                if media_restart:
+                    manifest["media_restart"] = {"version": 1, "windows": 2, "retained_member": True,
+                                                 "frames_per_window": 300, "tx_psn_base": [0, 300],
+                                                 "ramp_offset": [0, 4], "handoff_bytes": 400,
+                                                 "diagnostic_only": True}
                 manifest["tx_first_order"] = {"version": 1, "bytes": 76, "diagnostic_only": True,
                                               "a4_entries": 2, "member_returns": 1}
                 if retire_host_drop:
@@ -751,6 +773,8 @@ if __name__ == "__main__":
                    help="issue one public IOB label update after the local group member is linked")
     p.add_argument("--peer-control", action="store_true",
                    help="publish management method/event on the same guarded 0614 server, no media START")
+    p.add_argument("--media-restart", action="store_true",
+                   help="two 300-frame windows, one retained protected member, terminal RELEASE once")
     p.add_argument("--native-media", action="store_true",
                    help="one authenticated dual START, 300 x 320B at 10ms, STOP and RELEASE")
     p.add_argument("--rx-lead", action="store_true",
@@ -785,4 +809,5 @@ if __name__ == "__main__":
           a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness,
           a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media, a.rx_lead,
           a.tx_dispatch, a.retire_host_drop, a.check_group_install, a.member_clock, a.member_remote_features,
-          a.member_history, a.member_queue, a.member_auth, a.ccm_selector, a.parent_protection, a.member_events)
+          a.member_history, a.member_queue, a.member_auth, a.ccm_selector, a.parent_protection, a.member_events,
+          a.media_restart)

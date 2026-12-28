@@ -13040,3 +13040,25 @@ STOP 缺回执、路径变化、旧控制、发送未静止、二次 START 无�
 导致的时间等值失败，夹具显式推进 1 ms。见 hi3372-same-member-host-20261228/
 下的 g-duplex*.log、restart-full.bin 和 restart-old.bin。原厂建链、
 发送完成与对端 SSAP 是夹具，尚无板端再启结果。
+
+### 2026-12-28 两窗方格 SDK 复核，未烧录
+
+应用逻辑 afc663dea，受控基底 cfcb22153ade1b67e92abbd4ae4aa975db946c0d，
+复现见工具 README 的 two-window FangGe diagnostic。以旧版受控构建核对
+13 个核心输入、原库、BT/DSP 及控制角色。保留原厂 2 MHz、已鉴权处理、
+4 点安装、先收 400 ms、成员时钟、TX 和累计归还。不选择历史、队列、
+早期成员及附加算法快照，不能声称有这些额外记录。未关闭链路保护。
+
+`artifacts/ws63-audio/hi3372-same-member-g-sdk-20261228/` 下 entry.log
+记录第一次签名前拒绝。初版审计把带 terminal 标记的调用和外层取消函数
+合并。实际 group retire 先调取消函数，正常双窗另调 tx_settled_locked，
+随后是信用检查、删除组及再次取消检查。按地址和调用次序验证这五处，
+另验取消函数到共同检查器、再到源位图的实际边。重新链接的 11 个 LOAD 段
+和第一次拒绝件一致，两个 ELF 的文件摘要不同。原单窗 ELF 沿旧审计逐字节
+复现，交叉选错版本两次均拒绝。两个发送交接判读器共 27 个离线测试通过。
+
+linked/application.elf 为 `d414dda1d7c71c09d34d2db346189a64a081fac99765003fb65f71065f7bb754`。
+linked/application_signed.bin 为 `d7d52052003cd76bda8be7ca5b608747299da0049ed87fe74470060d3931e861`，
+1,211,312 B，原 296 扇区还余 1,104 B。原始映像从签名件 +768 开始。
+本包 SHA256SUMS 摘要 `cd3c2368e89c52a13985d649da22c445cb2a1bf3bf493d9e2c122467902a7840`。
+此处没有实板 START、空口或互通结论。
