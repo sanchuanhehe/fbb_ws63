@@ -1335,7 +1335,9 @@ def validate_vendor_install(parser, args):
                 profile['vendor_receipt'] = True
             elif getattr(args, 'vendor_bmic_input', False):
                 profile['vendor_bmic_input'] = True
-                if getattr(args, 'vendor_flush_first', False):
+                if getattr(args, 'query_restart', False):
+                    profile['query_restart'] = True
+                elif getattr(args, 'vendor_flush_first', False):
                     profile['vendor_flush_first'] = True
     if profile.get('vendor_ac1') and getattr(args, 'parent_protection_probe', False):
         profile['parent_protection_probe'] = True
@@ -1486,6 +1488,8 @@ def main():
                    help='single protected FangGe bmic G and 309 T member, fixed setter ABI, synthetic PCM only')
     p.add_argument('--vendor-flush-first',action='store_true',
                    help='retain the first native flush clock during each protected bmic TX lease')
+    p.add_argument('--query-restart',action='store_true',
+                   help='one retained member, two 300-frame windows on the protected 309 follower')
     p.add_argument('--vendor-rx-guard',action='store_true',
                    help='observe public T gate fields around retained native RX edges on protected AC2')
     p.add_argument('--parent-protection-probe',action='store_true',
@@ -1686,6 +1690,9 @@ def main():
                          not (a.vendor_ccm_selector and a.vendor_rxpd_window and a.query_vendor_install and
                               a.query_native_auth and a.pcm_secure and a.control_node==2)):
         p.error('--vendor-ac2 requires the stock protected --vendor-ccm-selector 309 T profile alone')
+    if a.query_restart and not (a.vendor_bmic_input and a.vendor_tx_pd and a.vendor_tx_retire
+                                and not a.vendor_flush_first):
+        p.error('--query-restart needs the protected 309 follower and its own two-window TX ledger')
     if a.vendor_flush_first and not (a.vendor_bmic_input and a.vendor_tx_pd and a.vendor_tx_retire):
         p.error('--vendor-flush-first requires the protected --vendor-bmic-input TX retirement trace')
     if a.vendor_bmic_input and not (a.vendor_rx_guard and a.vendor_ac2 and a.pcm_secure and
@@ -2435,6 +2442,7 @@ def main():
     env['WS63_AUDIO_QUERY_PEER_SOURCE']=str(int(a.query_peer_source))
     env['WS63_AUDIO_QUERY_PEER_CONTROL']=str(int(a.query_peer_control))
     env['WS63_AUDIO_QUERY_MEDIA']=str(int(a.query_media))
+    env['WS63_AUDIO_QUERY_RESTART']=str(int(a.query_restart))
     env['WS63_AUDIO_VENDOR_CHILD_MAP']=str(int(a.vendor_child_map))
     env['WS63_AUDIO_VENDOR_TX_PD']=str(int(a.vendor_tx_pd))
     env['WS63_AUDIO_VENDOR_B2_MAP']=str(int(a.vendor_b2_map))
@@ -2842,6 +2850,12 @@ def main():
     if selector_image.count(b'[AUDIOCTRL] BMIC_INPUT_RETIRED version=1 ')!=int(a.vendor_bmic_input):
         raise RuntimeError('bmic installation marker mismatch')
     for diagnostic, enabled in ((b'QUERY_RX_MAP version=1 ', a.vendor_bmic_input),
+                                (b'QUERY_RESTART version=1 ', a.query_restart),
+                                (b'QUERY_WINDOW version=1 ', a.query_restart),
+                                (b'QUERY_WINDOW_TX version=1 ', a.query_restart),
+                                (b'QUERY_WINDOW_RX version=1 ', a.query_restart),
+                                (b'QUERY_TX_FINAL version=1 ', a.query_restart),
+                                (b'TX_RETIRE_TRACK version=2 ', a.query_restart),
                                 (b'TX_FLUSH_FIRST_SCOPE version=1 ', a.vendor_flush_first),
                                 (b'TX_FLUSH_FIRST_BLOCK offset=', a.vendor_flush_first)):
         if selector_image.count(b'[AUDIOPCM] '+diagnostic)!=int(enabled):
@@ -2867,8 +2881,9 @@ def main():
     for marker in (b'[AUDIOPCM] RX_EDGE_SCOPE version=1 ',b'[AUDIOPCM] RX_EDGE_ROW n='):
         if (marker in raw.read_bytes())!=a.vendor_rxpd_window:
             raise RuntimeError('Vendor RXPD transition marker mismatch')
-    for marker in (b'[AUDIOPCM] TX_RETIRE_TRACK version=1 ',b'[AUDIOPCM] TX_RETIRE_BLOCK offset='):
-        if (marker in raw.read_bytes())!=a.vendor_tx_retire:
+    for marker,required in ((b'[AUDIOPCM] TX_RETIRE_TRACK version=1 ',a.vendor_tx_retire and not a.query_restart),
+                            (b'[AUDIOPCM] TX_RETIRE_BLOCK offset=',a.vendor_tx_retire)):
+        if (marker in raw.read_bytes())!=required:
             raise RuntimeError('Vendor retirement trace marker mismatch')
     if (b'CYCLE_NATIVE version=1' in raw.read_bytes())!=(a.pcm_timed_restart or a.pcm_body_restart):
         raise RuntimeError('PCM timed-restart STOP observation marker mismatch')
@@ -3592,13 +3607,15 @@ def main():
         'query_vendor_install':a.query_vendor_install,
         **({'query_peer_control':True} if a.query_peer_control else {}),
         **({'query_media':True,'query_media_link_audit':True} if a.query_media else {}),
+        **({'query_restart_version':1, 'query_restart_frames':[300,300],
+            'query_restart_ramp_offsets':[0,4],'query_retire_track_version':2} if a.query_restart else {}),
         **({'vendor_child_map_version':1} if a.vendor_child_map else {}),
         **({'vendor_tx_pd_version':1} if a.vendor_tx_pd else {}),
         **({'vendor_b2_map_version':1} if a.vendor_b2_map else {}),
         **({'vendor_install_check_version':1} if a.vendor_install_check else {}),
         **({'vendor_link_check_version':1} if a.vendor_link_check else {}),
         **({'vendor_iv_last_version':1} if a.vendor_iv_last else {}),
-        **({'vendor_tx_retire_version':1} if a.vendor_tx_retire else {}),
+        **({'vendor_tx_retire_version':2 if a.query_restart else 1} if a.vendor_tx_retire else {}),
         **({'vendor_rxpd_window_version':1} if a.vendor_rxpd_window else {}),
         **({'vendor_ac1_version':1} if a.vendor_ac1 else {}),
         **({'vendor_ac2_version':1} if a.vendor_ac2 else {}),
@@ -3866,7 +3883,7 @@ def main():
         'pcm_rx_status_version':rx_status_image['pcm_observation_version'],
         'native_rx_status_report_linked':int(rx_status_image['report_linked']),
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,
-        'pcm_cycle_time_version':2 if a.pcm_restart or a.pcm_reconfigure else 0,
+        'pcm_cycle_time_version':2 if a.pcm_restart or a.pcm_reconfigure or a.query_restart else 0,
         'pcm_cycle_tx_reject_version':int(a.pcm_timed_restart or a.pcm_body_restart),
         'pcm_source_distribution_version':int(a.pcm_body_restart and a.pcm_relay_source and a.pcm_post_phases),
         'pcm_core_dispatch_version':int(a.pcm_core_dispatch),

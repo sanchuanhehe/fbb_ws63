@@ -10930,3 +10930,12 @@ coupler_ft1_first.select 供已核验窗口调用，输入计划、两端原生�
 完整主频格和控制帧观测、信道时间表、退休和计时记录，输出单个条件位置
 或首个否决原因。不读写设备。沿用 FT1 工具的 Python 依赖，从仓库根运行
 PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer OPENBLAS_NUM_THREADS=1 python3 -B -m unittest test_coupler_ft1_first test_coupler_ft1_labels test_constant_map_witness
+
+309 同一成员二次 START 诊断
+  仅构建。使用 build_audio.py 的受保护 query-media / vendor-bmic-input 选项组，
+  将单窗 --vendor-flush-first 替换为 --query-restart。不能叠加 --pcm-restart。
+  每窗 300 帧，正常 STOP 后等原成员新 START。两窗的逐帧向量起点相差 4。
+  回执 QUERY_WINDOW 按实际源代次，TX_RETIRE_TRACK v2 按首次 START、二次 START
+  分界，不能用固定第 300 行切分。轨迹有缺口时独立报告。该命令不接触设备。
+  主机复查用 ctest --test-dir <host-build> -R query_restart --output-on-failure
+  和 PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_device_server_evidence。

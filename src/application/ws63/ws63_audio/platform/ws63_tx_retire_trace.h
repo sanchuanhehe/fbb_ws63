@@ -13,10 +13,25 @@ typedef struct {
     uint16_t rows[WS63_TX_PD_LIMIT][WS63_RETIRE_WORDS];
     uint32_t omitted;
     unsigned used;
+#ifdef WS63_AUDIO_QUERY_RESTART
+    uint32_t first_source,first_count,second_source,identity_errors;
+#endif
 #ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
     uint16_t first_flush[WS63_TX_PD_LIMIT];
 #endif
 } ws63_tx_retire_trace;
+
+#ifdef WS63_AUDIO_QUERY_RESTART
+/* The native owner survives STOP. Split at the accepted source operation,
+ * including a window with zero tickets. Never infer the split from row 300. */
+static inline void ws63_tx_retire_start(ws63_tx_retire_trace *t,uint32_t generation)
+{
+    if(generation && !t->first_source && !t->used)t->first_source=generation;
+    else if(t->first_source && generation && generation==t->first_source+1u && !t->second_source)
+        t->second_source=generation;
+    else if(t->identity_errors<UINT32_MAX)++t->identity_errors;
+}
+#endif
 
 static inline void ws63_tx_retire_record(ws63_tx_retire_trace *t,const ws63_native_tx_result *r,
                                         uint32_t parent,uint32_t source,uint16_t handle)
@@ -27,6 +42,13 @@ static inline void ws63_tx_retire_record(ws63_tx_retire_trace *t,const ws63_nati
     }
     const ws63_tx_pd_snapshot *d=&r->pd;
     uint16_t *v=t->rows[t->used++];
+#ifdef WS63_AUDIO_QUERY_RESTART
+    if(!t->second_source)++t->first_count;
+    if((!t->first_source || r->source_generation!=source || !source ||
+        source!=(t->second_source?t->second_source:t->first_source) ||
+        r->generation!=parent || t->first_count>300u || t->used-t->first_count>300u) &&
+       t->identity_errors<UINT32_MAX)++t->identity_errors;
+#endif
     uint32_t adjusted=(d->coarse+d->shift)&0x3fffffffu;
     v[0]=(uint16_t)r->ticket;v[1]=r->native_event;v[2]=d->retire_event;
     v[3]=d->pd;v[4]=d->head;v[5]=r->status8;v[6]=r->status10;

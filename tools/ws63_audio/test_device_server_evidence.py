@@ -105,7 +105,7 @@ class DeviceServerEvidence(unittest.TestCase):
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
             valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links, iv_last,
                      iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv,selector,stock,
-                     stock + ['--vendor-rx-guard'],bmic,bmic + ['--vendor-flush-first'])
+                     stock + ['--vendor-rx-guard'],bmic,bmic + ['--vendor-flush-first'],bmic+['--query-restart'])
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
@@ -146,6 +146,12 @@ class DeviceServerEvidence(unittest.TestCase):
             reject(['--vendor-parent-iv'])
             reject(['--vendor-bmic-input'])
             reject(['--vendor-flush-first'])
+            reject(['--query-restart'])
+            reject(stock + ['--query-restart'])
+            for missing in ('--pcm-secure','--query-media','--vendor-bmic-input','--vendor-tx-retire'):
+                reject([arg for arg in bmic if arg!=missing]+['--query-restart'])
+            for extra in ('--vendor-flush-first','--pcm-restart','--pcm-stop-cancel','--vendor-receipt'):
+                reject(bmic+['--query-restart',extra])
             reject(stock+['--vendor-rx-guard','--vendor-flush-first'])
             reject([arg for arg in bmic if arg!='--vendor-tx-retire']+['--vendor-flush-first'])
             reject(bmic+['--vendor-flush-first','--vendor-receipt'])

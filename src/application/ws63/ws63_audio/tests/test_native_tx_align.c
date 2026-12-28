@@ -114,6 +114,28 @@ static void retire_table(void)
              .coarse=0x3ffffffcu,.shift=8,.deadline=7,.clock_event=14,.retire_event=14,.clock_sampled=1,
              .program4=512,.offset=512,.pd4=512,.program24=324,.pd24=324}};
     char line[WS63_RETIRE_TEXT];
+#ifdef WS63_AUDIO_QUERY_RESTART
+    assert(WS63_TX_PD_LIMIT==600u);
+    ws63_tx_retire_start(&t,7);
+    ws63_tx_retire_start(&t,8);
+    assert(t.first_source==7 && t.second_source==8 && !t.first_count && !t.identity_errors);
+    ws63_tx_retire_record(&t,&r,3,8,1);
+    assert(t.identity_errors==1 && !t.first_count && t.used==1 && !(t.rows[0][7]&1));
+    ws63_tx_retire_start(&t,9);
+    assert(t.identity_errors==2 && t.second_source==8);
+    memset(&t,0,sizeof(t));
+    ws63_tx_retire_start(&t,7);
+    for(unsigned i=0;i<291;i++)ws63_tx_retire_record(&t,&r,3,7,1);
+    ws63_tx_retire_start(&t,8);
+    r.source_generation=8;
+    for(unsigned i=0;i<300;i++)ws63_tx_retire_record(&t,&r,3,8,1);
+    assert(!t.identity_errors && t.first_count==291 && t.used==591);
+    ws63_tx_retire_record(&t,&r,3,8,1);
+    assert(t.identity_errors==1 && t.first_count==291 && t.used==592);
+    r.source_generation=7;
+    memset(&t,0,sizeof(t));
+    ws63_tx_retire_start(&t,7);
+#endif
 #ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
     r.pd.first_flush=0x9ffdu;
 #endif
@@ -126,7 +148,18 @@ static void retire_table(void)
 #ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
     ws63_tx_first_encode(&t,0,line);assert(!strcmp(line,"9ffd0004"));
 #endif
-    for(unsigned i=2;i<WS63_TX_PD_LIMIT;i++)ws63_tx_retire_record(&t,&r,3,7,1);
+    for(unsigned i=2;i<WS63_TX_PD_LIMIT;i++) {
+#ifdef WS63_AUDIO_QUERY_RESTART
+        if(i==300) {
+            ws63_tx_retire_start(&t,8);
+            r.source_generation=8;
+        }
+#endif
+        ws63_tx_retire_record(&t,&r,3,r.source_generation,1);
+    }
+#ifdef WS63_AUDIO_QUERY_RESTART
+    assert(!t.identity_errors && t.first_count==300 && t.used==600);
+#endif
     ws63_tx_retire_encode(&t,0,line);
     assert(strlen(line)==sizeof(line)-1u);
     ws63_tx_retire_encode(&t,t.used-1u,line);assert(strlen(line)==48u);

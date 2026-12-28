@@ -73,10 +73,14 @@ typedef struct {
 const ws63_native_prefix_trace *ws63_native_tx_prefix_retired(void);
 #endif
 #ifdef WS63_AUDIO_VENDOR_TX_PD
-/* Four initial programs, or the bounded single-window trace. All offsets
+/* Four initial programs, or bounded diagnostics for the selected window(s). All offsets
  * are local EM bytes. Never follow a sampled SED or TXPD pointer. */
 #ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+#ifdef WS63_AUDIO_QUERY_RESTART
+#define WS63_TX_PD_LIMIT 600u
+#else
 #define WS63_TX_PD_LIMIT 300u
+#endif
 #define WS63_TX_FLUSH_CLOCK_RETURN 12u
 void ws63_native_tx_flush_clock(uint32_t coarse);
 #else

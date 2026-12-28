@@ -13062,3 +13062,16 @@ linked/application_signed.bin 为 `d7d52052003cd76bda8be7ca5b608747299da0049ed87
 1,211,312 B，原 296 扇区还余 1,104 B。原始映像从签名件 +768 开始。
 本包 SHA256SUMS 摘要 `cd3c2368e89c52a13985d649da22c445cb2a1bf3bf493d9e2c122467902a7840`。
 此处没有实板 START、空口或互通结论。
+
+### 2026-12-28 309 同一成员跟随两次 START 的主机验证
+
+在原方格专用保护构建上增加独立选项 `--query-restart`。沿用 01410ae0b 的
+SSAP 及原生安装所有者，每窗 300 帧，首个 STOP 完成时封存第一组累计差值、
+正式接收位图及消费计数，第二组向量起点另加 4。原始票据、源代次、实际
+窗口行数和身份错误分别记录。只扩展诊断标量记录至两窗，未扩充媒体池、
+credit 或缓存。正常与故障终态均保留可用记录。旧单窗回执协议不变。
+
+`artifacts/ws63-audio/hi3372-same-member-host-20261228/` 的 host-all.log
+为 GCC 1946/1946，qgcc-retire-test.log 和 qclang-retire-test.log 各 64/64
+（后者 ASan/UBSan），query-args.log 为 17 项构建参数检查。主机夹具覆盖
+首窗无票据、跨代、错误归属、取消及复用，尚未验证两板同一成员再启。

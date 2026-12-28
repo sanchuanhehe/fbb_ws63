@@ -12,6 +12,9 @@ static void query_rx_observe(uint16_t seq,uint32_t frame)
     if(m->high_plus_one && diff!=m->base) {
         if(!m->changes) {
             m->first_at=endpoint.received+1u;
+#ifdef WS63_AUDIO_QUERY_RESTART
+            m->first_at-=endpoint.query_rx_base;
+#endif
             m->first_seq=seq;m->first_frame=(uint16_t)frame;
         }
         ++m->changes;
@@ -25,14 +28,24 @@ static void query_rx_observe(uint16_t seq,uint32_t frame)
     else m->high_plus_one=(uint16_t)(frame+1u);
 }
 
+#ifdef WS63_AUDIO_QUERY_RESTART
+static void query_rx_line(const pcm_endpoint_state *e,const struct pcm_query_rx_map *m,
+    uint32_t generation,audio_result fault,uint32_t received)
+{
+#else
 static void query_rx_report(const pcm_endpoint_state *e,unsigned emitted)
 {
     if(emitted || e->node!=2 || e->format.sdu_bytes!=320 || e->format.interval_us!=10000 || !e->trace_generation)return;
     const struct pcm_query_rx_map *m=&e->query_rx;
+#endif
     const uint32_t *b=m->bits;
     /* 75 hex digits, bit zero at the right. A zero map has no base. at is one based. */
     osal_printk("[AUDIOPCM] QUERY_RX_MAP version=1 parent=%u session=%u generation=%u fault=%d rx=%u outside=%u dup=%u reorder=%u base=%u changes=%u at=%u seq=%u frame=%u map=%03x%08x%08x%08x%08x%08x%08x%08x%08x%08x irq=0\r\n",
+#ifdef WS63_AUDIO_QUERY_RESTART
+        e->parent_generation,e->session,generation,fault,received,
+#else
         e->parent_generation,e->session,e->trace_generation,e->fault,e->received,
+#endif
         m->outside,m->duplicates,m->reordered,(unsigned)m->base,
         m->changes,m->first_at,(unsigned)m->first_seq,(unsigned)m->first_frame,
         b[9],b[8],b[7],b[6],b[5],b[4],b[3],b[2],b[1],b[0]);

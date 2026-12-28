@@ -61,7 +61,17 @@
 #if WS63_AUDIO_PCM_RESTART && WS63_AUDIO_PCM_RECONFIGURE
 #error "Select STOP/START or normal reconfiguration, not both"
 #endif
+#ifdef WS63_AUDIO_QUERY_RESTART
+#if !defined(WS63_AUDIO_QUERY_MEDIA) || !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_VENDOR_BMIC_INPUT) || \
+    !defined(WS63_AUDIO_VENDOR_RX_GUARD) || WS63_AUDIO_PCM_RESTART || WS63_AUDIO_PCM_RECONFIGURE || \
+    WS63_AUDIO_PCM_STOP_CANCEL || defined(WS63_AUDIO_PCM_BODY_PERIODIC) || defined(WS63_AUDIO_PCM_COLD_CONTROL)
+#error Query restart requires the isolated secure two-window follower
+#endif
+/* Share the existing public two-cycle owner, not the generic 1s build profile. */
+#define WS63_AUDIO_PCM_MULTI_CYCLES 1
+#else
 #define WS63_AUDIO_PCM_MULTI_CYCLES (WS63_AUDIO_PCM_RESTART || WS63_AUDIO_PCM_RECONFIGURE)
+#endif
 #ifdef WS63_AUDIO_PCM_RETAINED_RESTART
 #if !WS63_AUDIO_PCM_RESTART || !defined(WS63_AUDIO_PCM_SECURE) || (defined(WS63_AUDIO_PCM_SERVICE_TIMING) && !defined(WS63_AUDIO_PCM_BODY_RESTART))
 #error Retained restart is the isolated secure baseline two-stream entry
@@ -84,7 +94,7 @@
 #endif
 #endif
 #ifndef WS63_AUDIO_PCM_DURATION_MS
-#if WS63_AUDIO_PCM_MULTI_CYCLES
+#if WS63_AUDIO_PCM_MULTI_CYCLES && !defined(WS63_AUDIO_QUERY_RESTART)
 #define WS63_AUDIO_PCM_DURATION_MS 1000
 #else
 #define WS63_AUDIO_PCM_DURATION_MS 3000
@@ -95,6 +105,9 @@
 #endif
 #if defined(WS63_AUDIO_PCM_PERIOD_SWITCH) && WS63_AUDIO_PCM_DURATION_MS % 20
 #error "Period switch requires a duration divisible by20ms"
+#endif
+#if defined(WS63_AUDIO_QUERY_RESTART) && WS63_AUDIO_PCM_DURATION_MS != 3000
+#error Query restart keeps 300 frames per window
 #endif
 #define SOURCE_DURATION_US ((uint64_t)WS63_AUDIO_PCM_DURATION_MS*1000u)
 #define STRING_VALUE_(x) #x
@@ -334,11 +347,14 @@ typedef struct {
     uint32_t ramp_high;
     uint8_t ramp_valid;
 #if defined(WS63_AUDIO_VENDOR_BMIC_INPUT) && defined(WS63_AUDIO_QUERY_MEDIA) && defined(WS63_AUDIO_VENDOR_RX_GUARD) && \
-    defined(WS63_AUDIO_PCM_SECURE) && !WS63_AUDIO_PCM_MULTI_CYCLES && WS63_AUDIO_PCM_DURATION_MS == 3000
+    defined(WS63_AUDIO_PCM_SECURE) && (!WS63_AUDIO_PCM_MULTI_CYCLES || defined(WS63_AUDIO_QUERY_RESTART)) && WS63_AUDIO_PCM_DURATION_MS == 3000
 #define PCM_QUERY_RX_MAP 1
     struct pcm_query_rx_map { uint32_t bits[10],outside,duplicates,reordered,changes,first_at;
         uint16_t high_plus_one,base,first_seq,first_frame;
     } query_rx;
+#ifdef WS63_AUDIO_QUERY_RESTART
+    uint32_t query_rx_base;
+#endif
 #endif
 } pcm_endpoint_state;
 static pcm_endpoint_state endpoint;
@@ -653,6 +669,12 @@ uint32_t audio_pcm_endpoint_duration_ms(void) { return WS63_AUDIO_PCM_DURATION_M
 /* Observation only. Baseline at the accepted START, delta at the completed
  * STOP. No lifetime maxima are relabelled as per-stream bounds. Reuse the
  * existing static audio_stats scratch, never put another full copy on stack. */
+#ifdef WS63_AUDIO_QUERY_RESTART
+#define PCM_QUERY_TX_FIELDS(X) X(submitted) X(tx_dispatch_samples) X(tx_dispatch_invalid) \
+    X(tx_completed) X(tx_failed) X(tx_unconfirmed) X(tx_cancelled) X(tx_expired)
+#else
+#define PCM_QUERY_TX_FIELDS(X)
+#endif
 #define PCM_CYCLE_CORE_FIELDS(X) \
     X(rx_accepted) X(rx_delivered) X(rx_cancel_before) X(rx_cancel_after) \
     X(rx_expire_before) X(rx_expire_after) X(consumed) X(zero_filled) X(consumer_skipped) \
@@ -660,7 +682,7 @@ uint32_t audio_pcm_endpoint_duration_ms(void) { return WS63_AUDIO_PCM_DURATION_M
     X(late_complete_accepted) X(late_complete_dispatched) \
     X(late_complete_sink_selected) X(late_complete_sink_returned) \
     X(late_complete_cancel_before) X(late_complete_cancel_after) \
-    X(late_complete_expire_before) X(late_complete_expire_after)
+    X(late_complete_expire_before) X(late_complete_expire_after) PCM_QUERY_TX_FIELDS(X)
 typedef struct {
 #define PCM_CYCLE_DECLARE(name) uint64_t name;
     PCM_CYCLE_CORE_FIELDS(PCM_CYCLE_DECLARE)
@@ -729,6 +751,10 @@ static struct {
     audio_delivery_distribution callback_deviation;
 #endif
     uint32_t tx_used,rx_used,credits;
+#ifdef WS63_AUDIO_QUERY_RESTART
+    struct pcm_query_rx_map query_rx;
+    uint32_t sent,bad_rx,bad_consume,valid_consumed,credit_checks,credit_collected,credit_restored,credit_errors;
+#endif
     struct { uint64_t captured;uint32_t frame,crc,generation;uint16_t sequence; } samples[4];
 } cycles[PCM_CYCLE_LIMIT];
 static unsigned completed_cycles;
@@ -808,7 +834,14 @@ static __attribute__((noinline)) void retained_capture(unsigned point,uint32_t g
         &cycles[completed_cycles].retained[point]);
 }
 #endif
+#ifdef WS63_AUDIO_QUERY_RESTART
+/* The one existing Host stats scratch is sufficient. The pair of bounded
+ * summaries replaces the spare single-window retirement slot. */
+#define cycle_snapshot endpoint_stats
+_Static_assert(sizeof(cycles)+sizeof(completed_cycles)<=sizeof(retired_reports.slots[0]),"reuse report budget");
+#else
 static audio_stats cycle_snapshot;
+#endif
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
 static void receive_budget_cycle_begin(void);
 #endif
@@ -835,6 +868,66 @@ static void cycle_core_end(pcm_cycle_core *c)
     }
     c->frozen=(uint8_t)(audio_get_state(endpoint.context)==AUDIO_READY &&
         !cycle_snapshot.tx_used && !cycle_snapshot.rx_used && cycle_snapshot.credits==2);
+}
+#endif
+
+#ifdef WS63_AUDIO_QUERY_RESTART
+/* Endpoint totals remain cumulative. Freeze independent per-generation map,
+ * source and application witnesses at STOP or first captured failure. */
+static void query_window_seal(unsigned i)
+{
+    cycles[i].query_rx=endpoint.query_rx;
+    cycles[i].source_run=endpoint.source_run;
+#define QUERY_SAVE(field) cycles[i].field=endpoint.field
+    QUERY_SAVE(submitted);QUERY_SAVE(sent);QUERY_SAVE(tx_error);QUERY_SAVE(rejected);QUERY_SAVE(skipped);
+    QUERY_SAVE(received);QUERY_SAVE(consumed);QUERY_SAVE(bad_rx);QUERY_SAVE(bad_consume);QUERY_SAVE(zero);
+    QUERY_SAVE(credit_checks);QUERY_SAVE(credit_collected);QUERY_SAVE(credit_restored);QUERY_SAVE(credit_errors);
+#undef QUERY_SAVE
+    cycles[i].tx_used=endpoint_stats.tx_used;cycles[i].rx_used=endpoint_stats.rx_used;
+    cycles[i].credits=endpoint_stats.credits;
+}
+/* Normalize only the already copied scratch, after true retirement. */
+static __attribute__((noinline)) unsigned query_tx_delta(const pcm_cycle_core *prior)
+{
+    if(!prior)return 1;
+    unsigned valid=prior->valid && prior->frozen;
+#define QUERY_FINAL_FIELD(field) \
+    if(endpoint_stats.field<prior->field){endpoint_stats.field=0;valid=0;}else endpoint_stats.field-=prior->field;
+    PCM_QUERY_TX_FIELDS(QUERY_FINAL_FIELD)
+#undef QUERY_FINAL_FIELD
+    return valid;
+}
+static __attribute__((noinline)) void query_rx_report(const pcm_endpoint_state *e,unsigned emitted)
+{
+    if(emitted)return;
+    for(unsigned i=0;i<PCM_CYCLE_LIMIT;i++) {
+        if(!cycles[i].generation || !cycles[i].end || cycles[i].parent!=e->parent_generation ||
+           cycles[i].session!=e->session)continue;
+        const pcm_cycle_core *c=&cycles[i].core;
+        const pcm_source_run *s=&cycles[i].source_run;
+        audio_result fault=i<completed_cycles?AUDIO_OK:e->fault;
+#define QUERY_DELTA(field) (cycles[i].field-(i?cycles[i-1u].field:0u))
+        osal_printk("[AUDIOPCM] QUERY_WINDOW version=1 parent=%u session=%u index=%u generation=%u complete=%u fault=%d request_us=%llu start_us=%llu origin_us=%llu end_us=%llu generated=%u first_index=%u last_index=%u first_us=%llu last_us=%llu stop_observed_us=%llu stop_kind=%u clock_errors=%u irq=0\r\n",
+            e->parent_generation,e->session,i,cycles[i].generation,(unsigned)(i<completed_cycles),fault,
+            (unsigned long long)cycles[i].request_us,(unsigned long long)cycles[i].trace_start,
+            (unsigned long long)cycles[i].origin,(unsigned long long)cycles[i].end,s->generated,s->first_index,s->last_index,
+            (unsigned long long)s->first_us,(unsigned long long)s->last_us,(unsigned long long)s->stop_observed_us,
+            s->stop_kind,s->clock_errors);
+        osal_printk("[AUDIOPCM] QUERY_WINDOW_TX version=1 parent=%u session=%u index=%u generation=%u submitted=%u sent=%u errors=%u rejected=%u skipped=%u completed=%llu unconfirmed=%llu failed=%llu cancelled=%llu expired=%llu checks=%u collected=%u restored=%u credit_errors=%u tx_used=%u credits=%u irq=0\r\n",
+            e->parent_generation,e->session,i,cycles[i].generation,QUERY_DELTA(submitted),QUERY_DELTA(sent),
+            QUERY_DELTA(tx_error),QUERY_DELTA(rejected),QUERY_DELTA(skipped),(unsigned long long)c->tx_completed,
+            (unsigned long long)c->tx_unconfirmed,(unsigned long long)c->tx_failed,(unsigned long long)c->tx_cancelled,
+            (unsigned long long)c->tx_expired,cycles[i].credit_checks,cycles[i].credit_collected,
+            cycles[i].credit_restored,cycles[i].credit_errors,cycles[i].tx_used,cycles[i].credits);
+        osal_printk("[AUDIOPCM] QUERY_WINDOW_RX version=1 parent=%u session=%u index=%u generation=%u accepted=%llu delivered=%llu received=%u bad_rx=%u consumed=%u valid_consumed=%u bad_consume=%u zero=%u cancel_before=%llu cancel_after=%llu expire_before=%llu expire_after=%llu rx_used=%u valid=%u frozen=%u irq=0\r\n",
+            e->parent_generation,e->session,i,cycles[i].generation,(unsigned long long)c->rx_accepted,
+            (unsigned long long)c->rx_delivered,QUERY_DELTA(received),QUERY_DELTA(bad_rx),QUERY_DELTA(consumed),cycles[i].valid_consumed,
+            QUERY_DELTA(bad_consume),QUERY_DELTA(zero),(unsigned long long)c->rx_cancel_before,
+            (unsigned long long)c->rx_cancel_after,(unsigned long long)c->rx_expire_before,
+            (unsigned long long)c->rx_expire_after,cycles[i].rx_used,c->valid,c->frozen);
+        query_rx_line(e,&cycles[i].query_rx,cycles[i].generation,fault,QUERY_DELTA(received));
+#undef QUERY_DELTA
+    }
 }
 #endif
 
@@ -1379,6 +1472,15 @@ static void event_inner(const audio_event *e)
 #endif
         endpoint.last_poll=endpoint.origin;
         endpoint.seen=0;endpoint.ramp_valid=0;
+#ifdef WS63_AUDIO_QUERY_RESTART
+        if(endpoint.tx.generation!=endpoint.pattern_base_generation+completed_cycles ||
+           endpoint.rx.generation!=endpoint.tx.generation || !cycles[completed_cycles].core.valid) {
+            endpoint_fault_set(AUDIO_E_STALE,__LINE__);break;
+        }
+        endpoint.query_rx=(struct pcm_query_rx_map){0};
+        endpoint.query_rx_base=endpoint.received;
+        endpoint.sample_count=0; /* samples from the prior START are in its CYCLE_SAMPLE records */
+#endif
 #endif
         break;
     case AUDIO_STOP:
@@ -1432,6 +1534,17 @@ static void event_inner(const audio_event *e)
         cycles[completed_cycles].credits=cycle_snapshot.credits;
         if(endpoint.fault || cycle_snapshot.tx_used || cycle_snapshot.rx_used || cycle_snapshot.credits!=2 ||
            audio_get_state(endpoint.context)!=AUDIO_READY) { endpoint_fault_set(AUDIO_E_RESOURCE,__LINE__);break; }
+#ifdef WS63_AUDIO_QUERY_RESTART
+        query_window_seal(completed_cycles);
+        if(endpoint.stop_status.generation!=endpoint.tx.generation ||
+           endpoint.stop_status.phase!=AUDIO_STOP_TAIL_DONE || !endpoint.stop_status.native_quiet ||
+           !endpoint.stop_status.channel_associated || endpoint.stop_status.policy!=AUDIO_STOP_DRAIN ||
+           endpoint.stop_status.tail_result || endpoint.stop_status.cancel_after || endpoint.stop_status.expired ||
+           endpoint.stop_status.consumed!=endpoint.stop_status.eligible || !cycles[completed_cycles].core.valid) {
+            endpoint_fault_set(endpoint.stop_status.tail_result?endpoint.stop_status.tail_result:AUDIO_E_STATE,__LINE__);
+            break;
+        }
+#endif
         ++completed_cycles;
         if(completed_cycles<PCM_CYCLE_LIMIT) {
 #if WS63_AUDIO_PCM_RECONFIGURE
@@ -1664,6 +1777,10 @@ static void consumed_inner(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint
         uint32_t frame;
         int valid=validate(p,n,&frame);
         if(!valid)bad_pcm_record(1,BAD_CONSUME,endpoint.rx,seq,0,p,n);
+#ifdef WS63_AUDIO_QUERY_RESTART
+        else if(completed_cycles<PCM_CYCLE_LIMIT && cycles[completed_cycles].generation==endpoint.rx.generation)
+            ++cycles[completed_cycles].valid_consumed;
+#endif
         ++endpoint.consumed;
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
         if(valid)for(unsigned i=0;i<receive_budget_used;i++)if(!receive_budget_samples[i].consumed &&
@@ -1715,6 +1832,9 @@ audio_result audio_pcm_endpoint_init(audio_context *context,unsigned node)
 audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node,const audio_pcm_format *format)
 {
     if(!context || (node!=1 && node!=2))return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_QUERY_RESTART
+    if(node!=2 || !format || format->interval_us!=10000 || format->sdu_bytes!=320)return AUDIO_E_UNSUPPORTED;
+#endif
     if(endpoint.context)return AUDIO_E_STATE;
     if(audio_pool_capacity()!=AUDIO_MAX_SDU)return AUDIO_E_DATA;
     audio_result r=audio_pcm_validate(format);if(r!=AUDIO_OK)return r;
@@ -1728,6 +1848,9 @@ audio_result audio_pcm_endpoint_init_format(audio_context *context,unsigned node
         AUDIO_POOL_PROFILE,AUDIO_TX_SLOTS,AUDIO_RX_SLOTS,AUDIO_PCM_CAP_PROFILE);
     osal_printk("[AUDIOPCM] BOOT %s node=%u bytes=%u period_us=%u " AUDIO_RECEIVE_CACHE_BOOT " duration_us=%llu security=" PCM_SECURITY_LABEL " time=LOCAL stack_phases=1 fault_deadline=1 rx_phase=1 rx_error=1 rx_status=1 rx_track=1 start_fault=1 tx_residency=1 deferred_trace=1 trace_origin=start rx_ledger=1 restart=%u %s %s %s\r\n",
         ws63_audio_pcm_session_id,node,format->sdu_bytes,format->interval_us,(unsigned long long)SOURCE_DURATION_US,WS63_AUDIO_PCM_RESTART,duration_marker,source_policy_marker,playout_policy_marker);
+#ifdef WS63_AUDIO_QUERY_RESTART
+    osal_printk("[AUDIOPCM] QUERY_RESTART version=1 node=2 windows=2 frames=300 step=4 parent_reuse=1 irq=0\r\n");
+#endif
     osal_printk("[AUDIOPCM] " WS63_TX_STORAGE_BOOT " irq=0\r\n");
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     osal_printk("[AUDIOPCM] RELAY_SOURCE_POLICY version=1 source_job=2 owner=existing-relay-slot host=native-RX-TX-sink-timer pool=existing-public-copy irq=0\r\n");
@@ -2476,6 +2599,16 @@ static void report(void)
     audio_get_stats(endpoint.context,&endpoint_stats);endpoint.report_captured=1;
     uint64_t captured=uapi_tcxo_get_us();
     if(!endpoint.trace_end)endpoint.trace_end=captured;
+#ifdef WS63_AUDIO_QUERY_RESTART
+    if(endpoint.fault && completed_cycles<PCM_CYCLE_LIMIT && cycles[completed_cycles].generation &&
+       !cycles[completed_cycles].end) {
+        /* Freeze the partial generation before rearm, without claiming a
+         * completed STOP or using the following retirement as its media end. */
+        cycle_core_end(&cycles[completed_cycles].core);
+        cycles[completed_cycles].end=captured;
+        query_window_seal(completed_cycles);
+    }
+#endif
     static ws63_native_deadline_stats d;ws63_native_deadline_get_stats(&d);
     audio_state state=audio_get_state(endpoint.context);
 #if !WS63_AUDIO_PCM_MULTI_CYCLES || !defined(WS63_AUDIO_PCM_COLD_CONTROL)
@@ -2655,6 +2788,23 @@ audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_gener
         if(e->session==1 && endpoint.session==2 && retired_reports.used==1 && !retired_reports.dropped) {
             audio_get_stats(endpoint.context,&endpoint_stats);
             const audio_stats *final=&endpoint_stats;
+#ifdef WS63_AUDIO_QUERY_RESTART
+            /* Exactly one initialized parent. Subtract only a completed
+             * first window, never an outstanding record or its TX result. */
+            if(completed_cycles<PCM_CYCLE_LIMIT && cycles[completed_cycles].generation &&
+               cycles[completed_cycles].generation==s->generation) {
+                unsigned current=completed_cycles;
+                const pcm_cycle_core *prior=current?&cycles[0].core:NULL;
+                unsigned valid=query_tx_delta(prior);
+#define QUERY_FINAL(field) (unsigned long long)final->field
+                osal_printk("[AUDIOPCM] QUERY_TX_FINAL version=1 parent=%u session=%u index=%u generation=%u valid=%u initial_used=%u submitted=%llu dispatch=%llu invalid=%llu completed=%llu unconfirmed=%llu expired=%llu cancelled=%llu failed=%llu tx_used=%u rx_used=%u credits=%u irq=0\r\n",
+                    e->parent_generation,e->session,current,s->generation,valid,retired_reports.slots[i].stats.tx_used,
+                    QUERY_FINAL(submitted),QUERY_FINAL(tx_dispatch_samples),QUERY_FINAL(tx_dispatch_invalid),
+                    QUERY_FINAL(tx_completed),QUERY_FINAL(tx_unconfirmed),QUERY_FINAL(tx_expired),
+                    QUERY_FINAL(tx_cancelled),QUERY_FINAL(tx_failed),final->tx_used,final->rx_used,final->credits);
+#undef QUERY_FINAL
+            }
+#else
             osal_printk("[AUDIOPCM] FAULT_TX_FINAL version=1 parent=%u session=%u generation=%u slot=%u captured_us=%llu initial_used=%u submitted=%llu dispatch=%llu invalid=%llu completed=%llu unconfirmed=%llu expired=%llu cancelled=%llu failed=%llu irq=0\r\n",
                 e->parent_generation,e->session,s->generation,i,
                 (unsigned long long)retired_reports.slots[i].captured,retired_reports.slots[i].stats.tx_used,
@@ -2662,6 +2812,7 @@ audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_gener
                 (unsigned long long)final->tx_dispatch_invalid,(unsigned long long)final->tx_completed,
                 (unsigned long long)final->tx_unconfirmed,(unsigned long long)final->tx_expired,
                 (unsigned long long)final->tx_cancelled,(unsigned long long)final->tx_failed);
+#endif
         }
 #endif
 #if PCM_FAULT_STREAM_HISTORY
@@ -2736,7 +2887,7 @@ audio_result audio_pcm_endpoint_rearm(uint32_t retired_parent_generation)
     endpoint.session=next_session;endpoint.parent_generation=retired_parent_generation;endpoint.phase=PARKED;
     endpoint.accepted_base=endpoint_stats.rx_accepted;endpoint.delivered_base=endpoint_stats.rx_delivered;
     endpoint.cancel_before_base=endpoint_stats.rx_cancel_before;endpoint.cancel_after_base=endpoint_stats.rx_cancel_after;
-#if WS63_AUDIO_PCM_MULTI_CYCLES
+#if WS63_AUDIO_PCM_MULTI_CYCLES && !defined(WS63_AUDIO_QUERY_RESTART)
     memset(cycles,0,sizeof(cycles));completed_cycles=0;memset(&cycle_snapshot,0,sizeof(cycle_snapshot));
 #endif
     return AUDIO_OK;
@@ -2772,6 +2923,10 @@ audio_result audio_pcm_endpoint_resume(uint32_t new_parent_generation)
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
     if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
     if(endpoint.phase!=PARKED || endpoint.fault)return AUDIO_E_STATE;
+#ifdef WS63_AUDIO_QUERY_RESTART
+    /* The single-parent fixture retains both value rows through fault flush. */
+    if(retired_reports.used)return AUDIO_E_BUSY;
+#endif
     if(new_parent_generation<=endpoint.parent_generation)return AUDIO_E_STALE;
     r=audio_ws63_host_ready(new_parent_generation);if(r!=AUDIO_OK)return r;
     endpoint.parent_generation=new_parent_generation;endpoint.phase=DISCOVER;

@@ -749,6 +749,24 @@ if("$ENV{WS63_AUDIO_VENDOR_AC1}" STREQUAL "1")
                         ${WS63_AUDIO_DIR}/platform/ws63_parent_auth.c
                  APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_AC1=1)
 endif()
+if("$ENV{WS63_AUDIO_QUERY_RESTART}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_VENDOR_BMIC_INPUT}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" MATCHES "^0?$" OR
+       "$ENV{WS63_AUDIO_VENDOR_FLUSH_FIRST}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_RESTART}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_STOP_CANCEL}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_RECONFIGURE}" STREQUAL "1")
+        message(FATAL_ERROR "Query restart requires the retained protected member and two default windows")
+    endif()
+    # The retirement trace is embedded in the channel. Keep this private
+    # layout identical in every compilation unit, including native TX.
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_RESTART=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_VENDOR_FLUSH_FIRST}" STREQUAL "1" AND
    NOT "$ENV{WS63_AUDIO_VENDOR_BMIC_INPUT}" STREQUAL "1")
     message(FATAL_ERROR "First flush observation requires the single-window bmic follower")

@@ -2372,9 +2372,15 @@ static __attribute__((noinline)) void tx_retire_report(void)
      * old descriptors or the native clock here. */
     const ws63_tx_retire_trace *t=&channel.tx_retire;
     if(!channel.tx_final_valid || !channel.native.native_retired || osal_in_interrupt())return;
+#ifdef WS63_AUDIO_QUERY_RESTART
+    osal_printk("[AUDIOPCM] TX_RETIRE_TRACK version=2 parent=%u epoch=%u handle=%u count=%u capacity=%u overflow=%u words=%u first_source=%u first_count=%u second_source=%u identity_errors=%u irq=0\r\n",
+        channel.generation,channel.native.epoch,channel.native.handle,t->used,WS63_TX_PD_LIMIT,t->omitted,
+        (unsigned)WS63_RETIRE_WORDS,t->first_source,t->first_count,t->second_source,t->identity_errors);
+#else
     osal_printk("[AUDIOPCM] TX_RETIRE_TRACK version=1 parent=%u source=%u epoch=%u handle=%u count=%u capacity=%u overflow=%u words=%u irq=0\r\n",
         channel.generation,channel.tx_started_generation,channel.native.epoch,channel.native.handle,
         t->used,WS63_TX_PD_LIMIT,t->omitted,(unsigned)WS63_RETIRE_WORDS);
+#endif
     for(unsigned i=0;i<t->used;i+=WS63_RETIRE_PER_LINE) {
         char line[WS63_RETIRE_TEXT];
         ws63_tx_retire_encode(t,i,line);

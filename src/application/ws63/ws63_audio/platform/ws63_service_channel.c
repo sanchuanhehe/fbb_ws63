@@ -1034,7 +1034,11 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
     if(r!=AUDIO_OK) { (void)ws63_native_tx_pause(s->native.handle,s->generation);return r; }
     s->transmitting=1;s->tx_started_generation=generation;s->tx_startup_count=0;
 #ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+#ifdef WS63_AUDIO_QUERY_RESTART
+    ws63_tx_retire_start(&s->tx_retire,generation);
+#else
     s->tx_retire.used=0;s->tx_retire.omitted=0;
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     s->timing.source_generation=generation;s->timing.origin_valid=s->timing.tx_used=0;
