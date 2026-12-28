@@ -101,8 +101,20 @@ typedef struct {
     uint16_t event,index,status,control,word,fine_raw;
 #ifdef WS63_AUDIO_VENDOR_RX_GUARD
     ws63_rx_guard before,after;
+    /* Read only before native release. Labels on rejected packets are raw
+     * control words and cannot be used as an authenticated packet ID. */
+    uint16_t raw12,raw14,raw24;
+    uint8_t label; /* 0 unavailable, 1 both reads agree, 2 inconsistent */
 #endif
 } ws63_rx_edge;
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+enum { WS63_RX_LABEL_CODES=2 };
+typedef struct {
+    /* First loaded 0x8008 and 0x8010, even if outside the transition. */
+    uint32_t first[WS63_RX_LABEL_CODES];
+    ws63_rx_edge extra[WS63_RX_LABEL_CODES];
+} ws63_rx_labels;
+#endif
 #endif
 #ifdef WS63_AUDIO_QUERY_MEDIA
 /* Read only RXPD metadata before native release. A nonzero +26 on a
@@ -136,6 +148,9 @@ typedef struct {
 #ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
     uint32_t edge_first;
     ws63_rx_edge edge[WS63_RX_EDGE_ROWS];
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+    ws63_rx_labels labels;
+#endif
 #endif
 } ws63_rx_boundary;
 uint16_t ws63_query_iob_rx_length(uint16_t handle,uint8_t index);

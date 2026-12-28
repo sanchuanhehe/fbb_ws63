@@ -9,6 +9,8 @@ from map_replay import RXPD_DONE, RXPD_MASK, require
 _SCOPE = 'version generation handle cookie descriptors first_n ambiguous irq'
 _ROW = 'n event index status control word coarse fine_raw'
 _GUARD_ROW = 'n event index before after head0 head1 clock0 clock1'
+_LABEL_ROW = ('n event index status word valid w12 w14 w24 '
+              'before after head0 head1 clock0 clock1')
 _NATIVE = ('descriptors errors valid queued delivered released overflow invalid stale used high '
            'missing_done masked error_or first_error last_status irq')
 _DRAIN = ('version generation native_epoch owner_epoch handle kind cookie sequence epoch '
@@ -181,11 +183,76 @@ def _bind(scope, rows, records, mapped, raw):
                       'Raw clock fields can wrap. No packet identity or delivery conclusion.')
 
 
+def _label_fields(raw, track, errors):
+    """Bind retained PD labels to the native record, independently of the RF model."""
+    guard = guard_fields(raw)
+    lines = raw.splitlines(keepends=True)
+    pos = [i for i,line in enumerate(lines) if b'RX_LABEL' in line]
+    require(pos and pos[0] and pos == list(range(pos[0],pos[-1]+1))
+            and lines[pos[0]-1].startswith(b'[AUDIOPCM] RX_CUSTODY ')
+            and raw.count(b'[AUDIOPCM] RX_CUSTODY ') == 1, 'RX label bracket')
+    s = _read(lines[pos[0]], b'SCOPE', _SCOPE+' first8 first16', b'RX_LABEL_')
+    require(all(s[k] == guard[k] for k in _SCOPE.split()), 'RX label scope')
+    codes, legend = track['codes'], track['legend']
+    require(len(codes) == s['descriptors'] and track['cookie'] == s['cookie'], 'RX label track')
+    order = _slots(s['descriptors'], s['first_n'])
+    for signature,field in ((0x8008,'first8'), (0x8010,'first16')):
+        first = next((n for n,c in enumerate(codes,1)
+                      if legend[c].get('signature') == signature and legend[c].get('raw11')), 0)
+        require(s[field] == first, 'RX label rejection identity')
+        if first and first not in order:
+            order.append(first)
+    by_n = {r['n']:r for r in guard['rows']}
+    require(len(pos) == 1+len(order), 'RX label row count')
+    out = []
+    for n,i in zip(order,pos[1:],strict=True):
+        r = _read(lines[i], b'ROW', _LABEL_ROW, b'RX_LABEL_')
+        require(r['n'] == n and r['event'] == n-1 and r['index'] < 255
+                and max(r.values()) <= 65535 and r['valid'] <= 2, 'RX label identity')
+        if n in by_n:
+            require(all(r[k] == by_n[n][k] for k in (*_GUARD_ROW.split(),'status','word')),
+                    'RX label edge conflict')
+        if n in (s['first8'],s['first16']):
+            # First observation of this nonzero-length rejection class.
+            # The histogram retains the raw witness even beyond RX_EDGE.
+            same = [e for e in errors if e['n'] == n]
+            require(len(same)==1 and all(r[k]==same[0][k] for k in ('event','index','status','word')),
+                    'RX label first rejection conflict')
+        item = legend[codes[n-1]]
+        signature = r['status'] & (RXPD_DONE | RXPD_MASK)
+        require(signature == item.get('signature', RXPD_DONE)
+                and (codes[n-1] in '12' or item['raw11'] == r['word']>>5), 'RX label class')
+        before = _guard_side(r['before'],r['head0'],r['clock0'])
+        after = _guard_side(r['after'],r['head1'],r['clock1'])
+        valid = r['valid'] == 1
+        require(valid or not (r['w12'] or r['w14'] or r['w24']), 'RX label invalid placeholders')
+        require(r['valid'] or not (before or after), 'RX label outside observer')
+        paired = bool(valid and before and after)
+        r.update(signature=signature, raw11=r['word']>>5, paired=paired,
+                 matches_event=r['w14']==r['event'] if valid else None,
+                 matches_clocks=r['w14']==r['clock0']==r['clock1'] if paired else None,
+                 upper6_matches_handle=(r['w12']>>10)==s['handle'] if valid else None)
+        out.append(r)
+    return dict(**s, rows=sorted(out,key=lambda r:r['n']), complete=all(r['paired'] for r in out),
+                sampled_nonempty=sum(bool(r['raw11']) for r in out),
+                paired_nonempty=sum(bool(r['raw11']) and r['paired'] for r in out),
+                no_opportunity=not s['first_n'],
+                scope='Pre-release descriptor labels. An equality is not proof of a hardware '
+                      'counter, transmitter identity, valid MIC or entry to the Host.')
+
+
 def replay_window(raw, plan):
     """Call after checking the signed pair, plan, UART digest and selected boot."""
     require(isinstance(plan, dict), 'RX edge trial plan')
     declared = 'vendor_rxpd_window_version' in plan
     require(declared == (b'RX_EDGE' in raw), 'RX edge version/record mismatch')
+    labels = 'vendor_rx_label_version' in plan
+    require(labels == (b'RX_LABEL' in raw), 'RX label version/record mismatch')
+    if labels:
+        require(declared and all(type(plan.get(k)) is int and plan[k] == 1
+                                 for k in ('vendor_rx_guard_version','vendor_rx_label_version')),
+                'RX label profile')
+        original = raw
     if declared:
         for k in ('vendor_rxpd_window_version','vendor_tx_retire_version', *_PROFILE):
             v = plan.get(k, _PROFILE.get(k))
@@ -194,7 +261,10 @@ def replay_window(raw, plan):
     mapped = maps.replay(raw, require_event_track=True, explain_events=True,
                          require_rx_stamps=True, **_PROFILE)
     if declared:
-        mapped['rx_edge'] = _bind(scope, rows, maps.ws63(raw), mapped, raw)
+        records = maps.ws63(raw)
+        mapped['rx_edge'] = _bind(scope, rows, records, mapped, raw)
+    if labels:
+        mapped['rx_labels'] = _label_fields(original, mapped['event_track'], records.get('RXPD_ERROR',[]))
     return mapped
 
 

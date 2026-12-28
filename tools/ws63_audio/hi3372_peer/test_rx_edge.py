@@ -146,6 +146,76 @@ def guarded(first=3):
     return insert(raw.replace(native, summary+guard+drain), block), guard
 
 
+def labelled():
+    raw, _ = guarded()
+    g = edge.guard_fields(raw)
+    rows = {r['n']:r for r in g['rows']}
+    custody, = [line for line in raw.splitlines(keepends=True) if b'RX_CUSTODY' in line]
+    label = (b'[AUDIOPCM] RX_LABEL_SCOPE version=1 generation=1 handle=3 cookie=5 '
+             b'descriptors=9 first_n=3 ambiguous=0 irq=0 first8=0 first16=0\r\n')
+    for n in (1,2,3,4,5,6,7):
+        r = rows[n]
+        label += (f"[AUDIOPCM] RX_LABEL_ROW n={n} event={n-1} index={n-1} status={r['status']} "
+                  f"word={r['word']} valid=1 w12=3072 w14={n-1} w24=4 before=128 after=128 "
+                  f"head0=0 head1=0 clock0={n-1} clock1={n-1}\r\n").encode()
+    return raw.replace(custody,custody+label), label
+
+
+class RXLabel(unittest.TestCase):
+    plan = dict(PLAN,vendor_rx_label_version=1,vendor_rx_guard_version=1)
+
+    def test_bound_to_guard_and_track(self):
+        raw,label = labelled()
+        out = edge.replay_window(raw,self.plan)
+        observed = out.pop('rx_labels')
+        self.assertEqual(out,edge.replay_window(raw.replace(label,b''),PLAN))
+        self.assertTrue(observed['complete'])
+        self.assertEqual(len(observed['rows']),7)
+        self.assertTrue(all(r['matches_clocks'] and r['upper6_matches_handle'] for r in observed['rows']))
+        stale = raw.replace(b'w14=2 ',b'w14=1 ')
+        self.assertFalse(edge.replay_window(stale,self.plan)['rx_labels']['rows'][2]['matches_event'])
+        missing = raw.replace(b'valid=1 w12=3072 w14=2 w24=4',b'valid=2 w12=0 w14=0 w24=0')
+        result = edge.replay_window(missing,self.plan)['rx_labels']
+        self.assertFalse(result['complete'])
+        self.assertIsNone(result['rows'][2]['matches_event'])
+
+    def test_missing_duplicate_stale_and_unavailable(self):
+        raw,label = labelled()
+        for invalid in (raw.replace(label,b''),raw+label,raw.replace(b'first8=0',b'first8=3'),
+                        raw.replace(b'w14=3 ',b'w14=65536 '),raw.replace(b'valid=1 w12',b'valid=0 w12'),
+                        raw.replace(label,label.replace(b'cookie=5 ',b'cookie=4 ')),
+                        raw.replace(label,label.replace(b'index=3 ',b'index=1 ')),
+                        raw.replace(label,label.replace(b'head1=0 ',b'head1=4 '))):
+            with self.assertRaises(ValueError):
+                edge.replay_window(invalid,self.plan)
+        with self.assertRaises(ValueError):
+            edge.replay_window(raw,PLAN)
+
+    def test_outside_ring_first_rejection_only(self):
+        raw,label = labelled()
+        track = edge.replay_window(raw,self.plan)['event_track']
+        track['codes'] = list(track['codes'][:7])+['5','4']
+        track['legend'].update({'4':dict(signature=0x8008,raw11=324),
+                                '5':dict(signature=0x8010,raw11=324)})
+        extra = b''.join((f'[AUDIOPCM] RX_LABEL_ROW n={n} event={n-1} index=2 status={status} '
+            f'word=10384 valid=1 w12=1281 w14={n-1} w24=4 before=128 after=128 '
+            f'head0=4 head1=4 clock0={n-1} clock1={n-1}\r\n').encode()
+            for n,status in ((9,0x80c8),(8,0x80d0)))
+        late = raw.replace(label,label+extra).replace(b'first8=0 first16=0',b'first8=9 first16=8')
+        witnesses = [dict(n=n,event=n-1,index=2,status=st,word=10384)
+                     for n,st in ((8,0x80d0),(9,0x80c8))]
+        result = edge._label_fields(late,track,witnesses)
+        self.assertEqual([r['n'] for r in result['rows']],list(range(1,10)))
+        for invalid in (late.replace(extra,b''),late.replace(b'status=32968',b'status=32976')):
+            with self.assertRaises(ValueError):
+                edge._label_fields(invalid,track,witnesses)
+        for invalid in (witnesses[:1],witnesses+witnesses,
+                        [witnesses[0],dict(witnesses[1],index=1)],
+                        [dict(witnesses[0],word=10385),witnesses[1]]):
+            with self.assertRaises(ValueError):
+                edge._label_fields(late,track,invalid)
+
+
 class RXGuard(unittest.TestCase):
     def test_guard_optional_for_old_replay_and_no_nonempty_trigger(self):
         for start in (0,1,3):

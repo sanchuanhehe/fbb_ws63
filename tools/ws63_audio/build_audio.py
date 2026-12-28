@@ -2827,7 +2827,8 @@ def main():
         raise RuntimeError('FangGe protection selector marker mismatch')
     if selector_image.count(b'[AUDIOPCM] SLOT_SPAN version=1 ')!=int(a.vendor_ccm_selector):
         raise RuntimeError('FangGe follower slot observation marker mismatch')
-    for marker in (b'[AUDIOPCM] RX_GUARD_SCOPE version=1 ',b'[AUDIOPCM] RX_GUARD_ROW n='):
+    for marker in (b'[AUDIOPCM] RX_GUARD_SCOPE version=1 ',b'[AUDIOPCM] RX_GUARD_ROW n=',
+                   b'[AUDIOPCM] RX_LABEL_SCOPE version=1 ',b'[AUDIOPCM] RX_LABEL_ROW n='):
         if selector_image.count(marker)!=int(a.vendor_rx_guard):
             raise RuntimeError('FangGe native RX guard marker mismatch')
     for marker in (b'[AUDIOCTRL] RF_KAT version=1 ', b'[AUDIOCTRL] RF_MEDIA_KAT version=1 ',
@@ -3574,7 +3575,7 @@ def main():
         **({'parent_protection_probe_version':1} if a.parent_protection_probe else {}),
         **({'vendor_parent_iv_version':1} if a.vendor_parent_iv else {}),
         **({'vendor_ccm_selector_version':2, 'vendor_slot_trace_version':1} if a.vendor_ccm_selector else {}),
-        **({'vendor_rx_guard_version':1} if a.vendor_rx_guard else {}),
+        **({'vendor_rx_guard_version':1,'vendor_rx_label_version':1} if a.vendor_rx_guard else {}),
         **({'vendor_receipt_version':1,'vendor_receipt_long_version':1} if a.vendor_receipt else {}),
         **({'vendor_rx_base_version':1} if a.vendor_rx_base else {}),
         'vendor_b0_probe':a.vendor_b0_probe,

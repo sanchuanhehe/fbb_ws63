@@ -3844,3 +3844,13 @@ python3 -B "$p/deploy_309_public.py" plan
 仍判失败。无响应、意外连接或异常启动禁止继续。窗口结束后只用 check 离线复核。
 输出目录内保留 preimage309、flash309、boot309、readback309。方格及 E310
 无操作。该窗口不包含音频互通、实包 MIC 和原厂算法行为验收。
+
+#### RX_LABEL 原生接收字段
+
+`rx_edge.replay_window(uart,plan)` 从所选启动的 UART 及同一次配置读取
+vendor_rx_label_version=1，返回 rx_labels。无新字段的历史窗口仍按原版解析。
+需要 Python 3，在仓库根按前文设置 PYTHONPATH 后运行
+`python3 -B -m unittest test_rx_edge`。仅读内存，不烧写或复位。
+RX_LABEL 紧跟 RX_CUSTODY，在原 RX_GUARD 读点观察释放前的三个控制半字。
+另列最先出现的两个拒收类别，各至多一项。空控制、不可用、两读不一致及
+标签不等均保留各自状态。不能据此决定进入回调或推断完整性失败。

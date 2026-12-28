@@ -2299,6 +2299,20 @@ static __attribute__((noinline)) void rx_event_report(const ws63_rx_boundary *b)
 }
 #endif
 #ifdef WS63_AUDIO_VENDOR_RX_GUARD
+/* Independent of RX_GUARD v1. Emit at retirement, never in the ISR.
+ * Preserve the two first rejection classes even beyond the small edge. */
+static __attribute__((noinline)) void rx_label_report(const ws63_rx_boundary *b)
+{
+    osal_printk("[AUDIOPCM] RX_LABEL_SCOPE version=1 generation=%u handle=%u cookie=%u descriptors=%u first_n=%u ambiguous=%u irq=%d first8=%u first16=%u\r\n",
+        channel.generation,channel.native.handle,b->cookie,b->descriptors,b->edge_first,b->ambiguous,
+        osal_in_interrupt(),b->labels.first[0],b->labels.first[1]);
+    for(unsigned i=0;i<WS63_RX_EDGE_ROWS+WS63_RX_LABEL_CODES;i++) {
+        const ws63_rx_edge *r=i<WS63_RX_EDGE_ROWS?&b->edge[i]:&b->labels.extra[i-WS63_RX_EDGE_ROWS];
+        if(r->n)osal_printk("[AUDIOPCM] RX_LABEL_ROW n=%u event=%u index=%u status=%u word=%u valid=%u w12=%u w14=%u w24=%u before=%u after=%u head0=%u head1=%u clock0=%u clock1=%u\r\n",
+            r->n,r->event,r->index,r->status,r->word,r->label,r->raw12,r->raw14,r->raw24,
+            r->before.flags,r->after.flags,r->before.head,r->after.head,r->before.clock,r->after.clock);
+    }
+}
 static __attribute__((noinline)) void rx_guard_report(const ws63_rx_boundary *b)
 {
     osal_printk("[AUDIOPCM] RX_GUARD_SCOPE version=1 generation=%u handle=%u cookie=%u descriptors=%u first_n=%u ambiguous=%u irq=%d\r\n",
@@ -2511,6 +2525,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     osal_printk("[AUDIOPCM] RX_DRAIN_NATIVE version=1 blocked_descriptors=%u discarded_copies=%u scope=component-lifetime-not-air irq=0\r\n",
         rx.rx_paused_descriptors,rx.rx_paused_copies);
     rx_custody_report();
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+    if(boundary_result==AUDIO_OK)rx_label_report(&boundary);
+#endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     static ws63_native_rx_flow flow;audio_result flow_result=ws63_native_iob_rx_flow_read(&flow);
     osal_printk("[AUDIOPCM] RX_FLOW result=%d polls=%u busy=%u descriptors=%u queued=%u dequeued=%u admitted=%u stale=%u saturated=%u generation=%u handle=%u event=%u length=%u first_stale_gate=%u last_gate=%u scope=component-lifetime-not-app irq=0\r\n",

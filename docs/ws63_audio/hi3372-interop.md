@@ -12077,3 +12077,31 @@ python3 -B tools/ws63_audio/hi3372_peer/deploy_309_public.py check | cmp - "$x/v
 unique_body。原生丢弃与 9 个 G 方向条件位置见 coupler-rf-evidence.md。
 下一步对照有载时的两端收发身份、事件基准、原厂状态与真实接收描述符。
 不改变计数、加密、MIC 或原判据。
+
+### 2026-12-28　按描述符复核空帧转带载的本地身份
+
+已复算 `artifacts/ws63-audio/hi3372-cross-gfsk-control-review-20261228`。
+`python3 -B "$d/review.py" | cmp - "$d/review.json"` 与原件一致。清单
+404982632c83dfe8fd7c5b5aa8c38131483a9bc39f7ef5a962983008885b6593。
+三次双 WS63 的 2 MHz 两方向共六个首个合格样本中，RXPD+12、+14、+24
+分别为 0x0501、本机事件、4。309 两个旧窗口中，9 对同槽可比时间戳均推进
+29999 至 30000 µs，但缺这三个字段。IMB 对 +12 高六位的用法不能代替
+IOB 的定义。不依此改变收包、保护或调度。
+
+**新增观测。** 仅在原 --vendor-rx-guard 构建中，已核实表界、活跃父／子、
+同代次、未退场且 DONE，原生解析前双读三个非敏感半字，复核状态与长度。
+valid 0 表示不可用，1 表示读数一致，2 表示不一致且不保留字段值。
+沿用两头、前四、首个非空及后四的固定槽，额外最多两槽保留首个带长的掩码
+0x8008 和 0x8010。边界内不重复取样。解析后只在身份和所有权仍匹配时取
+SED，不读已归还的描述符。退场任务输出 RX_LABEL。没有分配、包指针、密钥
+或 ISR 打印。离线按代次、cookie、事件轨迹、原始首错、两侧队首逐项绑定。
+记录完整与是否存在带载机会分开，标签相等不证明引擎输入或 MIC。
+
+**主机。** 从根目录导入 tools/ws63_audio 与其 hi3372_peer，
+`python3 -B -m unittest test_rx_edge test_media_evidence test_ccm_selector_packets test_media_ac2`
+124 项通过。三个 query_media_rx 测试在 GCC 和 Clang ASan/UBSan 均通过，
+包括 16 位组号回绕、失效与原生释放改写。历史 RECEIPT 113 条旧轨迹正常重读。
+见 hi3372-rx-label-setup-20261228/ 的 label-crosscheck.log、test.log、
+test-clang.log、legacy-replay.json。原 label-tools.log 在工具子目录启动，
+7 个受根目录约束的单板模拟被拦截；回仓库根运行含部署模拟的 137 项均通过。
+本节不含新 SDK 或硬件结果。

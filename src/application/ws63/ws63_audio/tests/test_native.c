@@ -211,6 +211,7 @@ void native_evt_task_gle_iob_process_rx_desc_isr(void *e,uint8_t index,uint16_t 
 #endif
 #ifdef WS63_AUDIO_VENDOR_RX_GUARD
         if(guard_exercise) {
+            memset(pd+12,0xee,4);pd[24]=pd[25]=0xee;
             guard_state(count,1);
             if(count==1)present=0; /* remove the native child during the parser */
         }
@@ -828,6 +829,11 @@ int main(void)
         bad_pd[26]=n>=53||n==49?0x90:0x10;
         bad_pd[27]=n>=53||n==49?0x28:0;
 #ifdef WS63_AUDIO_VENDOR_RX_GUARD
+        if(n==60 || n==61)bad_pd[2]=0xc8;
+        bad_pd[12]=1;bad_pd[13]=5;
+        /* One deliberately stale raw mark. It must not affect dispatch. */
+        bad_pd[14]=(uint8_t)(n-(n==53?54u:53u));bad_pd[15]=n<=53?0xff:0;
+        bad_pd[24]=4;bad_pd[25]=0;
         guard_exercise=1;
         guard_state((uint16_t)(n-53u),0);
 #endif
@@ -855,6 +861,9 @@ int main(void)
         assert(r->control==(n==49?0:0x4200u+(uint8_t)(n*8u)));
         assert(r->word==(n==49?0:n>=53?0x2890:0x10));
 #ifdef WS63_AUDIO_VENDOR_RX_GUARD
+        assert(r->label==(n==49?0:1));
+        assert(r->raw12==(n==49?0:0x0501) && r->raw24==(n==49?0:4));
+        assert(r->raw14==(n==49?0:n==53?0xffff:r->event));
         assert(r->before.flags==(n==49?0:0xa0));
         assert(r->before.clock==(n==49?0:r->event));
         assert(r->before.head==(n==49?0:0x4000u+(uint8_t)(r->event*4u)));
@@ -865,6 +874,13 @@ int main(void)
 #endif
     }
     assert(seen==(1u<<WS63_RX_EDGE_ROWS)-1u);
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+    assert(boundary.labels.first[0]==60 && boundary.labels.first[1]==53);
+    const ws63_rx_edge *late=&boundary.labels.extra[0];
+    assert(late->n==60 && late->label==1 && late->status==0x80c8 && late->raw14==7);
+    assert(late->before.head==0x401c && late->after.head==0x411c);
+    assert(!boundary.labels.extra[1].n);
+#endif
     assert(freed==nfreed+64 && parsed==old_parsed+65 && length_calls==queries_before && callbacks==ncallbacks);
     ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
 #endif

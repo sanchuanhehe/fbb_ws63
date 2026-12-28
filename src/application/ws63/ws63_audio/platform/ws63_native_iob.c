@@ -736,22 +736,48 @@ static __attribute__((noinline)) ws63_rx_edge *rxpd_edge(ws63_rx_boundary *s,con
     uint8_t index,uint16_t status,uint16_t word,uint32_t coarse,uint16_t fine_raw)
 {
     uint32_t n=s->descriptors;
-    if(s->ambiguous || !n || (s->edge_first && n-s->edge_first>WS63_RX_EDGE_SIDE))return NULL;
+    if(s->ambiguous || !n)return NULL;
     if(!s->edge_first && (word>>5))s->edge_first=n; /* word already zero unless DONE */
-    unsigned slot;
-    if(n<=WS63_RX_EDGE_HEAD)slot=n-1u;
-    else if(!s->edge_first)slot=WS63_RX_EDGE_HEAD+(n-1u)%WS63_RX_EDGE_SIDE;
-    else slot=WS63_RX_EDGE_HEAD+WS63_RX_EDGE_SIDE+(n-s->edge_first);
-    ws63_rx_edge *r=&s->edge[slot];
+    ws63_rx_edge *r=NULL;
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+    /* The normal ring remains unchanged. A late first occurrence gets its
+     * own slot, never another read or another dispatch of the same PD. */
+    unsigned code=status&0xbb3fu;
+    if((word>>5) && (code==0x8008u || code==0x8010u)) {
+        unsigned at=(code==0x8008u)?0u:1u;
+        if(!s->labels.first[at]) {
+            s->labels.first[at]=n;
+            r=&s->labels.extra[at];
+        }
+    }
+#endif
+    if(n<=WS63_RX_EDGE_HEAD)r=&s->edge[n-1u];
+    else if(!s->edge_first)r=&s->edge[WS63_RX_EDGE_HEAD+(n-1u)%WS63_RX_EDGE_SIDE];
+    else if(n-s->edge_first<=WS63_RX_EDGE_SIDE)
+        r=&s->edge[WS63_RX_EDGE_HEAD+WS63_RX_EDGE_SIDE+(n-s->edge_first)];
+    if(!r)return NULL;
     r->n=n;r->event=event;r->index=index;r->status=status;r->word=word;
     r->control=(status&0x8000u)?u16(pd+4):0;
     r->coarse=coarse;r->fine_raw=fine_raw;
 #ifdef WS63_AUDIO_VENDOR_RX_GUARD
     r->before=(ws63_rx_guard){0};r->after=(ws63_rx_guard){0};
+    r->raw12=r->raw14=r->raw24=0;r->label=0;
 #endif
     return r;
 }
 #ifdef WS63_AUDIO_VENDOR_RX_GUARD
+/* The wrapper checked the live owner, table extent and DONE. Use only the
+ * same index before native code can recycle it. No payload pointer or EM
+ * address is retained. Matching observations are not an atomic snapshot. */
+static __attribute__((noinline)) void rx_label_sample(ws63_rx_edge *out,const volatile uint8_t *pd)
+{
+    uint16_t a=u16(pd+12),b=u16(pd+14),c=u16(pd+24);
+    if(u16(pd+12)!=a || u16(pd+14)!=b || u16(pd+24)!=c ||
+       u16(pd+26)!=out->word || u16(pd+2)!=out->status) {
+        out->label=2;return;
+    }
+    out->raw12=a;out->raw14=b;out->raw24=c;out->label=1;
+}
 /* Bracket only the retained edge on this one protected T. The two reads
  * need not be atomic. No RXPD or TXPD dereference, even at the first point.
  * Keep the public SED event alongside the selection and guard bits. */
@@ -826,6 +852,7 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
 #ifdef WS63_AUDIO_VENDOR_RX_GUARD
         if(edge && rx_owner_live && !b->stop_requested && !b->terminating && (status&0x8000u)) {
             guard_cookie=b->cookie;guard_generation=b->generation;guard_n=edge->n;
+            rx_label_sample(edge,pd);
             rx_guard_sample(&edge->before,b);
         }
 #endif
