@@ -27,9 +27,13 @@ bool hi3372_local_quiet(uint32_t gen,uint16_t conn);
  * member DOWN and both cancelled path borrows. This read does not retire them. */
 bool hi3372_local_fault_quiet_locked(uint32_t gen,uint16_t conn,uint16_t member,
     uint32_t *accepted,uint32_t *initial_credit);
-/* Compare only after fault_quiet has verified the AS owner, generation,
- * connection and member under this lock. The source is frozen until reboot. */
+/* Only after checking the same AS owner, generation, connection and member
+ * under this lock. Each source window must have stopped producing. */
+#ifdef HI3372_MEDIA_RESTART
+typedef uint32_t hi3372_local_tx_mask[2*((300+31)/32)];
+#else
 typedef uint32_t hi3372_local_tx_mask[(300+31)/32];
+#endif
 bool hi3372_local_fault_tx_matches_locked(const hi3372_local_tx_mask *bits);
 enum hi3372_media_phase {
     MEDIA_SOURCE_LINKED=1, MEDIA_DUPLEX_EXIT, MEDIA_LOCAL_STOP_EXIT, MEDIA_PEER_STOP_EXIT

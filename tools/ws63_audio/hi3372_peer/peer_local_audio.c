@@ -232,6 +232,10 @@ static struct {
 } stats __asm__("hi3372_media_record") __attribute__((used));
 _Static_assert(sizeof(stats)==960 && offsetof(__typeof__(stats),before_start)==956,
                "media v2 uses the former tail padding");
+#ifdef HI3372_MEDIA_RESTART
+/* Per-window results only. PCM ownership and all SDK ledgers stay in place. */
+static __typeof__(stats) first_stats __asm__("hi3372_first_media_record") __attribute__((used));
+#endif
 
 /* Separate from the v1 final counters. A STOP error or a lost parent must
  * not turn an unread field into a measured zero or imply safe retirement. */
@@ -750,8 +754,18 @@ bool hi3372_local_fault_quiet_locked(uint32_t gen,uint16_t conn,uint16_t member,
 
 bool hi3372_local_fault_tx_matches_locked(const hi3372_local_tx_mask *bits)
 {
+#ifdef HI3372_MEDIA_RESTART
+    _Static_assert(sizeof(stats.tx)*2==sizeof(*bits),"two source windows");
+    if(!bits)return false;
+    const uint32_t *first=first_stats.stopped?first_stats.tx:stats.tx;
+    if(memcmp(*bits,first,sizeof(stats.tx)))return false;
+    for(unsigned i=0;i<WORDS;i++)
+        if((*bits)[WORDS+i]!=(first_stats.stopped?stats.tx[i]:0))return false;
+    return true;
+#else
     _Static_assert(sizeof(stats.tx)==sizeof(*bits),"source/dispatch PSN width");
     return bits && !memcmp(bits,stats.tx,sizeof(*bits));
+#endif
 }
 
 bool hi3372_local_quiet(uint32_t gen,uint16_t conn)

@@ -4261,3 +4261,15 @@ preserves the sequence watermark and cumulative ICB counts. Response completion
 is still required before admitting PCM. A prior one-window fault receipt cannot
 certify this second start. Missing a STOP or observing only fresh host requests
 does not establish that a controller or a peer has restarted.
+
+For the retained member's TX ledger run
+`bash tools/ws63_audio/hi3372_peer/check_host_paths.sh "$(mktemp -d)/paths"`
+with the same host dependencies and a new output directory. This suite simulates
+Controller responses, never opening a probe. Each of the two terminal policies
+runs eleven restart cases. With the opt-in media restart, Host and HCI dispatch
+(v2, 336 bytes) and A4 handoff (v2, 400 bytes) track 0–299 and 300–599 in
+separate 10-word sets. Each set has 12 meaningful bits in its last word.
+The second START requires that the first set exactly match the frozen source
+and every call has returned. Pending, credits, event 9 counts and the member
+are cumulative. An event 9 count alone has no per-packet or RF identity.
+The original single-window receipts keep v1 and their existing sizes.

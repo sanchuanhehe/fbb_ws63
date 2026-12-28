@@ -478,6 +478,13 @@ static const char *series_case;
 #ifdef HI3372_TRACE_TX_DISPATCH
 static uint32_t terminal_source[TX_PROBE_WORDS];
 static bool terminal_case;
+#ifdef HI3372_MEDIA_RESTART
+static const char *restart_case;
+static uint32_t restart_accepted;
+static bool corrupt_middle,inspect_loan;
+static unsigned active_checks;
+static bool restart_gate(void);
+#endif
 bool hi3372_local_fault_tx_matches_locked(const hi3372_local_tx_mask *bits)
 {
     return terminal_case && bits && !memcmp(terminal_source,bits,sizeof(terminal_source));
@@ -492,6 +499,9 @@ bool hi3372_local_fault_quiet_locked(uint32_t gen,uint16_t conn,uint16_t member,
     *accepted=series_case?13:3;
 #ifdef HI3372_TRACE_TX_DISPATCH
     if(terminal_case)*accepted=12;
+#ifdef HI3372_MEDIA_RESTART
+    if(restart_case)*accepted=restart_accepted;
+#endif
 #endif
     *initial_credit=16;
     return true;
@@ -554,6 +564,12 @@ static void fixture_completed(native_event_message *message)
         /* The original FSM has restored global credit but not yet returned. */
         assert(icb_credit==8 && !drained(0x105,3,8));
     }
+#ifdef HI3372_MEDIA_RESTART
+    if(inspect_loan) {
+        assert(!restart_gate() && !restart_first.accepted);
+        active_checks|=1;
+    }
+#endif
     completion_action=NO_EVENT;
 }
 
@@ -914,6 +930,10 @@ static void make_ramp(uint8_t *p,uint16_t psn)
     p[6]=(uint8_t)(psn>>8);
     for(unsigned i=0;i<160;++i) {
         unsigned value=0x1001+psn*160u+i;
+#ifdef HI3372_MEDIA_RESTART
+        if(psn>=300)value=0x1005+(psn-300)*160u+i;
+        if(psn==300 && corrupt_middle && i==79)value^=1u;
+#endif
         p[9+2*i]=(uint8_t)value;
         p[10+2*i]=(uint8_t)(value>>8);
     }
@@ -935,6 +955,12 @@ void __real_gle_hci_internal_imb_data_send(void *instance,uint8_t event,void *da
         uint8_t a4[329]={0xa4,(uint8_t)paths.handle,(uint8_t)(paths.handle>>8),68,1,0,0,64,1};
         make_ramp(a4,read16((uint8_t *)data+22));
         assert(!__wrap_hci_data_send(a4,sizeof(a4)));
+#ifdef HI3372_MEDIA_RESTART
+        if(inspect_loan) {
+            assert(handoff.returned_count==1 && !restart_gate() && !restart_first.accepted);
+            active_checks|=4;
+        }
+#endif
     }
     free(data);
 }
@@ -960,6 +986,181 @@ static void visit_tx(uint16_t psn,unsigned fault)
     expected_event=fault==4?2:1;
     __wrap_gle_iso_send_data_handle(node,expected_event,d);
 }
+
+#ifdef HI3372_MEDIA_RESTART
+/* The actual AS owner is a separate test unit. Here it freezes the two
+ * source masks, with a fresh 300-bit index space for each START. */
+static void restart_source(unsigned psn)
+{
+    unsigned w=psn/300,i=psn%300;
+    assert(w<2 && !(terminal_source[10*w+i/32]&(1u<<(i%32))));
+    terminal_source[10*w+i/32]|=1u<<(i%32);
+    ++restart_accepted;
+}
+
+static void restart_visit(unsigned psn)
+{
+    restart_source(psn);
+    visit_tx(psn,0);
+    assert(icb_credit && node[6]<16);
+    --icb_credit;
+    ++node[6];
+}
+
+static void restart_window(unsigned base,bool sparse)
+{
+    for(unsigned i=0;i<300;++i) {
+        if(sparse && i!=0 && i!=31 && i!=32 && i!=288 && i!=299)continue;
+        restart_visit(base+i);
+        if(node[6]==8 || i==299)completed_event(paths.handle,node[6],7,APPLY_COUNT);
+    }
+    assert(!node[6] && icb_credit==16 && media_completions.raw_total==restart_accepted &&
+           media_completions.applied==restart_accepted && drained(paths.handle,restart_accepted,16));
+}
+
+static bool restart_gate(void)
+{
+    return hi3372_peer_media_restart_locked(7,1,paths.handle,restart_accepted,16);
+}
+
+static void restart_loss(bool terminal)
+{
+    loss_mode="terminal";
+    restart_visit(300);restart_visit(331);restart_visit(332);
+    completed_event(paths.handle,2,7,APPLY_COUNT);
+    clear_then_down();
+    authorized=dispatch_send=false;
+    completed_event(paths.handle,1,7,APPLY_COUNT);
+    assert(icb_credit==16 && !node[6] && lost_tail.checked==1 && lost_tail.returned==1);
+    assert(hi3372_peer_media_cancel_lost_locked(7,1,true));
+    fault_closed=fault_quiet=true;
+    if(terminal) {
+        restart_source(599);
+        assert(!lost_group_quiet_locked(7,1));
+        visit_tx(599,0);
+        assert(dispatch.first_psn==599 && dispatch.missed==1 && handoff.entered_count+1==restart_accepted);
+#ifndef HI3372_RETIRE_HOST_DROP
+        assert(!lost_group_quiet_locked(7,1));
+        assert(!hi3372_peer_iso_group_retire(7,1) && !loss_removes && live);
+        return;
+#endif
+    }
+    assert(lost_group_quiet_locked(7,1));
+    uint32_t *required[]={&terminal_source[0],&terminal_source[10],&dispatch.host[10],&dispatch.returned[19],
+        &handoff.ok[10],&handoff.late[10],&media_completions.applied,&restart_accepted};
+    for(unsigned i=0;i<sizeof(required)/sizeof(*required);++i) {
+        *required[i]^=1u;
+        assert(!lost_group_quiet_locked(7,1));
+        *required[i]^=1u;
+    }
+    if(terminal) {
+        dispatch.first_psn=299;
+        assert(!lost_group_quiet_locked(7,1));
+        dispatch.first_psn=599;
+    }
+    assert(lost_group_quiet_locked(7,1));
+    assert(!hi3372_peer_iso_group_retire(7,1) && loss_removes==1 && !live);
+    assert(record.phase==GROUP_REMOVED_AFTER_LOSS && !paths.retired && !member_receipt.host_clear);
+    assert(!hi3372_peer_iso_group_retire(7,1) && loss_removes==1);
+}
+
+/* Return true only when the existing normal path/member/group retirement
+ * fixture should run. All rejected cases retain their original ownership. */
+static bool exercise_restart(uint16_t handle)
+{
+    assert(sizeof(handoff)==400 && sizeof(dispatch)==336 && TX_PROBE_WORDS==20);
+    assert(handoff.version==2 && dispatch.version==2 && !restart_first.accepted);
+    terminal_case=authorized=dispatch_send=true;
+    icb_credit=16;
+    assert(!restart_gate());
+    bool full=!strcmp(restart_case,"full");
+    if(!strcmp(restart_case,"inflight")) {
+        restart_source(299);
+        inspect_loan=complete_inside_a4=true;
+        node[6]=1;icb_credit=15;
+        visit_tx(299,0);
+        inspect_loan=false;
+        assert(active_checks==7 && restart_gate() && restart_first.accepted==1);
+        restart_window(300,true);
+        return true;
+    }
+    restart_window(0,!full);
+    uint32_t first=restart_accepted;
+    assert(first==(full?300u:5u) && first_tx.returned && !first_tx.rc && first_tx.length==329);
+    assert(handoff.entered[9]&(1u<<11));
+    assert(!hi3372_peer_media_restart_locked(6,1,handle,first,16));
+    assert(!hi3372_peer_media_restart_locked(7,2,handle,first,16));
+    assert(!hi3372_peer_media_restart_locked(7,1,handle+1,first,16));
+    assert(!hi3372_peer_media_restart_locked(7,1,handle,first-1,16));
+    assert(!hi3372_peer_media_restart_locked(7,1,handle,first,15));
+    media_irq=true;assert(!restart_gate());media_irq=false;
+    authorized=false;assert(!restart_gate());authorized=true;
+    node[6]=1;assert(!restart_gate());node[6]=0;
+    uint32_t *bad[]={&paths.conflicts,&paths.pending,&media_completions.returns,
+        &media_completions.applied,&media_completions.missing,&credit_tail.conflict,
+        &terminal_source[0],&terminal_source[10],&dispatch.returned[0],&dispatch.hci[0],
+        &handoff.entered[0],&handoff.returned_count,&handoff.first_error_rc,&handoff.late[0]};
+    for(unsigned i=0;i<sizeof(bad)/sizeof(*bad);++i) {
+        *bad[i]^=1u;
+        assert(!restart_gate() && !restart_first.accepted && !restart_first.credit);
+        *bad[i]^=1u;
+    }
+    if(!strcmp(restart_case,"future")) {
+        visit_tx(300,0);
+        assert(dispatch.malformed==2 && handoff.malformed==1 && !handoff.entered[10]);
+        assert(!restart_gate() && !restart_first.accepted);
+        return false;
+    }
+    if(!strcmp(restart_case,"cancel")) {
+        authorized=false;
+        assert(hi3372_peer_media_cancel_lost_locked(7,1,true));
+        assert(!restart_gate() && !restart_first.accepted && !paths.retired);
+        return false;
+    }
+    const typeof(first_order) order=first_order;
+    const typeof(first_tx) a4=first_tx;
+    uint32_t events=media_completions.member_events;
+    assert(restart_gate() && restart_first.accepted==first && restart_first.credit==16);
+    assert(!restart_gate() && paths.ready && !paths.retired && path_requests==2);
+    assert(media_completions.member_events==events && media_completions.applied==first);
+    if(!strcmp(restart_case,"loss") || !strcmp(restart_case,"terminal")) {
+        restart_loss(!strcmp(restart_case,"terminal"));
+        return false;
+    }
+    if(!strcmp(restart_case,"old") || !strcmp(restart_case,"over")) {
+        visit_tx(!strcmp(restart_case,"old")?299:600,0);
+        assert(dispatch.malformed==2 && handoff.malformed==1 && handoff.entered_count==first);
+        assert(!drained(handle,first,16));
+        return false;
+    }
+    if(!strcmp(restart_case,"content") || !strcmp(restart_case,"duplicate")) {
+        restart_visit(300);
+        if(!strcmp(restart_case,"duplicate"))visit_tx(300,0);
+        completed_event(handle,1,7,APPLY_COUNT);
+        assert(handoff.conflict==corrupt_middle && handoff.duplicates==!corrupt_middle);
+        assert(!drained(handle,first+1,16) && !restart_gate() && !paths.retired);
+        return false;
+    }
+    assert(full || !strcmp(restart_case,"sparse"));
+    restart_window(300,!full);
+    assert(restart_accepted==2*first && handoff.entered_count==2*first && handoff.returned_count==2*first);
+    assert(handoff.entered[10]&1u && handoff.entered[19]&(1u<<11));
+    assert(media_completions.member_events==2*events && media_completions.returns==2*events);
+    assert(!memcmp(&order,&first_order,sizeof(order)) && !memcmp(&a4,&first_tx,sizeof(a4)));
+    assert(!drained(handle,first,16) && !drained(handle,2*first,15));
+    assert(!restart_gate() && restart_first.accepted==first);
+    /* Keep the popcount and all compared masks equal while moving one bit
+     * into the per-window tail padding. It must still fail closed. */
+    for(unsigned j=9;j<20;j+=10) {
+        uint32_t *m[]={terminal_source,dispatch.host,dispatch.hci,dispatch.returned,handoff.entered,handoff.ok};
+        for(unsigned i=0;i<6;++i)m[i][j]^=3u<<11;
+        assert(!drained(handle,2*first,16));
+        for(unsigned i=0;i<6;++i)m[i][j]^=3u<<11;
+    }
+    assert(drained(handle,2*first,16));
+    return true;
+}
+#endif
 
 /* Recreate the RX_REJECT ordering using real AS owner checks and HCI
  * wrappers. Controller completions and the SDK's message free are fixtures. */
@@ -1206,9 +1407,15 @@ static bool exercise_paths(void)
         assert(!hi3372_peer_media_live_locked(7,1,8,1,bound));
         assert(!hi3372_peer_media_live_locked(7,1,8,0,bound+1));
 #ifdef HI3372_TRACE_TX_DISPATCH
+#ifdef HI3372_MEDIA_RESTART
+        if(restart_case && !exercise_restart(bound))return false;
+#endif
         if(dispatch_case) { exercise_dispatch();return false; }
 #endif
         if(handoff_case)exercise_handoff(bound);
+#ifdef HI3372_MEDIA_RESTART
+        else if(restart_case)assert(restart_first.accepted && !paths.retired);
+#endif
         else if(path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE)exercise_first_tx(bound);
         if(series_case) { exercise_late_series(bound);return false; }
         if(tail_case) { exercise_credit_tail(bound);return false; }
@@ -1320,6 +1527,9 @@ static void exercise_member(const audio_as_sle_qos *qos)
     bool path_quiet=!linked || exercise_paths();
 #ifdef HI3372_TRACE_TX_DISPATCH
     if(dispatch_case)return;
+#ifdef HI3372_MEDIA_RESTART
+    if(restart_case && !path_quiet)return;
+#endif
 #endif
 #ifdef HI3372_NATIVE_MEDIA
     if(tail_case || series_case)return;
@@ -1491,6 +1701,12 @@ uint32_t __real_hci_data_send(const uint8_t *wire,uint16_t length)
         if(complete_inside_a4) {
             complete_inside_a4=false;
             completed_event(paths.handle,1,7,APPLY_COUNT);
+#ifdef HI3372_MEDIA_RESTART
+            if(inspect_loan) {
+                assert(media_completions.applied==1 && !restart_gate() && !restart_first.accepted);
+                active_checks|=2;
+            }
+#endif
         }
 #endif
         return path_mode==PATH_DROP_REMOVE && length==329 && authorized &&
@@ -1688,6 +1904,24 @@ int main(int argc,char **argv)
 #ifdef HI3372_NATIVE_HOST_SDU
 #ifdef HI3372_NATIVE_MEDIA
 #ifdef HI3372_TRACE_TX_DISPATCH
+#ifdef HI3372_MEDIA_RESTART
+    if(!strncmp(argv[1],"restart-",8)) {
+        restart_case=argv[1]+8;
+        corrupt_middle=!strcmp(restart_case,"content");
+        path_mode=PATH_OK;
+        assert(hi3372_peer_iso_group_reserve(7,1));
+        exercise_member(&qos);
+        if(!strcmp(restart_case,"full") || !strcmp(restart_case,"sparse") ||
+           !strcmp(restart_case,"inflight")) {
+            assert(!live && paths.retired && member_receipt.host_clear && path_requests==4);
+            assert(record.phase==GROUP_RETIRED);
+        } else assert(!paths.retired && path_requests==2);
+        assert(fwrite(&dispatch,sizeof(dispatch),1,stdout)==1);
+        assert(fwrite(&handoff,sizeof(handoff),1,stdout)==1);
+        assert(fwrite(&media_completions,sizeof(media_completions),1,stdout)==1);
+        return 0;
+    }
+#endif
     if(!strncmp(argv[1],"dispatch-",9)) {
         dispatch_case=argv[1]+9;
         path_mode=PATH_OK;

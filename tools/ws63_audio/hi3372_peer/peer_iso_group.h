@@ -14,6 +14,13 @@ bool hi3372_peer_media_live_locked(uint32_t gen,uint16_t conn,uint8_t set,uint8_
  * A matching credit count alone cannot authorize path teardown. */
 bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member,
     uint32_t accepted,uint32_t initial_credit,uint32_t *observed_credit);
+#ifdef HI3372_MEDIA_RESTART
+/* Same serialized AS owner after both STOPs, before committing the second
+ * START. One successful transition per boot. No cleanup on failure. All
+ * subsequent drain and fault accounting uses cumulative accepted counts. */
+bool hi3372_peer_media_restart_locked(uint32_t gen,uint16_t conn,uint16_t member,
+    uint32_t accepted_first,uint32_t initial_credit);
+#endif
 /* Serialized AS owner only. parent_down comes from the matching CM callback.
  * Cancels local offers without removing paths or claiming retirement. */
 bool hi3372_peer_media_cancel_lost_locked(uint32_t gen,uint16_t conn,bool parent_down);

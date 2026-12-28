@@ -1,4 +1,7 @@
 #include "peer_iso_group.h"
+#if defined(HI3372_MEDIA_RESTART) && (!defined(HI3372_NATIVE_MEDIA) || !defined(HI3372_TRACE_TX_DISPATCH))
+#error "Same-member restart needs the installed media owner and both Host dispatch receipts"
+#endif
 #include "soc_osal.h"
 #include <stddef.h>
 #ifdef HI3372_NATIVE_CONTROLLER_GROUP
@@ -545,16 +548,40 @@ static struct {
 _Static_assert(sizeof(first_tx)==400, "native first TX ABI");
 static bool first_tx_claim(const uint8_t *wire,uint16_t length);
 
-/* Same one-shot paths owner as first_tx. The sender passes the source
- * index as the DLI PSN (0..299). No matching of event 9 to individual PSNs. */
-enum { TX_PROBE_FRAMES=300, TX_PROBE_WORDS=(TX_PROBE_FRAMES+31)/32 };
+/* One path installation. PSNs continue across STARTs, but each 300-frame
+ * window has its own ten words. Event 9 has no per-PSN identity. */
+#ifdef HI3372_MEDIA_RESTART
+enum { TX_PROBE_VERSION=2, TX_PROBE_WINDOWS=2 };
+static struct { uint16_t accepted,credit; } restart_first;
+#else
+enum { TX_PROBE_VERSION=1, TX_PROBE_WINDOWS=1 };
+#endif
+enum { TX_WINDOW_FRAMES=300, TX_WINDOW_WORDS=(TX_WINDOW_FRAMES+31)/32,
+       TX_PROBE_FRAMES=TX_PROBE_WINDOWS*TX_WINDOW_FRAMES,
+       TX_PROBE_WORDS=TX_PROBE_WINDOWS*TX_WINDOW_WORDS };
+
+#ifdef HI3372_MEDIA_RESTART
+static inline bool probe_invalid(uint32_t psn)
+{
+    return psn>=TX_PROBE_FRAMES || (psn>=TX_WINDOW_FRAMES)!=(restart_first.accepted!=0);
+}
+
+static inline uint32_t probe_position(uint32_t psn)
+{
+    return psn<TX_WINDOW_FRAMES?psn:psn+(TX_WINDOW_WORDS*32-TX_WINDOW_FRAMES);
+}
+#else
+#define probe_invalid(psn) ((psn)>=TX_PROBE_FRAMES)
+#define probe_position(psn) (psn)
+#endif
+
 static struct {
     uint32_t magic,version,size,generation,conn,set,slot,member,group_handle;
     uint32_t seen,foreign,malformed,duplicates,irq,overflow,conflict;
     uint32_t entered_count,returned_count,first_error_rc,late_count;
     uint32_t entered[TX_PROBE_WORDS],ok[TX_PROBE_WORDS],error[TX_PROBE_WORDS],late[TX_PROBE_WORDS];
 } handoff __asm__("hi3372_tx_handoff") __attribute__((used));
-_Static_assert(sizeof(handoff)==240 && offsetof(typeof(handoff),entered)==80,"TX handoff ABI");
+_Static_assert(sizeof(handoff)==80+TX_PROBE_WORDS*16 && offsetof(typeof(handoff),entered)==80,"TX handoff ABI");
 static uint16_t handoff_enter(const uint8_t *wire,uint16_t length);
 static void handoff_return(uint16_t psn,uint32_t rc);
 
@@ -567,7 +594,7 @@ static struct {
     uint32_t missed,first_psn,first_flags,first_state,first_pending,first_credit,down_at_return;
     uint32_t host[TX_PROBE_WORDS],hci[TX_PROBE_WORDS],returned[TX_PROBE_WORDS];
 } dispatch __asm__("hi3372_tx_dispatch") __attribute__((used));
-_Static_assert(sizeof(dispatch)==216 && offsetof(typeof(dispatch),host)==96,"TX dispatch ABI");
+_Static_assert(sizeof(dispatch)==96+TX_PROBE_WORDS*12 && offsetof(typeof(dispatch),host)==96,"TX dispatch ABI");
 
 /* One boot, the dispatch owner and its existing IRQ locks. Only first-time
  * tracked A4 entries, their wrapper returns and the first matching event 9
@@ -1040,8 +1067,8 @@ static void handoff_inc(uint32_t *value)
  * make a call disappear or credit it to another installation. */
 static void handoff_owner_locked(uint16_t psn)
 {
-    unsigned i=psn/32;
-    uint32_t bit=1u<<(psn%32);
+    unsigned i=probe_position(psn)/32;
+    uint32_t bit=1u<<(probe_position(psn)%32);
     if(media_credit_invalidated || handoff.generation!=paths.generation ||
        handoff.conn!=paths.conn || handoff.set!=paths.set || handoff.slot!=paths.member ||
        handoff.member!=paths.handle || handoff.group_handle!=paths.group_handle)
@@ -1065,12 +1092,12 @@ static uint16_t handoff_enter(const uint8_t *wire,uint16_t length)
     if(length>=3 && (read16(wire+1)&0xfffu)!=handoff.member)
         handoff_inc(&handoff.foreign);
     else if(length!=329 || read16(wire+1)!=handoff.member || read16(wire+3)!=324 ||
-            read16(wire+7)!=320 || read16(wire+5)>=TX_PROBE_FRAMES)
+            read16(wire+7)!=320 || probe_invalid(read16(wire+5)))
         handoff_inc(&handoff.malformed);
     else {
         uint16_t psn=read16(wire+5);
-        unsigned i=psn/32;
-        uint32_t bit=1u<<(psn%32);
+        unsigned i=probe_position(psn)/32;
+        uint32_t bit=1u<<(probe_position(psn)%32);
         if(handoff.entered[i]&bit)handoff_inc(&handoff.duplicates);
         else {
             handoff.entered[i]|=bit;
@@ -1082,23 +1109,40 @@ static uint16_t handoff_enter(const uint8_t *wire,uint16_t length)
                 first_order.a4[n].enter=handoff_order_locked();
             }
 #endif
+#ifndef HI3372_MEDIA_RESTART
             /* The ramp endpoints guard the PSN mapping, not full PCM validation. */
             uint32_t first=0x1001u+160u*psn;
             if(read16(wire+9)!=first || read16(wire+327)!=first+159u)
                 handoff_inc(&handoff.conflict);
+#endif
             handoff_owner_locked(psn);
             receipt=psn;
         }
     }
 out:
     osal_irq_restore(key);
+#ifdef HI3372_MEDIA_RESTART
+    /* The buffer is still lent, before the original send. Check the entire
+     * ramp outside the IRQ lock. No START can pass an outstanding handoff. */
+    if(receipt!=UINT16_MAX) {
+        uint32_t first=receipt<TX_WINDOW_FRAMES?0x1001u+160u*receipt:
+                       0x1005u+160u*(receipt-TX_WINDOW_FRAMES);
+        for(unsigned i=0;i<160;++i) {
+            if(read16(wire+9+2*i)==first+i)continue;
+            key=osal_irq_lock();
+            handoff_inc(&handoff.conflict);
+            osal_irq_restore(key);
+            break;
+        }
+    }
+#endif
     return receipt;
 }
 
 static void handoff_return(uint16_t psn,uint32_t rc)
 {
-    unsigned i=psn/32;
-    uint32_t bit=1u<<(psn%32);
+    unsigned i=probe_position(psn)/32;
+    uint32_t bit=1u<<(probe_position(psn)%32);
     unsigned key=osal_irq_lock();
     handoff_owner_locked(psn);
     if(rc && !handoff.first_error_rc)handoff.first_error_rc=rc;
@@ -1150,9 +1194,9 @@ static uint16_t dispatch_enter(const uint8_t *data,uint8_t event,route_sample *s
     if(p[0]!=dispatch.set || p[1]!=dispatch.slot || p[2]!=GROUP_UNICAST ||
        read16(p+3)!=dispatch.conn) { dispatch_inc(&dispatch.foreign);goto out; }
     uint16_t psn=read16(p+5);
-    if(read16(p+7)!=320 || psn>=TX_PROBE_FRAMES) { dispatch_inc(&dispatch.malformed);goto out; }
-    unsigned i=psn/32;
-    uint32_t bit=1u<<(psn%32);
+    if(read16(p+7)!=320 || probe_invalid(psn)) { dispatch_inc(&dispatch.malformed);goto out; }
+    unsigned i=probe_position(psn)/32;
+    uint32_t bit=1u<<(probe_position(psn)%32);
     uint32_t *bits=sample?dispatch.hci:dispatch.host;
     if(bits[i]&bit) { dispatch_inc(&dispatch.duplicates);goto out; }
     if((sample && !(dispatch.host[i]&bit)) || (handoff.entered[i]&bit))
@@ -1200,8 +1244,8 @@ void __wrap_gle_hci_internal_imb_data_send(void *instance,uint8_t event,void *da
     __real_gle_hci_internal_imb_data_send(instance,event,data);
     if(psn==UINT16_MAX)return;
     unsigned key=osal_irq_lock();
-    unsigned i=psn/32;
-    uint32_t bit=1u<<(psn%32);
+    unsigned i=probe_position(psn)/32;
+    uint32_t bit=1u<<(probe_position(psn)%32);
     if(!dispatch_current() || dispatch.returned[i]&bit)dispatch_inc(&dispatch.conflict);
     dispatch.returned[i]|=bit;
     if(!(handoff.entered[i]&bit)) {
@@ -1597,6 +1641,10 @@ static enum credit_identity credit_read_locked(uint32_t *pending,uint32_t *credi
     return CREDIT_MATCH;
 }
 
+#ifdef HI3372_MEDIA_RESTART
+static bool tx_settled_locked(uint32_t accepted,uint32_t initial,bool terminal);
+#endif
+
 bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member,
     uint32_t accepted,uint32_t initial_credit,uint32_t *observed_credit)
 {
@@ -1617,10 +1665,31 @@ bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member
        r->delta_error || r->irq || r->zero || r->returns!=n || r->paired!=n ||
        r->seen!=(uint64_t)n+r->foreign+r->group_only ||
        r->raw_total!=accepted || r->applied!=accepted)return false;
+#ifdef HI3372_MEDIA_RESTART
+    if(restart_first.accepted && (credit_tail.conflict || credit_tail.saturated || credit_tail.down_count ||
+       !tx_settled_locked(accepted,initial_credit,false)))return false;
+#endif
     if(!n)return !accepted;
     return n<=accepted && r->last.flags==(CREDIT_BEFORE|CREDIT_AFTER|CREDIT_BALANCED) &&
         r->last_count && r->last.applied==r->last_count && !r->last.after_pending;
 }
+
+#ifdef HI3372_MEDIA_RESTART
+bool hi3372_peer_media_restart_locked(uint32_t gen,uint16_t conn,uint16_t member,
+    uint32_t accepted_first,uint32_t initial_credit)
+{
+    uint32_t observed;
+    if(restart_first.accepted || !accepted_first || accepted_first>TX_WINDOW_FRAMES ||
+       !hi3372_peer_media_drained_locked(gen,conn,member,accepted_first,initial_credit,&observed) ||
+       credit_tail.conflict || credit_tail.saturated || credit_tail.down_count ||
+       !tx_settled_locked(accepted_first,initial_credit,false))return false;
+    /* The serialized caller has frozen the previous source. Keep its masks,
+     * completion ledger, member and paths. Never reopen the previous PSNs. */
+    restart_first.credit=(uint16_t)observed;
+    restart_first.accepted=(uint16_t)accepted_first;
+    return true;
+}
+#endif
 
 /* The observed local 0x2811 group keeps its member handle on DOWN. The
  * original Host can still select it by handle for event 9. Never change
@@ -1953,7 +2022,7 @@ bool hi3372_peer_iso_paths_open(uint32_t generation,uint16_t conn)
     paths.group_handle=controller.group_handle;
 #ifdef HI3372_NATIVE_MEDIA
     handoff.magic=0x544c4350;
-    handoff.version=1;
+    handoff.version=TX_PROBE_VERSION;
     handoff.size=sizeof(handoff);
     handoff.generation=generation;
     handoff.conn=conn;
@@ -1963,7 +2032,7 @@ bool hi3372_peer_iso_paths_open(uint32_t generation,uint16_t conn)
     handoff.group_handle=paths.group_handle;
 #ifdef HI3372_TRACE_TX_DISPATCH
     dispatch.magic=0x44584350;
-    dispatch.version=1;
+    dispatch.version=TX_PROBE_VERSION;
     dispatch.size=sizeof(dispatch);
     dispatch.generation=generation;
     dispatch.conn=conn;
@@ -2614,33 +2683,47 @@ static bool lost_credit_settled_locked(uint32_t accepted,uint32_t initial)
            d->credit==initial-late && b->credit==initial-k && a->credit==initial;
 }
 
-#ifdef HI3372_RETIRE_HOST_DROP
+#if defined(HI3372_RETIRE_HOST_DROP) || defined(HI3372_MEDIA_RESTART)
 #ifndef HI3372_TRACE_TX_DISPATCH
 #error "Local cancellation requires the two pinned Host dispatch callbacks"
 #endif
 /* demo_bmic_rx only. The pre-sign check pins the unconditional local free
- * on return from the OEM HCI consumer. The SDK return alone does not
- * release an A4 loan. Require the exact source set and one terminal PSN
- * still outside A4 after DOWN, with no other missing or ambiguous owners. */
-static bool terminal_host_cancel_locked(uint32_t accepted,uint32_t initial)
+ * on return from the OEM HCI consumer. Each frozen source PSN requires an
+ * observed Host, HCI and completed A4 call. Only the existing fault gate
+ * may account for one terminal PSN still outside A4 after DOWN. */
+static bool tx_settled_locked(uint32_t accepted,uint32_t initial,bool terminal)
 {
     const typeof(dispatch) *d=&dispatch;
     const typeof(handoff) *a=&handoff;
-    if(accepted<2 || accepted>TX_PROBE_FRAMES || !initial || !dispatch_current() ||
-       d->missed!=1 || d->first_psn>=TX_PROBE_FRAMES || d->down_at_return!=1 ||
-       d->first_flags!=(ROUTE_GROUP|ROUTE_HANDLE|ROUTE_DOWN) ||
-       d->first_state || d->first_pending || d->first_credit!=initial ||
+#ifdef HI3372_MEDIA_RESTART
+    _Static_assert(sizeof(d->host)==sizeof(hi3372_local_tx_mask),"source/dispatch restart masks");
+    if(accepted<restart_first.accepted || accepted-restart_first.accepted>TX_WINDOW_FRAMES ||
+       (restart_first.accepted && initial!=restart_first.credit) ||
+       (terminal && accepted-restart_first.accepted<2))return false;
+#endif
+    if(accepted<(terminal?2u:1u) || accepted>TX_PROBE_FRAMES || !initial || !dispatch_current() ||
+       d->missed!=(uint32_t)terminal ||
+       (terminal && (probe_invalid(d->first_psn) || d->down_at_return!=1 ||
+        d->first_flags!=(ROUTE_GROUP|ROUTE_HANDLE|ROUTE_DOWN) ||
+        d->first_state || d->first_pending || d->first_credit!=initial)) ||
        d->host_calls!=accepted || d->hci_calls!=accepted || d->irq || d->overflow ||
        d->malformed || d->foreign || d->duplicates || d->conflict ||
        a->generation!=d->generation || a->conn!=d->conn || a->set!=d->set || a->slot!=d->slot ||
        a->member!=d->member || a->group_handle!=d->group_handle ||
-       a->seen!=accepted-1 || a->entered_count!=a->seen || a->returned_count!=a->seen ||
+       a->seen!=accepted-(uint32_t)terminal || a->entered_count!=a->seen || a->returned_count!=a->seen ||
        a->first_error_rc || a->late_count || a->foreign || a->malformed || a->duplicates ||
        a->irq || a->overflow || a->conflict || !hi3372_local_fault_tx_matches_locked(&d->host))
         return false;
-    uint32_t last=d->first_psn/32, bit=1u<<(d->first_psn%32), count=0;
+    uint32_t pos=terminal?probe_position(d->first_psn):TX_PROBE_WORDS*32u;
+    uint32_t last=pos/32,bit=1u<<(pos%32),count=0;
     for(unsigned i=0;i<TX_PROBE_WORDS;++i) {
         uint32_t host=d->host[i], sent=a->entered[i], missing=i==last?bit:0;
+#ifdef HI3372_MEDIA_RESTART
+        if(i==TX_WINDOW_WORDS && count!=(restart_first.accepted?restart_first.accepted:accepted))
+            return false;
+        if((i==TX_WINDOW_WORDS-1 || i==TX_PROBE_WORDS-1) &&
+           (host>>(TX_WINDOW_FRAMES%32)))return false;
+#endif
         if(host!=d->hci[i] || host!=d->returned[i] || (host^sent)!=missing ||
            (sent&missing) || sent!=a->ok[i] || a->error[i] || a->late[i] ||
            (i>last && host) || (i==last && (host&~(bit|(bit-1u)))))return false;
@@ -2648,6 +2731,12 @@ static bool terminal_host_cancel_locked(uint32_t accepted,uint32_t initial)
     }
     return count==accepted;
 }
+#ifdef HI3372_RETIRE_HOST_DROP
+static bool terminal_host_cancel_locked(uint32_t accepted,uint32_t initial)
+{
+    return tx_settled_locked(accepted,initial,true);
+}
+#endif
 #endif
 
 /* This attempt belongs only to the original AS task, after both callbacks
@@ -2674,6 +2763,10 @@ static bool lost_group_quiet_locked(uint32_t generation,uint16_t conn)
         /* Count actual A4 calls. Never manufacture an event or return credit here. */
         return lost_credit_settled_locked(handoff.entered_count,initial);
     }
+#endif
+#ifdef HI3372_MEDIA_RESTART
+    if(restart_first.accepted && (accepted<=restart_first.accepted ||
+       !tx_settled_locked(accepted,initial,false)))return false;
 #endif
     return lost_credit_settled_locked(accepted,initial);
 }
