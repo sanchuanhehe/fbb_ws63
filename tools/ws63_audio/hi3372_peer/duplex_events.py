@@ -1,4 +1,4 @@
-"""Read-only join of one sealed 300-frame duplex window. Never treats a TX retirement as RF."""
+"""Read-only join of sealed 300-frame duplex windows. Never treats a TX retirement as RF."""
 import argparse
 from collections import Counter
 import csv
@@ -9,6 +9,9 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bmic_exit as exit_check
 import early_owner
+import media_observe as observer
+import query_rx_map
+import tx_flush_first
 from media_observe import analyse, bind_labels, fields, get, need, read
 from member_exit import _inventory
 from rx_edge import replay_window
@@ -20,6 +23,8 @@ PAYLOAD = 320
 PERIOD = 10_000
 WINDOW_SEAL = '60f37cf4c8d0041c3b380bce7707e4983a7fe5b66e91a0ff78a514d3232eac10'
 SETUP_SEAL = '6ca300dd60765528cea07d878cd32bba92fe789d0bbd621c86cc4b1604be26a3'
+TIMING_SEAL = '8b9eb7036f62e91201b4013be42a38bde0d6b42a838a4192dbb36947068b9ec8'
+TIMING_SETUP = 'd1d5907673e3708eec7a842f3ec5aaacdce037a9123bbc9fdc07853f40ce84b2'
 
 
 def one(rows, key):
@@ -79,7 +84,7 @@ def descriptor_axis(track, nonempty):
     return classes
 
 
-def peer_axis(g, first, tx):
+def peer_axis(g, first, tx, *, timing=False):
     """Bind G callback ramp and PSN on every received frame, independently of G/T local epochs."""
     fields(first, pb=0, ts=0, status=0, length=PAYLOAD, handle=g['member'])
     origin = first['sequence']
@@ -88,10 +93,17 @@ def peer_axis(g, first, tx):
     received = g['rx_indices']
     need(received and received[0]==0 and received[-1]==COUNT-1 and
          received==sorted(set(received)), 'incomplete or ambiguous G source axis')
-    fields(g, tx_indices=list(range(COUNT)), sink_indices=received,
+    played = g['sink_indices']
+    need(played == sorted(set(played)) and set(played) <= set(received), 'unbound G sink')
+    late = len(received)-len(played)
+    if late:
+        # Preserve the v8 contract. Timing diagnostics keep the loss *and*
+        # require the late path and a full-period overrun to account for it.
+        need(timing and g['peak_late_us'] >= PERIOD, 'unaccounted G callback without consumption')
+    fields(g, tx_indices=list(range(COUNT)),
            rx_dli_by_ramp=[[i,origin+i] for i in received],
-           callbacks=len(received), valid=len(received), consumed=len(received),
-           zeros=COUNT-len(received), invalid=0, full=0, late=0, repeat=0, cancelled=0)
+           callbacks=len(received), valid=len(received), consumed=len(played),
+           zeros=COUNT-len(played), invalid=0, full=0, late=late, repeat=0, cancelled=0)
     fields(g['icb'], status0=len(received), delivered=len(received), refused=0)
     return dict(g['rx_dli_by_ramp'])
 
@@ -127,7 +139,7 @@ def events(classes, tx, psn, sample):
     return out
 
 
-def summarize(raw, body, mapped):
+def summarize(raw, body, mapped, *, timing=False):
     need(not body['errors'] and not body['peer_errors'], 'layer decode errors')
     fields(body, normal_release=True, performance_eligible=False, rf_assessed=False, independent_mic=None)
     fields(body['link_setup'], observed_same_relation=True, observed_different_relation=False,
@@ -181,7 +193,7 @@ def summarize(raw, body, mapped):
          'TX retirement flags')
     for x, p in zip(program,body['t_packets']['tx']['rows'],strict=True):
         fields(p, event=x['event'], offset=x['pd'], valid=True, length=PAYLOAD+4)
-    psn = peer_axis(g,body['first_icb'],program)
+    psn = peer_axis(g,body['first_icb'],program,timing=timing)
     data = events(classes, program, psn, sample)
     clock = retire.clock_groups(program, mapped['event_track'], mapped['anchor'], mapped['group_ticks'])
     phases = {x['event']:x['relative'] for x in clock['groups']}
@@ -193,7 +205,7 @@ def summarize(raw, body, mapped):
     bins = Counter(f'{k}/{length}' for k,length in classes)
     gaps = [x['t_event'] for x in data[lo:hi+1] if x['t_rx_class']!='clean_nonzero']
     missing = [i for i in range(COUNT) if i not in psn]
-    return dict(
+    report = dict(
         version=1, trial=exit_check.T.name, inputs_sha256=WINDOW_SEAL,
         original_gate=False, release_verified=body['normal_release'],
         performance_eligible=body['performance_eligible'], overall='FAIL',
@@ -220,7 +232,116 @@ def summarize(raw, body, mapped):
         overlap_by_t_rx=cross_tab(data[lo:hi+1],'t_rx_class'),
         credit=dict(t_free=ledger['free'], t_collected=ledger['collected'], g_free=g['final_credit'],
                     g_returned=tail['raw_total']),
-        scope='local controller descriptors and endpoint delivery only; no RF identity or failure cause'), data
+        scope='local controller descriptors and endpoint delivery only; no RF identity or failure cause')
+    if timing:
+        join_timing(report,data,raw,body,mapped,classes,program)
+    return report, data
+
+
+def lag_counts(rows, tag='0x8001', limit=123):
+    """Count pairs on the complete local event axis. Descriptive only."""
+    need(all(r['t_event']==i for i,r in enumerate(rows)), 'discontinuous event index')
+    series = [x['t_rx_class']==tag for x in rows]
+    def at(lag):
+        left,right = series[:-lag],series[lag:]
+        return dict(pairs=sum(a and b for a,b in zip(left,right)),
+                    preceding=sum(left), following=sum(right), opportunities=len(left))
+    return {lag:at(lag) for lag in range(1,min(limit+1,len(rows)))}
+
+
+def history_intervals(points, data, anchor, period):
+    """Compare guarded G counter increments only on [previous.last, current.first)."""
+    comparisons, skipped = [], []
+    for prev,item in zip(points,points[1:]):
+        issue = item['delta_issue'] or item['mask_issue']
+        if issue:
+            skipped.append(dict(point=item['point'], reason=issue))
+            continue
+        x,y = prev['last'],item['first']
+        a,b = x['event'],y['event']
+        need(prev['statistics_valid'] and item['statistics_valid'] and
+             0 <= a < b <= len(data) and (not comparisons or a>=comparisons[-1]['end']) and
+             all(v['scheduled']==(anchor+period*v['event']) & retire.MASK for v in (x,y)),
+             'G interval owner, range or nominal schedule')
+        d = item['delta']
+        fields(d,starts=b-a,code9=b-a,code67=0,code8=0,removed=0,insert_failed=0)
+        need(d['clean']+d['bit0']+d['other']==b-a,'unclosed G interval')
+        part = data[a:b]
+        missing = sum(r['t_rx_class']=='0x8001' for r in part)
+        accepted = sum(r['g_psn'] is not None for r in part)
+        comparisons.append(dict(begin=a,end=b,g_bit0=d['bit0'],t_8001=missing,
+                                g_clean_nonempty=d['clean_nonempty'],g_callbacks=accepted,
+                                counts_agree=d['bit0']==missing and d['clean_nonempty']==accepted))
+    return dict(covered=sum(i['end']-i['begin'] for i in comparisons),
+                counters={k:sum(i[k] for i in comparisons)
+                          for k in ('g_bit0','t_8001','g_clean_nonempty','g_callbacks')},
+                compared=comparisons,skipped=skipped,
+                scope='Adjacent guarded counts only. No event-level G bit assignment.')
+
+
+def join_timing(report, data, raw, body, mapped, classes, program):
+    """Add only recorded T callbacks and clocks. Never fill gaps with predicted ramp values."""
+    fields(body,window_verified=True,trial=observer.BMIC.name,media_pass=None)
+    fields(body['fangge_checks'],callbacks=False,consumption=False)
+    fields(body['ws63_checks'],callbacks=False,consumption=False)
+    trace = query_rx_map.join(raw,body,mapped,classes)
+    need(trace['unknown'] is None and trace['event_ramp'], 'incomplete callback map')
+    delivered = dict(trace['event_ramp'])
+    fields(trace['peer'],received_source_indices=sorted(delivered.values()))
+    tx = body['tx_selection']
+    scope = dict(parent=tx['scope']['parent'],source=tx['scope']['generation'],
+                 epoch=tx['epoch'],handle=tx['handle'])
+    first = tx_flush_first.decode_first(raw,dict(scope=scope,rows=program))
+    need(first['status']=='observed', 'incomplete first clock coverage')
+    played = set(body['fangge']['sink_indices'])
+    received = set(body['fangge']['rx_indices'])
+    for row in data:
+        e,ticket = row['t_event'],row['t_ticket']
+        frame = delivered.get(e)
+        need((frame is not None)==(row['t_rx_class']=='clean_nonzero') and
+             (frame is None or frame==row['g_index_if_fixed_offset']), 'unmatched T callback')
+        row.update(t_callback_ramp=frame, g_consumed=None, first_clock_event=None,
+                   first_phase_ticks=None, first_minus_deadline_ticks=None,
+                   first_to_retire_ticks=None, first_against_deadline=None)
+        if ticket is None:
+            continue
+        x = first['by_ticket'][ticket]
+        fields(x,event=e,retire_event=e+row['t_retire_delta'])
+        phase = retire.relative_tick(x['first_adjusted'],mapped['anchor']+e*mapped['group_ticks'])
+        row.update(g_consumed=ticket-1 in played, first_clock_event=x['first_event'],
+                   first_phase_ticks=phase, first_minus_deadline_ticks=x['first_minus_deadline_ticks'],
+                   first_to_retire_ticks=x['first_to_retire_ticks'],
+                   first_against_deadline='before' if x['first_minus_deadline_ticks']<0 else 'due_or_later')
+    del report['original_gate']  # v8 abort field has no corresponding failure in v9.
+    report.update(version=2, trial=body['trial'], inputs_sha256=TIMING_SEAL,
+                  window_verified=body['window_verified'],plan_sha256=body['plan_sha256'],
+                  original_media_pass=body['media_pass'],
+                  member_intervals=history_intervals(body['member_history']['points'],data,
+                                                     mapped['anchor'],mapped['group_ticks']),
+                  first_clock=first['counts'], reverse_by_first=cross_tab(data,'first_against_deadline'),
+                  reverse_by_first_tick=cross_tab(data,'first_phase_ticks'),
+                  reverse_by_first_delta=cross_tab(data,'first_minus_deadline_ticks'),
+                  reverse_by_age=cross_tab(data,'first_to_retire_ticks'),
+                  first_scope='Adjusted local flush clock, no proof of queue head, TX, ACK or air time')
+    report['g_to_t'].update(callback_origin=trace['local']['sequence_base'],
+                            missing_source_indices=trace['peer']['missing_source_indices'],
+                            per_gap_source_assignment='absent in callback bitmap, local event from stable sequence offset')
+    report['t_to_g'].update(callback_not_consumed=sorted(received-played),
+                            late=body['fangge']['late'],peak_late_us=body['fangge']['peak_late_us'],
+                            callback_pcm_bytes=PAYLOAD*len(received))
+
+
+def timing_replay():
+    """Only the pinned timing run. No hardware stage, no new trial or pass decision."""
+    trial = observer.BMIC
+    _inventory(trial,TIMING_SEAL,143)
+    _inventory(observer.bmic.SETUP,TIMING_SETUP,40)
+    observer.operation(trial,'check')
+    body = observer.operation(trial,'decode')
+    uart,off,quiet = observer.t_window(trial)
+    need(quiet=='connected_then_disconnected','missing T exit')
+    raw = uart[off:]
+    return summarize(raw, body, replay_window(raw,get(trial/'plan.json')), timing=True)
 
 
 def replay():
@@ -245,8 +366,16 @@ def replay():
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     parser.add_argument('--events', action='store_true', help='write CSV instead of JSON to stdout')
+    parser.add_argument('--timing',action='store_true',help='v9 first flush and full callback map')
+    parser.add_argument('--lags',action='store_true',help='local error pairs at lags 1..123')
     args = parser.parse_args()
-    report, rows = replay()
+    if args.events and args.lags:
+        parser.error('choose either CSV events or lag pairs')
+    report, rows = timing_replay() if args.timing else replay()
+    if args.lags:
+        report = dict(trial=report['trial'],inputs_sha256=report['inputs_sha256'],
+                      local_events=len(rows),group_period_us=PERIOD,scope='exploratory, no RF attribution',
+                      by_signature={key:lag_counts(rows,key) for key in ('0x8001','0x8008')})
     if args.events:
         writer = csv.DictWriter(sys.stdout, fieldnames=list(rows[0]), lineterminator='\n')
         writer.writeheader()

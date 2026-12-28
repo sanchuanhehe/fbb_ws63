@@ -42,6 +42,42 @@ class EventAxis(unittest.TestCase):
         with self.assertRaises(ValueError):
             d.peer_axis(self.g,self.first,self.axis)
 
+    def test_received_but_late_is_not_a_played_frame(self):
+        late = self.g|dict(sink_indices=[0],consumed=1,late=1,zeros=299,peak_late_us=10000)
+        self.assertRaises(ValueError,d.peer_axis,late,self.first,self.axis)
+        self.assertEqual(d.peer_axis(late,self.first,self.axis,timing=True),{0:14,299:313})
+        for patch in (dict(consumed=2),dict(late=0),dict(zeros=298),dict(peak_late_us=9999),
+                      dict(sink_indices=[100]),dict(sink_indices=[0,0]),dict(cancelled=1)):
+            self.assertRaises(ValueError,d.peer_axis,late|patch,self.first,self.axis,timing=True)
+
+    def test_full_track_lags_with_no_wrap_or_missing_rows(self):
+        rows = [dict(t_event=i,t_rx_class=x) for i,x in enumerate('aabaa')]
+        self.assertEqual(d.lag_counts(rows,'a')[1],
+                         dict(pairs=2,preceding=3,following=3,opportunities=4))
+        self.assertEqual(d.lag_counts(rows,'a')[4]['pairs'],1)
+        self.assertNotIn(5,d.lag_counts(rows,'a'))
+        self.assertRaises(ValueError,d.lag_counts,rows[:2]+rows[3:],'a')
+
+    def test_member_interval_excludes_torn_counter_and_checks_time_wrap(self):
+        start = dict(event=0,scheduled=(1<<30)-80)
+        end = dict(event=2,scheduled=80)
+        prev = dict(statistics_valid=True,last=start)
+        new = dict(point=1,statistics_valid=True,first=end,last=end,delta_issue=None,mask_issue=None,
+                   delta=dict(starts=2,code9=2,code67=0,code8=0,removed=0,insert_failed=0,
+                              clean=1,bit0=1,other=0,clean_nonempty=1))
+        invalid = dict(point=2,delta_issue='unusable endpoint')
+        rows = [dict(t_rx_class='0x8001',g_psn=None),dict(t_rx_class='0x8008',g_psn=1)]
+        r = d.history_intervals([prev,new,invalid],rows,start['scheduled'],80)
+        self.assertEqual(r['covered'],2)
+        self.assertEqual(r['skipped'],[dict(point=2,reason='unusable endpoint')])
+        self.assertTrue(r['compared'][0]['counts_agree'])
+        for patch in (dict(first=end|dict(scheduled=0)),dict(statistics_valid=False),
+                      dict(delta=new['delta']|dict(starts=1))):
+            self.assertRaises(ValueError,d.history_intervals,[prev,new|patch],rows,start['scheduled'],80)
+        rows[0]['g_psn']=0
+        r = d.history_intervals([prev,new],rows,start['scheduled'],80)
+        self.assertFalse(r['compared'][0]['counts_agree'])
+
     def test_no_ticket_or_inference_claims(self):
         seen = d.peer_axis(self.g,self.first,self.axis)
         classes = [('clean_zero',0)]*53 + [('clean_nonzero',324)]*300

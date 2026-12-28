@@ -4180,3 +4180,22 @@ PYTHONPATH="$w/hi3372_peer:$w" python3 -B -m unittest \
 
 各硬件步骤仅限本次，失败保存现场，无自动重试。回放旧窗口用
 `python3 -I -B "$p/bmic_exit.py" verify` 及 `python3 -I -B "$p/duplex_events.py"`。
+
+### timing 只读复算
+
+在上节窗口、部署与 setup 清单封存后，从仓库根执行。依赖 Python 3.10+、
+readelf、原始清单与当时的操作代码。以下命令不复位、不采样或写设备，
+结果只到标准输出。无 `--timing` 时仍读取 v8。默认报告为 JSON。
+`--events` 输出 CSV，`--lags` 输出各本地事件间隔下不同拒收签名的配对数。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+python3 -I -B "$p/duplex_events.py" --timing
+python3 -I -B "$p/duplex_events.py" --timing --events
+python3 -I -B "$p/duplex_events.py" --timing --lags
+python3 -I -B "$p/duplex_events.py" --lags
+```
+
+`g_index_if_fixed_offset` 是相位外推。只有 `t_callback_ramp` 和 `g_psn`
+对应各自实收，`g_consumed` 另计数字消费。不要把 T 清退时钟、原始状态、
+G 区间增量和同一空口包混为一谈。前述一次性观察入口已使用完毕。
