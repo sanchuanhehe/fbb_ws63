@@ -22,6 +22,10 @@ bool hi3372_local_recheck_paths(uint32_t gen,uint16_t conn,uint32_t member);
 bool hi3372_local_source_started(uint32_t gen,uint16_t conn);
 bool hi3372_local_duplex(uint32_t gen,uint16_t conn);
 bool hi3372_local_stop(uint32_t gen,uint16_t conn);
+#ifdef HI3372_MEDIA_RESTART
+/* Single AS task, after local and remote STOP and before the next START. */
+bool hi3372_local_rearm(uint32_t gen,uint16_t conn,uint32_t member);
+#endif
 bool hi3372_local_quiet(uint32_t gen,uint16_t conn);
 /* AS task, IRQ lock held. Caller separately verifies the same CM disconnect,
  * member DOWN and both cancelled path borrows. This read does not retire them. */

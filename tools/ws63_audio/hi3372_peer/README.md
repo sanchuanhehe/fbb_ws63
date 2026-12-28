@@ -4273,3 +4273,18 @@ The second START requires that the first set exactly match the frozen source
 and every call has returned. Pending, credits, event 9 counts and the member
 are cumulative. An event 9 count alone has no per-packet or RF identity.
 The original single-window receipts keep v1 and their existing sizes.
+
+The same control script also runs `restart-{full,old,no-stop,changed,credit,stale,silent,reply,no-final}`.
+The AS task requests the second START only after both STOPs. It rechecks both
+SDK paths outside the IRQ lock and verifies the still-live owner and cumulative
+TX ledger before opening the second offer. The frozen first results are exposed
+as `hi3372_first_{media_record,media_methods,media_boundary,rx_lead}`. The
+current window uses the original symbols. Only the last window can retire.
+A missing reply or an invalid rearm leaves ownership visible. A confirmed
+second sink reply failure without a borrow is followed by the original normal
+STOP and removal sequence. A response is never counted as a PCM frame.
+
+The full and old-PSN fixture files contain first/current pairs of the media
+record, methods, boundary and RX lead, in that order. They use simulated 2-credit
+paths, an extra matching ICB before the second response, and a simulated 1 ms
+transport delay for each STOP response. These are offline receipts only.

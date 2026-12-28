@@ -44,8 +44,18 @@ static bool sink_clock_case(void) { return sink_pause_us || sink_clock_back; }
 static enum { SINK_DEFAULT, SINK_FUTURE, SINK_RETRY, SINK_EDGE, SINK_CANCEL, SINK_LAST } sink_case;
 static enum method_delay { ON_TIME, BEFORE_LIMIT, AT_LIMIT, AFTER_LIMIT, SLOW_WAKE, BACKSTEP, BEFORE_LOCK } method_delay;
 static uint8_t delayed_method;
+#ifdef HI3372_MEDIA_RESTART
+static const char *restart_scenario;
+static bool testing(const char *s) { return restart_scenario && !strcmp(s,restart_scenario); }
+#endif
 static unsigned media_scenario(const char *name)
 {
+#ifdef HI3372_MEDIA_RESTART
+    if(!strncmp(name,"restart-",8)) {
+        restart_scenario=name+8;
+        return 20;
+    }
+#endif
     if(!strcmp(name,"reverse-early") || !strcmp(name,"reverse-during")) {
         before_issue=!strcmp(name,"reverse-early");
         during_issue=!before_issue;
@@ -147,6 +157,9 @@ bool hi3372_peer_iso_paths_current(uint32_t gen,uint16_t conn,uint8_t set,uint8_
 {
     assert(gen==9 && conn==12 && set==8 && !slot && path_opened && !path_closed);
     *member=0xa2;
+#ifdef HI3372_MEDIA_RESTART
+    if(stats.stopped && testing("changed"))*member=0xa3;
+#endif
 #ifdef HI3372_NATIVE_MEDIA
     if(mode>=START_FRESH && starts) {
         ++path_rechecks;
@@ -404,6 +417,9 @@ int main(void)
         mode=scenario;calls=0;
         hi3372_peer_run_open(9,2,12);
 #ifdef HI3372_NATIVE_MEDIA
+#ifdef HI3372_MEDIA_RESTART
+        if(restart_scenario)return verify_restart();
+#endif
         if(before_issue) {
             assert(reverse_received && !methods.started && !methods.begin_us && calls==2);
             assert(methods.start.call_rc==UINT32_MAX && !methods.start.responses && !posted && !taken);

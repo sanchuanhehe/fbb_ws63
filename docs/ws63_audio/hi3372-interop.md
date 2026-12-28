@@ -13024,3 +13024,19 @@ ctest --test-dir "$t" -R '^query_(media|restart)_' --output-on-failure
 的 control.log、qclang-lsan.log、qgcc-test.log，保留首次链接缺少发送符号
 及 LSan 失败记录。方格接收单元只链接其使用的区段。
 原生交互有夹具，模拟 TX 超时仅用于回收。尚未在 SDK 启用或验证两板。
+
+方格接续 8e97f4678 和 deeccd3ff。在同一 AS 任务内，正常停止且双方
+确认后才检查成员、两方向路径、在途借用和累计完成，随后下发第二次
+标准音频 START。STOP 后没有重新 OPEN、配组、注册或复位 PSN。
+第一窗保留完整的统计、方法、四个边界和 400 ms 先收记录，不再分配 PCM 池。
+G 发送 DLI PSN 为 0–299 和 300–599。每窗内容按本窗帧号推进，第二窗
+两向起始样本各加 4，避免第一窗旧载荷冒充新帧。此差别仅在测试向量。
+T 的原生事件号和 G 的 DLI PSN 仍是不同作用域。
+
+离线脚本 check_peer_control.sh 的九个新增场景覆盖正常、旧 PSN、对端任一
+STOP 缺回执、路径变化、旧控制、发送未静止、二次 START 无回执、反向
+应答失败。正常及旧帧场景各模拟两次 300 帧，单次建组和终态清退，
+首窗不声明 retired。保留首次掩码宽度编译错误与模拟 STOP 回执零耗时
+导致的时间等值失败，夹具显式推进 1 ms。见 hi3372-same-member-host-20261228/
+下的 g-duplex*.log、restart-full.bin 和 restart-old.bin。原厂建链、
+发送完成与对端 SSAP 是夹具，尚无板端再启结果。

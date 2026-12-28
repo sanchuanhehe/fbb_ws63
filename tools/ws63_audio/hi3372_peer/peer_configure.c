@@ -78,6 +78,9 @@ static struct {
     uint64_t begin_us,first_end_us,fresh_us,end_us;
 } methods __asm__("hi3372_media_methods") __attribute__((used));
 _Static_assert(sizeof(methods)==144,"AS media methods v2 receipt ABI");
+#ifdef HI3372_MEDIA_RESTART
+static __typeof__(methods) first_methods __asm__("hi3372_first_media_methods") __attribute__((used));
+#endif
 /* One OPEN per boot. Keep the actual local cancellation result outside
  * the pinned method receipts. A member DOWN alone is not CM disconnect. */
 static bool lost_paths_cancelled;
@@ -442,6 +445,12 @@ static bool start_issue_locked(channel_method_result *result,uint64_t now)
        result->call_rc!=UINT32_MAX || result->responses ||
        !hi3372_local_start_member_locked(gen,conn,&member))return false;
     if(result==&methods.start && !methods.begin_us) {
+#ifdef HI3372_MEDIA_RESTART
+        if(first_methods.armed) {
+            if(first_methods.member!=member || now<=first_methods.end_us ||
+               !hi3372_control_media_restart_locked(gen,conn,now))return false;
+        } else
+#endif
         if(!hi3372_control_media_start_locked(gen,conn,now,false))return false;
         methods.begin_us=now;
         methods.member=member;
@@ -558,6 +567,51 @@ static bool start_source(uint32_t gen,uint16_t conn)
     return denied && hi3372_local_recheck_paths(gen,conn,methods.member) &&
            channel_method(AUDIO_AS_START,&methods.fresh);
 }
+
+static bool run_started_window(uint32_t gen,uint8_t client,uint16_t conn)
+{
+    methods.started=hi3372_local_source_started(gen,conn);
+    if(methods.started)methods.ran=hi3372_local_duplex(gen,conn);
+    hi3372_local_sample(gen,conn,MEDIA_DUPLEX_EXIT);
+    methods.stopped=methods.started && hi3372_local_stop(gen,conn);
+    hi3372_local_sample(gen,conn,MEDIA_LOCAL_STOP_EXIT);
+    methods.remote_stop=channel_method(AUDIO_AS_STOP,&methods.stop);
+    hi3372_local_sample(gen,conn,MEDIA_PEER_STOP_EXIT);
+    if(methods.stopped && methods.remote_stop)return true;
+    /* A missing STOP reply cannot authorize releasing an active member. */
+    unsigned key=osal_irq_lock();
+    if(record.generation==gen && record.conn==conn && record.client==client &&
+       record.phase==CONFIGURED && !channel_record.invalid)
+        lost_paths_cancelled=hi3372_peer_media_cancel_lost_locked(gen,conn,!record.active);
+    osal_irq_restore(key);
+    methods.closed=hi3372_control_media_cancel(gen,conn);
+    return false;
+}
+
+#ifdef HI3372_MEDIA_RESTART
+static bool restart_source(uint32_t gen,uint8_t client,uint16_t conn)
+{
+    unsigned key=osal_irq_lock();
+    bool stopped=methods.armed && methods.started && methods.ran && methods.stopped &&
+        methods.remote_stop && !methods.closed && !first_methods.armed &&
+        !channel_record.pending && !channel_record.invalid && !channel_record.released &&
+        !channel_record.member_retired && hi3372_configure_link_locked(gen,client,conn);
+    osal_irq_restore(key);
+    if(!stopped || !hi3372_local_rearm(gen,conn,methods.member))return false;
+    /* No pending method. The AS task owns both records. Reverse requests
+     * keep their original server and request-ID watermark. */
+    first_methods=methods;
+    memset(&methods,0,sizeof(methods));
+    methods.magic=first_methods.magic;
+    methods.version=first_methods.version;
+    methods.size=sizeof(methods);
+    methods.generation=gen;
+    methods.conn=conn;
+    methods.armed=1;
+    methods.start.call_rc=methods.stop.call_rc=methods.fresh.call_rc=UINT32_MAX;
+    return channel_method(AUDIO_AS_START,&methods.start); /* never retry the second START */
+}
+#endif
 #endif
 
 void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
@@ -612,26 +666,18 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
         }
 #ifdef HI3372_NATIVE_MEDIA
         else if(!channel_record.invalid && start_source(gen,conn)) {
-            methods.started=hi3372_local_source_started(gen,conn);
-            if(methods.started)methods.ran=hi3372_local_duplex(gen,conn);
-            hi3372_local_sample(gen,conn,MEDIA_DUPLEX_EXIT);
-            /* No new TX after the absolute window. Drain the local tail
-             * before waiting on the peer. A STOP timeout keeps ownership. */
-            methods.stopped=methods.started && hi3372_local_stop(gen,conn);
-            hi3372_local_sample(gen,conn,MEDIA_LOCAL_STOP_EXIT);
-            methods.remote_stop=channel_method(AUDIO_AS_STOP,&methods.stop);
-            hi3372_local_sample(gen,conn,MEDIA_PEER_STOP_EXIT);
-            if(!methods.stopped || !methods.remote_stop) {
-                /* Only the matching CM disconnect clears active after CONFIGURE.
-                 * A missing STOP reply alone says nothing about link loss. */
+            if(!run_started_window(gen,client,conn))return;
+#ifdef HI3372_MEDIA_RESTART
+            if(!restart_source(gen,client,conn)) {
+                /* Old borrows or ambiguous remote state stay quarantined. */
                 key=osal_irq_lock();
-                if(record.generation==gen && record.conn==conn && record.client==client &&
-                   record.phase==CONFIGURED && !channel_record.invalid)
-                    lost_paths_cancelled=hi3372_peer_media_cancel_lost_locked(gen,conn,!record.active);
+                ++channel_record.invalid;
                 osal_irq_restore(key);
                 methods.closed=hi3372_control_media_cancel(gen,conn);
                 return;
             }
+            if(!run_started_window(gen,client,conn))return;
+#endif
         }
 #endif
 #else

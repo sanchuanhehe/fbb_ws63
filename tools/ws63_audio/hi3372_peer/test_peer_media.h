@@ -35,6 +35,31 @@ bool hi3372_control_media_start_locked(uint32_t gen,uint16_t conn,uint64_t now,b
     assert(now && fresh==!!methods.begin_us);
     return hi3372_control_media_pristine_locked(gen,conn);
 }
+#ifdef HI3372_MEDIA_RESTART
+/* The real control task and installation gates have independent tests. */
+static unsigned rearm_attempts, second_issued;
+bool hi3372_peer_media_restart_locked(uint32_t gen,uint16_t conn,uint16_t member,
+    uint32_t accepted,uint32_t credit)
+{
+    assert(gen==9 && conn==12 && member==0xa2 && !rearm_attempts++);
+    assert(taken==1 && posted && !path_closed && stats.stopped && methods.remote_stop);
+    assert(accepted==FRAMES && credit==2 && hi3372_pcm_sdu_idle(gen));
+    hi3372_local_tx_mask bits={0};
+    memcpy(bits,stats.tx,sizeof(stats.tx));
+    assert(hi3372_local_fault_tx_matches_locked(&bits));
+    bits[WORDS]=1;
+    assert(!hi3372_local_fault_tx_matches_locked(&bits));
+    return !testing("credit");
+}
+bool hi3372_control_media_restart_locked(uint32_t gen,uint16_t conn,uint64_t now)
+{
+    assert(now>first_methods.end_us && !second_issued++ && rearm_attempts==1);
+    assert(first_methods.remote_stop && first_stats.stopped && !stats.generation &&
+           gen==9 && conn==12 && session.owner.associated==3 && !session.owner.streaming);
+    assert(!endpoint.next && !endpoint.high && !endpoint.due && hi3372_pcm_sdu_idle(gen));
+    return !testing("stale");
+}
+#endif
 static void start_callback(void)
 {
     assert(!dispatching && starts>=1 && starts<=2 && channel_record.pending==AUDIO_AS_START);
@@ -74,7 +99,20 @@ bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member
     uint32_t accepted,uint32_t initial,uint32_t *observed)
 {
     assert(gen==9 && conn==12 && member==0xa2 && initial==2 && observed);
-    assert(accepted==stats.accepted && !member_down && !path_closed);
+    assert(!member_down && !path_closed);
+#ifdef HI3372_MEDIA_RESTART
+    assert(accepted==stats.accepted+first_stats.accepted);
+    if(first_stats.stopped) {
+        hi3372_local_tx_mask bits;
+        memcpy(bits,first_stats.tx,sizeof(stats.tx));
+        memcpy(bits+WORDS,stats.tx,sizeof(stats.tx));
+        assert(hi3372_local_fault_tx_matches_locked(&bits));
+        bits[0]^=1;
+        assert(!hi3372_local_fault_tx_matches_locked(&bits));
+    }
+#else
+    assert(accepted==stats.accepted);
+#endif
     *observed=gle_tx_icb_data_num_get();
     if(mode==36 || (mode==37 && tick-stats.source_end<120000))return false;
     if(stop_case>=DRAIN_BEFORE)
@@ -152,17 +190,17 @@ static void finish_free(void)
 }
 static void make_inbound(uint32_t index,uint8_t raw[332])
 {
-    uint16_t psn=(uint16_t)(65534+index);
+    uint16_t psn=(uint16_t)(65534+index+PSN_OFFSET);
     const uint8_t header[]={72,1,0,0,0xa2,0,68,1,(uint8_t)psn,(uint8_t)(psn>>8),64,1};
     memcpy(raw,header,sizeof(header));
     assert(audio_pcm_generate_frame(&session.owner.ap[1].format,AUDIO_PCM_RAMP,0,
-        0x8002+index*160,raw+12,320)==AUDIO_OK);
+        0x8002+WINDOW_OFFSET+index*160,raw+12,320)==AUDIO_OK);
 }
 static void inbound_pcm(uint32_t index,uint16_t delta)
 {
     uint8_t raw[332];
     make_inbound(index,raw);
-    uint16_t psn=(uint16_t)(65534+index+delta);
+    uint16_t psn=(uint16_t)(65534+index+delta+PSN_OFFSET);
     raw[8]=(uint8_t)psn;
     raw[9]=(uint8_t)(psn>>8);
     __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
@@ -195,6 +233,17 @@ unsigned long osal_msleep(unsigned ms)
 #ifdef HI3372_RX_LEAD
     if(lead.magic && !lead.opened && tick>lead.begin && tick<=lead.due) {
         assert(!stats.generated && !stats.accepted && posted);
+#ifdef HI3372_MEDIA_RESTART
+        if(testing("old") && second_issued && tick-lead.begin==1000) {
+            uint8_t old[332];
+            make_inbound(0,old);
+            old[8]=0;old[9]=0; /* PSN 0 belongs to the first window */
+            assert(audio_pcm_generate_frame(&session.owner.ap[1].format,AUDIO_PCM_RAMP,0,
+                0x8002+2*160,old+12,320)==AUDIO_OK);
+            __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,old);
+            assert(!stats.callbacks && !endpoint.due);
+        }
+#endif
         if(mode==20 && !sink_clock_case() && (tick-lead.begin)%PERIOD_US==1000)
             inbound_pcm((tick-lead.begin)/PERIOD_US,0);
         if(mode==31 && auth_ok && !sink_loss) {
@@ -235,6 +284,13 @@ bool hi3372_control_media_arm(uint32_t gen,uint16_t conn,uint32_t ms)
 { return gen==9 && conn==12 && ms==2000; }
 bool hi3372_control_media_take(uint32_t gen,uint16_t conn,hi3372_media_request *r)
 {
+#ifdef HI3372_MEDIA_RESTART
+    if(second_issued && taken==1) {
+        *r=(hi3372_media_request){gen,2,conn,27,7,3,{3,1,2}};
+        ++taken;
+        return true;
+    }
+#endif
     if(taken || mode==21)return false;
     if(mode==32) {
         uint8_t early[]={2,0,0,0,0xa2,0};
@@ -245,6 +301,15 @@ bool hi3372_control_media_take(uint32_t gen,uint16_t conn,hi3372_media_request *
 }
 bool hi3372_control_media_finish(const hi3372_media_request *r,bool ok)
 {
+#ifdef HI3372_MEDIA_RESTART
+    if(second_issued) {
+        assert(r->request_id==7 && r->token==2 && ok && posted && stats.bound);
+        /* Same member, gate still closed until the real response returns. */
+        inbound_pcm(0,0);
+        assert(freed==301 && !stats.callbacks && !endpoint.due);
+        return !testing("reply");
+    }
+#endif
     assert(r->request_id==6 && r->token==1);
     assert(ok==(mode!=22 && mode!=29));
     if(pending_icb) {
@@ -307,8 +372,8 @@ uint32_t sle_iso_send_data(uint8_t type,uint8_t group,const struct hi3372_pcm_me
 {
     uint32_t index;
     assert(!type && group==8 && id->connection==12 && !id->member && s->size==320 && posted);
-    assert(audio_pcm_ramp_identify(&session.owner.ap[0].format,0x1001,s->pcm,s->size,&index)==AUDIO_OK);
-    assert(index==s->sequence && index<300);
+    assert(audio_pcm_ramp_identify(&session.owner.ap[0].format,0x1001+WINDOW_OFFSET,s->pcm,s->size,&index)==AUDIO_OK);
+    assert(index+PSN_OFFSET==s->sequence && index<300);
 #ifdef HI3372_RX_LEAD
     assert(lead.opened && tick>=lead.due && lead.observed==lead.due &&
            lead.due-lead.begin==400000 && stats.source_begin==lead.due);
@@ -360,6 +425,12 @@ static errcode_t method_media(uint8_t client,uint16_t conn,native_method *p)
     uint8_t response[]={AUDIO_AS_STOP,2,3,0,2,0};
     if(start) {
         assert(p->length==3 && !memcmp(p->value,(uint8_t[]){3,1,2},3));
+#ifdef HI3372_MEDIA_RESTART
+        if(second_issued) {
+            assert(calls==4 && path_opened==1 && !path_closed && members_started==1);
+            if(testing("silent"))return 0;
+        }
+#endif
         if(during_issue) {
             assert(methods.begin_us && !methods.start.responses && !methods.started);
             reverse_received=true;
@@ -393,6 +464,12 @@ static errcode_t method_media(uint8_t client,uint16_t conn,native_method *p)
         memcpy(response,(uint8_t[]){3,1,2,0},4);
     } else {
         assert(p->length==4 && !memcmp(p->value,(uint8_t[]){4,2,3,2},4));
+#ifdef HI3372_MEDIA_RESTART
+        if((testing("no-stop") && !second_issued) || (testing("no-final") && second_issued))return 0;
+        /* The AS fixture has no transport clock. Give each peer STOP reply
+         * a measured interval instead of making it coincident with TX end. */
+        tick+=1000;
+#endif
         /* Also release on the unpatched path, where local STOP skipped the
          * pending buffer and never waited. Peer STOP cannot cancel for it. */
         if(mode==34 && !freed)finish_free();
@@ -409,6 +486,56 @@ static errcode_t method_media(uint8_t client,uint16_t conn,native_method *p)
     return 0;
 }
 
+#ifdef HI3372_MEDIA_RESTART
+static int verify_restart(void)
+{
+    assert(members_started==1 && path_opened==1 && cancel_calls==1 && methods.closed);
+    if(testing("no-stop") || testing("changed") || testing("credit") || testing("stale") ||
+       testing("silent") || testing("no-final")) {
+        assert(!path_closed && !channel_record.released && !members_retired && !proof.retired);
+        assert(!stats.retired && !first_stats.retired && hi3372_pcm_sdu_idle(9));
+        assert(calls==(testing("no-final")?5u:testing("silent")?4u:3u));
+        assert(rearm_attempts==(!testing("changed") && !testing("no-stop")));
+        assert(second_issued==(testing("silent") || testing("stale") || testing("no-final")));
+        assert(channel_record.invalid==(!testing("no-stop") && !testing("no-final")));
+        return 0;
+    }
+    assert(calls==6 && members_retired==1 && path_closed==1 && !channel_record.invalid);
+    assert(channel_record.released && proof.retired && !session.owner.active);
+    assert(rearm_attempts==1 && second_issued==1 && !hi3372_local_rearm(9,12,0xa2));
+    assert(first_methods.started && first_methods.ran && first_methods.stopped && first_methods.remote_stop);
+    assert(methods.started && methods.stopped && methods.remote_stop && !first_methods.closed);
+    assert(first_stats.bound && first_stats.stopped && !first_stats.retired && !first_stats.final_credit);
+    assert(first_stats.valid==300 && first_stats.consumed==300 && first_stats.counts.delivered==300);
+    assert(first_stats.dli[0]==65534 && first_stats.dli[299]==297);
+    assert(first_stats.stop_credit==2 && first_stats.accepted==300 && first_stats.source_end<methods.begin_us);
+    assert(stats.bound && stats.stopped && stats.retired && stats.final_credit==2 && stats.stop_credit==2);
+    assert(!hi3372_pcm_sdu_idle(9) && !stats.cancelled && !stats.zeros && !stats.invalid);
+    if(testing("reply")) {
+        assert(!methods.ran && !stats.reply && !stats.generated && !stats.callbacks && freed==301);
+        return 0;
+    }
+    assert(testing("full") || testing("old"));
+    assert(methods.ran && stats.valid==300 && stats.before_start==1 && stats.consumed==300);
+    assert(stats.accepted==300 && stats.dli[0]==298 && stats.dli[299]==597);
+    assert(stats.counts.delivered==600 && stats.counts.stale==testing("old"));
+    assert(freed==601u+testing("old") && first_stats.last_consume<stats.first_callback);
+    assert(first_stats.source_end-first_stats.source_begin==3000000 &&
+           stats.source_end-stats.source_begin==3000000);
+    assert(first_boundary.sample[3].icb.counts.delivered==300 &&
+           boundary.sample[3].icb.counts.delivered==600);
+    assert(first_lead.opened && lead.opened && first_lead.due<lead.begin);
+    assert(fwrite(&first_stats,1,sizeof(first_stats),stdout)==sizeof(first_stats));
+    assert(fwrite(&stats,1,sizeof(stats),stdout)==sizeof(stats));
+    assert(fwrite(&first_methods,1,sizeof(first_methods),stdout)==sizeof(first_methods));
+    assert(fwrite(&methods,1,sizeof(methods),stdout)==sizeof(methods));
+    assert(fwrite(&first_boundary,1,sizeof(first_boundary),stdout)==sizeof(first_boundary));
+    assert(fwrite(&boundary,1,sizeof(boundary),stdout)==sizeof(boundary));
+    assert(fwrite(&first_lead,1,sizeof(first_lead),stdout)==sizeof(first_lead));
+    assert(fwrite(&lead,1,sizeof(lead),stdout)==sizeof(lead));
+    return 0;
+}
+#endif
 static void check_fault_quiet(bool expected)
 {
     uint32_t tx=UINT32_MAX,credit=UINT32_MAX;
@@ -465,8 +592,8 @@ static void exercise_fault_quiet(void)
         check_fault_quiet(false);
         stats.source_end=end;
         check_fault_quiet(true);
-        uint32_t copy[WORDS];
-        memcpy(copy,stats.tx,sizeof(copy));
+        hi3372_local_tx_mask copy={0};
+        memcpy(copy,stats.tx,sizeof(stats.tx));
         unsigned lock=osal_irq_lock();
         assert(hi3372_local_fault_tx_matches_locked(&copy));
         assert(!hi3372_local_fault_tx_matches_locked(NULL));

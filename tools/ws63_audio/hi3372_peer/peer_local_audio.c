@@ -235,6 +235,12 @@ _Static_assert(sizeof(stats)==960 && offsetof(__typeof__(stats),before_start)==9
 #ifdef HI3372_MEDIA_RESTART
 /* Per-window results only. PCM ownership and all SDK ledgers stay in place. */
 static __typeof__(stats) first_stats __asm__("hi3372_first_media_record") __attribute__((used));
+static uint32_t first_stop_epoch;
+#define WINDOW_OFFSET (first_stop_epoch ? 4u : 0u)
+#define PSN_OFFSET (first_stop_epoch ? FRAMES : 0u)
+#else
+#define WINDOW_OFFSET 0u
+#define PSN_OFFSET 0u
 #endif
 
 /* Separate from the v1 final counters. A STOP error or a lost parent must
@@ -249,6 +255,9 @@ static struct {
     media_sample sample[MEDIA_PEER_STOP_EXIT];
 } boundary __asm__("hi3372_media_boundary") __attribute__((used));
 _Static_assert(sizeof(media_sample)==128 && sizeof(boundary)==544, "media boundary ABI");
+#ifdef HI3372_MEDIA_RESTART
+static __typeof__(boundary) first_boundary __asm__("hi3372_first_media_boundary") __attribute__((used));
+#endif
 
 void hi3372_local_sample(uint32_t gen,uint16_t conn,enum hi3372_media_phase phase)
 {
@@ -344,7 +353,7 @@ static bool receive_pcm(uint32_t gen,uint16_t psn,const uint8_t *pcm,uint16_t n)
     uint64_t now=hi3372_media_now_us();
     uint32_t i=0;
     bool identified=now && n==PCM_SIZE &&
-        audio_pcm_ramp_identify(&session.owner.ap[1].format,0x8002u,pcm,n,&i)==AUDIO_OK && i<FRAMES;
+        audio_pcm_ramp_identify(&session.owner.ap[1].format,0x8002u+WINDOW_OFFSET,pcm,n,&i)==AUDIO_OK && i<FRAMES;
     /* The RX-lead reader sees either the previous whole decision or this
      * callback with its classification. The payload check stays outside. */
     unsigned k=osal_irq_lock();
@@ -416,7 +425,7 @@ static sink_result consume(uint64_t now,bool draining)
     if(checking) {
         memcpy(endpoint.output,s->pcm,PCM_SIZE);
         uint32_t frame;
-        verified=audio_pcm_ramp_identify(&session.owner.ap[1].format,0x8002u,endpoint.output,
+        verified=audio_pcm_ramp_identify(&session.owner.ap[1].format,0x8002u+WINDOW_OFFSET,endpoint.output,
             PCM_SIZE,&frame)==AUDIO_OK && i==frame;
     }
     const uint64_t at=hi3372_media_now_us();
@@ -483,7 +492,12 @@ static bool accept_sink(uint32_t gen,uint16_t conn)
             return false;
         }
         hi3372_pcm_config_route r=route(LOCAL_SINK);
-        audio_result rc=hi3372_pcm_media_sink_start(&r,gen,session.work.epoch,
+        audio_result rc=
+#ifdef HI3372_MEDIA_RESTART
+            first_stop_epoch?hi3372_pcm_media_sink_restart(&r,gen,session.work.epoch,
+                first_stop_epoch,current(gen,conn),rx,receive_pcm):
+#endif
+            hi3372_pcm_media_sink_start(&r,gen,session.work.epoch,
             current(gen,conn),rx,receive_pcm);
         stats.bound=rc==AUDIO_OK;
         bool sent=hi3372_control_media_finish(&req,stats.bound!=0);
@@ -517,6 +531,9 @@ static struct {
     uint32_t callbacks,valid,consumed,opened;
 } lead __asm__("hi3372_rx_lead") __attribute__((used));
 _Static_assert(sizeof(lead)==64,"RX lead evidence ABI");
+#ifdef HI3372_MEDIA_RESTART
+static __typeof__(lead) first_lead __asm__("hi3372_first_rx_lead") __attribute__((used));
+#endif
 #ifdef HI3372_CHECK_GROUP_INSTALL
 #include "peer_install_check.h"
 #endif
@@ -590,14 +607,14 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
             stats.expired+=index-i;
             i=index+1;
             if(audio_pcm_generate_frame(&session.owner.ap[0].format,AUDIO_PCM_RAMP,0,
-                0x1001u+index*160u,endpoint.tx,PCM_SIZE)!=AUDIO_OK)break;
+                0x1001u+WINDOW_OFFSET+index*160u,endpoint.tx,PCM_SIZE)!=AUDIO_OK)break;
             uint64_t generated=hi3372_media_now_us();
             if(generated<now)break;
             if(!stats.generated++)stats.first_generated=generated;
             stats.last_generated=generated;
             if(generated-base>=i*PERIOD_US) { ++stats.expired;continue; }
             struct hi3372_pcm_tx_receipt ack=hi3372_pcm_media_submit(&r,gen,current(gen,conn),
-                tx,(uint16_t)index,endpoint.tx,PCM_SIZE);
+                tx,(uint16_t)(PSN_OFFSET+index),endpoint.tx,PCM_SIZE);
             if(ack.accepted) {
                 ++stats.accepted;
                 (void)mark(stats.tx,index);
@@ -646,6 +663,61 @@ static bool finish_stop(uint32_t gen,uint32_t epoch,uint8_t mask,audio_result re
     return audio_as_owner_channel_finish(owner,gen,epoch,result)==result;
 }
 
+#ifdef HI3372_MEDIA_RESTART
+/* One task owns the AS operation and both source windows. The ICB task may
+ * still retire rejected, post-STOP packets. It must not own a PCM borrow. */
+bool hi3372_local_rearm(uint32_t gen,uint16_t conn,uint32_t member)
+{
+    const audio_as_owner *o=&session.owner;
+    if(osal_in_interrupt() || first_stop_epoch || !stats.stopped || stats.retired || stats.fault ||
+       !stats.linked || !stats.bound || !stats.reply || stats.streaming!=BOTH ||
+       stats.generation!=gen || stats.conn!=conn || stats.member!=member ||
+       !stats.accepted || stats.accepted>stats.generated || stats.generated>FRAMES ||
+       !stats.source_begin || stats.source_end<stats.source_begin || stats.cancelled ||
+       !stats.initial_credit || stats.stop_credit!=stats.initial_credit || fault_stop_finished ||
+       !o->active || o->generation!=gen || o->dispatching || o->inflight || o->queued ||
+       o->associated!=BOTH || o->streaming || o->media_enabled || o->channel_fault ||
+       !o->completed_epoch || o->completed_epoch==UINT32_MAX || o->completed_result!=AUDIO_OK ||
+       o->completed_epoch!=o->operation_epoch || o->completed_epoch!=session.work.epoch ||
+       session.work.generation!=gen || session.work.opcode!=AUDIO_AS_STOP || session.work.mask!=BOTH ||
+       !hi3372_local_recheck_paths(gen,conn,member))return false;
+    for(unsigned i=0;i<AUDIO_RX_SLOTS;++i)
+        if(endpoint.slot[i].state)return false;
+    struct hi3372_icb_sample icb;
+    unsigned k=osal_irq_lock();
+    hi3372_pcm_sdu_sample_locked(&icb);
+    bool quiet=icb.generation==gen && icb.member==member && icb.stopping && !icb.in_flight &&
+        !icb.overflow && media_live_locked(gen,conn) &&
+        hi3372_peer_media_restart_locked(gen,conn,proof.member,stats.accepted,stats.initial_credit);
+    osal_irq_restore(k);
+    /* The ledger edge is irreversible. A subsequent failure retains the
+     * stopped owner; never close the path here or reset member credits. */
+    if(!quiet || audio_as_owner_media_backend(&session.owner,gen,1)!=AUDIO_OK)return false;
+    first_stats=stats;
+    first_stats.counts=icb.counts;
+    first_boundary=boundary;
+    first_stop_epoch=o->completed_epoch;
+    memset(&stats,0,sizeof(stats));
+    memset(&boundary,0,sizeof(boundary));
+#ifdef HI3372_RX_LEAD
+    first_lead=lead;
+    memset(&lead,0,sizeof(lead));
+#endif
+    endpoint.next=endpoint.high=0;
+    endpoint.due=0;
+    return true;
+}
+#endif
+
+static inline uint32_t source_accepted(void)
+{
+#ifdef HI3372_MEDIA_RESTART
+    return stats.accepted+first_stats.accepted;
+#else
+    return stats.accepted;
+#endif
+}
+
 bool hi3372_local_stop(uint32_t gen,uint16_t conn)
 {
     if(osal_in_interrupt() || !gen || !stats.linked || stats.retired || stats.stopped || stats.fault ||
@@ -673,7 +745,7 @@ bool hi3372_local_stop(uint32_t gen,uint16_t conn)
         if(sink==SINK_EMPTY) {
             unsigned key=osal_irq_lock();
             bool drained=media_live_locked(gen,conn) && hi3372_peer_media_drained_locked(
-                gen,conn,stats.member,stats.accepted,stats.initial_credit,&stats.stop_credit);
+                gen,conn,stats.member,source_accepted(),stats.initial_credit,&stats.stop_credit);
             osal_irq_restore(key);
             if(!drained) {
                 osal_msleep(1);
@@ -747,7 +819,7 @@ bool hi3372_local_fault_quiet_locked(uint32_t gen,uint16_t conn,uint16_t member,
     if(icb.generation!=gen || icb.member!=member || !icb.stopping || icb.in_flight)return false;
     for(unsigned i=0;i<AUDIO_RX_SLOTS;++i)
         if(endpoint.slot[i].state)return false;
-    *accepted=stats.accepted;
+    *accepted=source_accepted();
     *initial_credit=stats.initial_credit;
     return true;
 }
@@ -771,7 +843,11 @@ bool hi3372_local_fault_tx_matches_locked(const hi3372_local_tx_mask *bits)
 bool hi3372_local_quiet(uint32_t gen,uint16_t conn)
 {
     if(stats.linked && (gen!=stats.generation || conn!=stats.conn || !stats.stopped))return false;
-    if(stats.bound && (!hi3372_pcm_sdu_counts(gen,&stats.counts) || !hi3372_pcm_sdu_retired(gen)))return false;
+    bool bound=stats.bound;
+#ifdef HI3372_MEDIA_RESTART
+    bound=bound || first_stats.bound;
+#endif
+    if(bound && (!hi3372_pcm_sdu_counts(gen,&stats.counts) || !hi3372_pcm_sdu_retired(gen)))return false;
     stats.final_credit=gle_tx_icb_data_num_get();
     stats.retired=stats.linked;
     return true;

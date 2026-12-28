@@ -68,6 +68,11 @@ media_flags=("${flags[@]}" -DHI3372_CONFIGURE_SINK -DHI3372_NATIVE_ISO_GROUP
     "$p/sdu/pcm_sdu.c" "$p/sdu/pcm_media.c")
 "${CC:-clang}" "${media_flags[@]}" -o "$out/native-media"
 "${CC:-clang}" "${media_flags[@]}" -DHI3372_RX_LEAD -o "$out/rx-lead"
+"${CC:-clang}" "${media_flags[@]}" -DHI3372_RX_LEAD -DHI3372_MEDIA_RESTART -o "$out/restart"
+for scenario in full old no-stop changed credit stale silent reply no-final; do
+    "$out/restart" "restart-$scenario" > "$out/restart-$scenario.bin"
+    echo "retained media $scenario PASS"
+done
 for scenario in reverse-early reverse-during path-remove path-cancel-failed path-rollback \
                 open-before open-at open-after stop-before stop-at stop-after stop-wake stop-back \
                 release-before release-at release-after stop-publish start-clock-back; do
