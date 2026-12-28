@@ -2,7 +2,16 @@
 # From fbb_ws63 root. Standalone build/archive only. No install, probe or UART.
 set -euo pipefail
 umask 077
-if (( $# != 2 )); then echo 'usage: build_ft2_g.sh NEW_SDK_ROOT FT2_COMMIT' >&2; exit 2; fi
+if (( $# < 2 || $# > 3 )); then echo 'usage: build_ft2_g.sh NEW_SDK_ROOT FT2_COMMIT [--first-phase]' >&2; exit 2; fi
+mode=p0
+extra=()
+headers=()
+if (( $# == 3 )); then
+    [[ $3 == --first-phase ]]
+    mode=phase
+    extra=("$3")
+    headers=(peer_first_phase.h)
+fi
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 f=tools/ws63_audio/hi3372_peer
 s=src/application/ws63/ws63_audio
@@ -28,24 +37,24 @@ trap 'rm -rf -- "$stage"' EXIT
     for i in peer_member_events.h peer_services.c peer_iso_group.c peer_iso_group.h \
         peer_install_check.h peer_configure.c peer_local_audio.c peer_local_audio.h \
         peer_source_identity.c peer_source_identity.h build.py flash_span.py fota.py \
-        sdu/pcm_media.c sdu/pcm_media.h sdu/pcm_sdu.c sdu/pcm_sdu.h sdu/check_link.py; do
+        sdu/pcm_media.c sdu/pcm_media.h sdu/pcm_sdu.c sdu/pcm_sdu.h sdu/check_link.py "${headers[@]}"; do
         git show "$rev:$f/$i" > "$stage/$f/$i"
         sha256sum "$stage/$f/$i"
     done
     sha256sum "$stage/$f/peer_connect.c" "$stage/$s/core/audio_pcm.c"
-    python3 -IB "$out/ft2_g_guard.py" prepare "$stage" "$out" > "$out/inputs.json"
+    python3 -IB "$out/ft2_g_guard.py" prepare "$stage" "$out" "$mode" > "$out/inputs.json"
     python3 -B "$stage/$f/build.py" "$sdk" "$out/bounded" \
         --native-label-control --target-309-address 026300000309 \
         --stock-acb-offset --stock-acb-offset-phase-control --stock-peer-schedule-control \
         --stock-peer-ft2-2m-p0 --host-sdu --peer-control --native-media --rx-lead \
         --tx-dispatch --retire-host-drop --check-group-install --member-clock \
-        --member-remote-features --media-restart --restart-queue --restart-slots -j8
+        --member-remote-features --media-restart --restart-queue --restart-slots "${extra[@]}" -j8
     python3 -B "$stage/$f/sdu/check_link.py" "$out/bounded/application.elf" "$llvm" \
         --native-media --first-tx --fault-group --tx-handoff --tx-dispatch \
         --retire-host-drop --media-restart --restart-queue --restart-slots \
-        --stock-peer-ft2-2m > "$out/second-audit.json"
+        --stock-peer-ft2-2m "${extra[@]}" > "$out/second-audit.json"
     cmp "$out/second-audit.json" "$out/bounded/dispatch-link.json"
-    python3 -IB "$out/ft2_g_guard.py" verified "$stage" "$out" > "$out/build-check.json"
+    python3 -IB "$out/ft2_g_guard.py" verified "$stage" "$out" "$mode" > "$out/build-check.json"
 } > "$out/bounded.log" 2>&1
 (cd "$out" && sha256sum source-commit build_ft2_g.sh ft2_g_guard.py inputs.json \
     bounded.log bounded/* second-audit.json build-check.json > SHA256SUMS && sha256sum -c --quiet SHA256SUMS)

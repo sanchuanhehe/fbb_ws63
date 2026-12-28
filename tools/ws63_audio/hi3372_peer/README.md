@@ -4953,3 +4953,14 @@ T 消费只有计数。独立读数不会签发再次运行、部署或通过整
 `bash tools/ws63_audio/hi3372_peer/test_ft2_g.sh` 用 clang 与 SDK 头运行主机夹具。
 F2P2 读数由 `ft2_sync64.read_sed` 联合 96 B、ISC1 与成员快照解码，须另给经
 B0 确认的实际 PID 才可确认匹配。以上不复位、不写板、不推断 RF。
+
+#### 方格源相位 PH01
+
+只在 P0 原有的独占 G、同成员两次 START 配置上加 `--first-phase`。
+本地建模使用 `bash tools/ws63_audio/hi3372_peer/test_first_phase.sh`（Clang、
+ASan/UBSan、模拟控制器、无 SDK 或设备）和 `test_ft2_g.sh`（另需原 SDK 头）。
+在仓库根目录用 `bash tools/ws63_audio/hi3372_peer/build_ft2_g.sh artifacts/ws63-audio/hi3372-ft2-phase-sdk-20261228 PHASE源码提交号 --first-phase`
+构建。输入要求已核实的同版 SDK、留存 RS01 归档和对应变更哈希。输出目录必须
+全新，包含输入、ELF、签名应用、链接审查及清单。脚本不访问板卡。旧 P0 原样
+复现仍使用 `cd351516b`，不加最后一个参数。PH01 的 536 B 快照附在同一
+AS 任务，另用 F2P2 观察同步字。四个原安装点和 RQ01 仍按旧门槛分别验收。

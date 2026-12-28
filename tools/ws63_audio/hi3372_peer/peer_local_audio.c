@@ -542,6 +542,9 @@ static __typeof__(lead) first_lead __asm__("hi3372_first_rx_lead") __attribute__
 #ifdef HI3372_CHECK_GROUP_INSTALL
 #include "peer_install_check.h"
 #endif
+#ifdef HI3372_FIRST_PHASE
+#include "peer_first_phase.h"
+#endif
 
 static bool serve_rx_first(uint32_t gen,uint16_t conn,uint64_t begin)
 {
@@ -592,6 +595,9 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
     hi3372_pcm_config_route r=route(LOCAL_SOURCE);
     uint64_t base=hi3372_media_now_us();
     if(!tx || !base)return false;
+#ifdef HI3372_FIRST_PHASE
+    if(!first_stop_epoch && !first_phase_origin(gen,conn,&base))return false;
+#endif
 #ifdef HI3372_RX_LEAD
     if(!serve_rx_first(gen,conn,base))return false;
     base=lead.due;
@@ -627,8 +633,23 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
             if(!stats.generated++)stats.first_generated=generated;
             stats.last_generated=generated;
             if(generated-base>=i*PERIOD_US) { ++stats.expired;continue; }
+#ifdef HI3372_FIRST_PHASE
+            phase_point *phase=phase_before(i,generated);
+            if(phase && (phase->submit<generated || phase->submit-base>=i*PERIOD_US)) {
+                ++stats.expired;
+                continue;
+            }
+#endif
             struct hi3372_pcm_tx_receipt ack=hi3372_pcm_media_submit(&r,gen,current(gen,conn),
                 tx,(uint16_t)(origin+index),endpoint.tx,PCM_SIZE);
+#ifdef HI3372_FIRST_PHASE
+            if(phase) {
+                phase->returned=hi3372_media_now_us();
+                phase->accepted=ack.accepted;
+                phase_snapshot(&phase->post);
+                phase->end=hi3372_media_now_us();
+            }
+#endif
             if(ack.accepted) {
                 ++stats.accepted;
                 (void)mark(stats.tx,index);

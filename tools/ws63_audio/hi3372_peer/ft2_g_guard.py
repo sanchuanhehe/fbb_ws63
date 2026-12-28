@@ -7,12 +7,19 @@ REF = Path('artifacts/ws63-audio/hi3372-restart-slots-sdk-20261228/bounded')
 SDK = Path('../hi3372/headset')
 PEER = Path('tools/ws63_audio/hi3372_peer')
 CORE = Path('src/application/ws63/ws63_audio')
-# Four reviewed changes from the retained-slot G. Only P0 is exposed by the driver.
+# Original P0 and the separately selected source phase driver share the PHY.
 CHANGED = {
     'build.py':'27508a82a221eedac3cecebad8805b6e5afb024fcadf5e7fd4e995c6b4a2b611',
     'peer_iso_group.c':'3f5d7c8f19405645bd15ac76a4b55f36857b671a37c8d841a7d31eecc265dab5',
     'peer_install_check.h':'f0d8141d3f305fd31ce0ca99f8240e4ee3cb5a68f80980b93bde35916ee23740',
     'sdu/check_link.py':'8ea5ecd7b3447c567eb6e631c97b591face53da898d63f449127a5ccc7a72719',
+}
+PHASE = CHANGED | {
+    'build.py':'1e8cca5e9f7161b5562cce00b3381bfc5edb708e1a9ac7eb06084f8b5df84a80',
+    'peer_install_check.h':'d43f18401c92faa4fcb37db988dfca93f73d900ff77589a8215373797dfd6072',
+    'peer_first_phase.h':'17b99171ecb129d4fb7fdcd30b1dd3fdf0e9d88d1eb8166c728a7f6ad582a2e6',
+    'peer_local_audio.c':'dd2ac479e534fd5002087df009d58aaec177bd6674facb9fbbef109f36c686d9',
+    'sdu/check_link.py':'fbbe5fb1d01683aa057abde14017dfb15c12c3f9b2c2355ac5f6c9657e7888ef',
 }
 def require(ok, name):
     if not ok:
@@ -28,7 +35,7 @@ def same(actual,expected):
         require(key in actual and key in expected and
                 json.dumps(actual[key],sort_keys=True)==json.dumps(expected[key],sort_keys=True),key)
 
-def inputs(stage):
+def inputs(stage,phase=False):
     check(REF/'manifest.json','d4465a0e38525d32454fa909648233a25d12820ed6b532c5913a41d56b8dbf9c')
     m=read(REF/'manifest.json')
     for name,d in m['sdk'].items():
@@ -41,14 +48,14 @@ def inputs(stage):
     for name,d in m['core_inputs'].items():
         check(stage/CORE/'core'/name,d)
     check(stage/CORE/'include/ws63_audio.h',m['public_header'])
-    m['overlay'].update(CHANGED)
+    m['overlay'].update(PHASE if phase else CHANGED)
     for name,d in m['overlay'].items():
         check(stage/PEER/name,d)
     # An additional RS01 shell overlay that is absent from the SDK manifest.
     check(stage/PEER/'peer_member_events.h','f655720f26494a1865d11351d985884e754aa57adc611e65c99781fe1ea75d75')
     return m
 
-def post(m,root):
+def post(m,root,phase=False):
     b=root/'bounded'
     report=read(b/'dispatch-link.json')
     audit=sha(b/'dispatch-link.json')
@@ -57,6 +64,7 @@ def post(m,root):
     prior=read(REF/'dispatch-link.json')
     sizes={k:v['size'] for k,v in prior['native_layout'].items()}
     sizes.update(hi3372_ft2_events=96,hi3372_ft2_sed=96)
+    if phase:sizes['hi3372_first_phase']=536
     same({k:v['size'] for k,v in report['native_layout'].items()},sizes)
     require(report['host_return']['sha256']==prior['host_return']['sha256'],'Host TX ownership')
     files={name:sha(b/name) for name in m['output']}
@@ -80,22 +88,28 @@ def post(m,root):
     m['ft2_events']=dict(version=1,bytes=96,diagnostic_only=True,symbol='hi3372_ft2_events',dli=[97,98])
     m['ft2_sed']=dict(version=1,bytes=96,points=4,symbol='hi3372_ft2_sed',
                        first_window_only=True,diagnostic_only=True)
+    if phase:
+        m['ft2_sed']['version']=2
+        m['first_phase']=dict(version=1,bytes=536,symbol='hi3372_first_phase',first_window_only=True,
+                              points=[1,9,250,270,290],lead_us=400000)
     same(read(b/'manifest.json'),m)
-    return dict(build_only=True,phy=m['stock_peer_phy_control'],changed=sorted(CHANGED),
+    return dict(build_only=True,phy=m['stock_peer_phy_control'],changed=sorted(PHASE if phase else CHANGED),
                 output=files,audit=audit,manifest=sha(b/'manifest.json'),signed=len(signed),
                 sectors=sectors,tail=r['tail_bytes'],fits_prior_span=sectors<=297,install_authorized=False)
 
 if __name__=='__main__':
-    mode,stage,root=sys.argv[1:]
+    mode,stage,root,*variant=sys.argv[1:]
+    require(variant in ([],['p0'],['phase']),'unrecognized G profile')
+    phase=variant==['phase']
     stage,root=Path(stage),Path(root)
-    m=inputs(stage)
+    m=inputs(stage,phase)
     description={key:m[key] for key in ('target','command','overlay','sdk','original_archives',
         'core_inputs','public_header','native_connection_header','native_discovery_header')}
     if mode=='prepare':
         value=description
     elif mode=='verified':
         same(read(root/'inputs.json'),description)
-        value=post(m,root)
+        value=post(m,root,phase)
     else:
         raise ValueError('mode')
     print(json.dumps(value,indent=2))
