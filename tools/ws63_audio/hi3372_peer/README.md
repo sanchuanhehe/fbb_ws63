@@ -3907,3 +3907,19 @@ python3 "$d/$p/build.py" ../hi3372/headset "$a/member-events-local-sdk" \
 ```
 
 新镜像受同一 296 扇区应用窗口约束。单独构建不会安排实板测试。
+
+`stock-native-media-member-events-309` 只允许上轮 MEDIA_STAGES 的完整 P2
+回执作为前像。在仓库根执行以下离线准备，输出安装包、回退包、整区
+预期值和扇区清单。依赖 Python 及同级 SDK 原厂打包器。prepare 不操作
+串口。apply 会占用方格 P2 并擦写 ACPU，附带 boot-out 时还会复位。
+不能把准备成功视为实装或允许复用活动资源。
+
+```bash
+a=artifacts/ws63-audio
+python3 tools/ws63_audio/hi3372_peer/loader_download.py \
+  "$a/hi3372-peer-profile-20261205/original-acpu/acpu-partition.bin" \
+  "$a/hi3372-member-events-sdk-20261228/controlled/application_signed.bin" \
+  --from-controller-group "$a/hi3372-media-boundary-sdk-20261217/locked/application_signed.bin" \
+  prepare ../hi3372/headset "$a/member-events-pack-check" \
+  --predecessor-readback "$a/hi3372-media-stages-20261217/flash3372/after.bin"
+```

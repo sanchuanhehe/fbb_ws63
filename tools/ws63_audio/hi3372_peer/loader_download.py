@@ -87,6 +87,13 @@ MEDIA_STAGES_ITEMS = {
                     transferred="e8a1f8d328e67d1dc038305fa0c87f6cd23251585a06ee684c47aa4f6dd20a72"),
     "restore": dict(fwpkg=PROTECTION_PACKAGES[PROTECTION_ZERO], transferred=PROTECTION_WINDOWS[PROTECTION_ZERO]),
 }
+MEMBER_EVENTS_RELEASE = "stock-native-media-member-events-309"
+MEMBER_EVENTS_ITEMS = {
+    "install": dict(fwpkg="ace54bea1718cb33d4fbd8300bbedfdb405a95f0f8af6920e123b334dac62b36",
+                    transferred="662cdc3b176142955022926f767a785470926c15ff1d1032ab64973fa514cd36"),
+    "restore": dict(MEDIA_STAGES_ITEMS["install"]),
+}
+MEDIA_STAGES_ARCHIVE = Path(__file__).resolve().parents[3] / "artifacts/ws63-audio/hi3372-media-stages-20261217"
 MEDIA_EXPANSIONS = {HOST_TAIL_SPAN: HOST_TAIL_RELEASE, HOST_START_SPAN: HOST_START_RELEASE,
                     GROUP_INSTALL_SPAN: GROUP_INSTALL_RELEASE, CCM_SELECTOR_SPAN: CCM_SELECTOR_RELEASE}
 PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN,
@@ -115,7 +122,8 @@ PINNED_MEDIA_SUCCESSORS = {"stock-native-media-icb-309": "stock-native-media-dow
                            MEMBER_CLOCK_RELEASE: MEMBER_HISTORY_RELEASE,
                            MEMBER_HISTORY_RELEASE: MEMBER_QUEUE_RELEASE,
                            MEMBER_QUEUE_RELEASE: MEMBER_AUTH_RELEASE,
-                           PROTECTION_ZERO: MEDIA_STAGES_RELEASE}
+                           PROTECTION_ZERO: MEDIA_STAGES_RELEASE,
+                           MEDIA_STAGES_RELEASE: MEMBER_EVENTS_RELEASE}
 MEDIA_SAME_WINDOW = {"stock-native-media-icb-309": "stock-native-media-309",
                      **{child: parent for parent, child in PINNED_MEDIA_SUCCESSORS.items()}}
 # After each expansion, require its entire readback for the next same-window
@@ -125,7 +133,8 @@ MEDIA_RESTORE_SPANS.update({HOST_TAIL_RELEASE: HOST_TAIL_SPAN, HOST_START_RELEAS
                             HOST_HANDOFF_RELEASE: HOST_START_SPAN, HOST_LEAD_RELEASE: HOST_START_SPAN,
                             HOST_DISPATCH_RELEASE: HOST_START_SPAN, GROUP_INSTALL_RELEASE: GROUP_INSTALL_SPAN,
                             MEMBER_CLOCK_RELEASE: GROUP_INSTALL_SPAN, MEMBER_HISTORY_RELEASE: GROUP_INSTALL_SPAN,
-                            MEMBER_QUEUE_RELEASE: GROUP_INSTALL_SPAN, PROTECTION_ZERO: CCM_SELECTOR_SPAN})
+                            MEMBER_QUEUE_RELEASE: GROUP_INSTALL_SPAN, PROTECTION_ZERO: CCM_SELECTOR_SPAN,
+                            MEDIA_STAGES_RELEASE: CCM_SELECTOR_SPAN})
 
 
 def controller_followup(profiles, candidate, predecessor=None):
@@ -133,7 +142,8 @@ def controller_followup(profiles, candidate, predecessor=None):
     for release, label in ((MEMBER_CLOCK_RELEASE, "member clock"), (MEMBER_HISTORY_RELEASE, "member history"),
                            (MEMBER_QUEUE_RELEASE, "member queue"), (MEMBER_AUTH_RELEASE, "member auth"),
                            (CCM_SELECTOR_RELEASE, "CCM selector"), (PROTECTION_ONE, "G1 parent"),
-                           (PROTECTION_ZERO, "G0 parent"), (MEDIA_STAGES_RELEASE, "media stages")):
+                           (PROTECTION_ZERO, "G0 parent"), (MEDIA_STAGES_RELEASE, "media stages"),
+                           (MEMBER_EVENTS_RELEASE, "member events")):
         if profiles.get(release, {}).get("signed_sha256") == digest:
             required(all(name == release or profile.get("signed_sha256") != digest
                          for name, profile in profiles.items()), f"ambiguous {label} signed release")
@@ -273,6 +283,9 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
     if name == MEDIA_STAGES_RELEASE:
         required(sha(before[len(candidate):]) == target["preserved_tail_sha256"],
                  "wrong G0 media stages tail")
+    if name == MEMBER_EVENTS_RELEASE:
+        required(sha(before[len(candidate):]) == target.get("preserved_tail_sha256"),
+                 "wrong member events inherited tail")
     if name in PINNED_MEDIA_SUCCESSORS.values():
         check_media_window(target["predecessor"], sha(before), sha(after), sha(candidate),
                            sha(predecessor), window - len(candidate), profiles)
@@ -323,6 +336,19 @@ def check_protection_readback(path, expected):
         check_readback(verify_export(path, START, CCM_SELECTOR_SPAN), expected, "parent diagnostic predecessor")
 
 
+def check_media_stages_readback(path, expected):
+    """Only the sealed MEDIA_STAGES installation may precede MEMBER_EVENTS."""
+    required(path is not None and path.absolute() == path.resolve() ==
+             MEDIA_STAGES_ARCHIVE / "flash3372/after.bin", "original media stages after.bin required")
+    seal = (MEDIA_STAGES_ARCHIVE / "SHA256SUMS").read_bytes()
+    required(sha(seal) == "bc94ad766bde16f1fb6d68893230617222e77c999a35300886301e2fa4b46fba",
+             "wrong media stages archive")
+    for name in ("before.bin", "before-extension.bin", "after.bin", "events.jsonl", "rx.uart", "tx.uart"):
+        entry = f"{sha(path.with_name(name).read_bytes())}  ./flash3372/{name}".encode()
+        required(entry in seal.splitlines(), "unsealed media stages receipt: " + name)
+    check_protection_readback(path, expected)
+
+
 def check_expanded_window(original, installed_sha, candidate_sha, predecessor_sha, tail):
     """Each pinned expansion inherits exactly one additional stock sector."""
     window = len(original)
@@ -356,6 +382,16 @@ def check_media_window(restore_target, before_sha, after_sha, candidate_sha, pre
                  "extra_sector" not in target and "parent_protection_mode" not in target and
                  "preserve_predecessor_window" not in target and tail == 1680,
                  "wrong G0 to media stages pair")
+    if restore_target == MEDIA_STAGES_RELEASE:
+        required(START == 0x2d000 and CCM_SELECTOR_SPAN == 296 * SECTOR and
+                 parent["signed_bytes"] == 1210736 and target["signed_bytes"] == 1211968 and
+                 predecessor_sha == "1b87eb542972af1442f8dfcee6f2d5314c694f2dc0e2e56a84e5cd1f876388d5" and
+                 candidate_sha == "37b3b44bf042a2d1f2be18b699c4a9a87e7664054220054d5a63a8a6c57ed623" and
+                 before_sha == MEMBER_EVENTS_ITEMS["restore"]["transferred"] and
+                 after_sha == MEMBER_EVENTS_ITEMS["install"]["transferred"] and tail == 448 and
+                 target.get("preserved_tail_sha256") == "ad948f3d279d42aeebf35cfdca0a9692de056c8286104fc0c96fc728f61a9c07"
+                 and not {"extra_sector", "parent_protection_mode", "preserve_predecessor_window"}.intersection(target),
+                 "wrong media stages to member events pair")
     required(restore_target == target["predecessor"] and
              candidate_sha == target["signed_sha256"] and
              predecessor_sha == parent["signed_sha256"] and
@@ -458,6 +494,8 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
         check_protection_packages(same_window_predecessor, result["items"])
     if same_window_predecessor == PROTECTION_ZERO:
         required(result["items"] == MEDIA_STAGES_ITEMS, "unexpected media stages install or restore FWPKG")
+    if same_window_predecessor == MEDIA_STAGES_RELEASE:
+        required(result["items"] == MEMBER_EVENTS_ITEMS, "unexpected member events install or restore FWPKG")
     (out / "manifest.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
@@ -617,6 +655,9 @@ def verify_package_manifest(result, original, action, packed, after, *, same_win
     if same_window_predecessor == PROTECTION_ZERO:
         required(action in ("install", "restore") and result["items"] == MEDIA_STAGES_ITEMS,
                  "wrong media stages install or restore FWPKG")
+    if same_window_predecessor == MEDIA_STAGES_RELEASE:
+        required(action in ("install", "restore") and result["items"] == MEMBER_EVENTS_ITEMS,
+                 "wrong member events install or restore FWPKG")
     if same_window_predecessor:
         required("pending_extension" not in result and result.get("restore_target") == same_window_predecessor,
                  "same-window release requires exact predecessor and no extension")
@@ -743,8 +784,11 @@ def main():
             same_window_predecessor = profile["predecessor"]
     parent_window = window if same_window_predecessor else PARENT_WINDOWS.get(window, SPAN)
     expanded = window > SPAN
-    needs_full_receipt = same_window_predecessor in PROTECTION_SUCCESSORS or same_window_predecessor == PROTECTION_ZERO
-    if needs_full_receipt:
+    needs_full_receipt = (same_window_predecessor in PROTECTION_SUCCESSORS or
+                          same_window_predecessor in (PROTECTION_ZERO, MEDIA_STAGES_RELEASE))
+    if same_window_predecessor == MEDIA_STAGES_RELEASE:
+        check_media_stages_readback(readback, original)
+    elif needs_full_receipt:
         check_protection_readback(readback, original)
     if args.command == "prepare":
         if args.predecessor_readback is not None and predecessor is None:

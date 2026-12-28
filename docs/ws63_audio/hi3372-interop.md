@@ -12264,3 +12264,11 @@ ELF ca7f32a8456458f6d06ec00d68d58e1ed00645a2975c9cf5c96c5291ad2c16cd。
 检查因本机缺 libasan 和 libubsan 未链接，未计通过。Python 首命令误用
 C 测试名，已换为 test_ccm_selector_g，host-peer.log 记录 148 项通过，
 仅含主机与离线验证。此时未部署新 G，未增加实板或 RF 轮次。
+
+b61edcd50 的受控版本仅沿用原 0x2d000 至 0x155000（不含末地址）
+ACPU 范围。见 `hi3372-member-loader-check-20261228`。原厂 CLI 两次
+prepare 输出逐字节相同，296 个扇区中 282 个内容变化，保留尾部 448 B。
+install 的 FWPKG 为 ace54bea1718cb33d4fbd8300bbedfdb405a95f0f8af6920e123b334dac62b36，
+restore 为 880965d994a5b27cbfcf05cd51c330dda995b3583d6292a5d1ecc848d56ac29d。
+新整区预期 662cdc3b176142955022926f767a785470926c15ff1d1032ab64973fa514cd36。
+旧安装包与恢复包相同。回归 78 项通过，传输夹具不代替实际 P2 往返。
