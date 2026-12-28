@@ -1824,3 +1824,26 @@ RX2 为 0。未证明连续无缺样或两板时钟偏差，禁止用窗口代�
 只读复核用 `python3 -B tools/ws63_audio/hi3372_peer/constant_map_witness.py`。
 首个离线失败见 offline-comparison.exit 与 .err，等价排程见
 constant-observation.json，唯一一次实际答复见 comparison.json。
+
+### 2026-12-28　仅重读 RECEIPT 的公开控制头和原生队首
+
+使用同一批 IQ 和原有位置，未重新搜索、发射或改变比较条件。归档
+`artifacts/ws63-audio/hi3372-receipt-public-edge-review-20261217`，按其
+README 从仓库根复核 references.sha256，check.py 和 check_code.py 的标准
+输出分别与 review.json 和 code.json 逐字节相同。目录清单 SHA256
+c50b255d97278e04428d61a1f37db942a3e388f803d26001d14303ae6d667a37。
+
+* 信号观测只覆盖每个已选视图开头的 736 扫，复用已核验的 T17。19 个有载
+  视图的 A3 均为 0x02880000，长度 324、SN/RSN 均 0。另有 9 个有起点的
+  空控制 0x4。28 个 CRC12 通过，未重算正文。15 个有载位置按原排程条件
+  分为 T 6 个、G 9 个，尚未证实无缺样。
+* 条件 G56、71、75、81、89、90、98、108、111 在 T 同号事件均为
+  0x8010、原长 324。G90 在 2438 MHz，第 24689851 扫，RX1 整包没有
+  触轨。不能用采集端削顶解释所有观察。这里 9 处的方向都与先前单次
+  设备内核对的 T17 相反。两端硬件唯一关联仍为 0。
+* 两轮 7 个拒收事件 START 仍见上一 TXPD，进入接收解析时 SED+22
+  已指向本笔，解析前后相同。合格空帧也能见旧队首。T42 和 T94 各自
+  同组归还两笔相同低七位。由此不能从队首或归还组单独锁定发射票。
+* RECEIPT 实装 309 的 0x34c4a2..ae 取掩码 0x3b3f。0x8010 和 0x8008
+  都在 0x34c576..58e 进入 othererr 和释放，跳过 0x34c562 取长与
+  0x34c572 内容处理。确认失败位置早于 Host。未确认实际 MIC 原因。

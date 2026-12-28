@@ -7064,3 +7064,11 @@ G 接受 66、T 接受 97，均无正式有效回调或消费。T 的 53 个 324
 source/ 为准，更正清单在 hi3372-public-long-setup-20261228/source-review.json，
 SHA256 d13df017c05d6a55e988a6e21c56827f0e5874846d41db1d998738509bc638ae。
 新驱动统一在编译前从归档源码和实际使用的 SDK 头取摘要。
+
+2026-12-28　方格 G／309 T 仍优先，目标未完成。309 固件 b96078bb6、部署
+920bd1237 单次签名烧录和 1671168 B 实读通过，短向量与 320 B 公开长向量均通过。
+详见 hi3372-interop.md 和 artifacts/ws63-audio/hi3372-public-long-309-20261228/
+verified.json。未启动方格，无新媒体或采样。重读 RECEIPT 的 E310 公开控制头，
+19 个带载视图归于 15 个位置，9 个条件 G 位置均遇 T 的 0x8010。原生先于
+Host 拒收，实包 MIC 与精确原因待证。保持两向正式回调为零的历史失败。
+见 coupler-rf-evidence.md。

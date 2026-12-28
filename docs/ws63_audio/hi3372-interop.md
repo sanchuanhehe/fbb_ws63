@@ -12044,3 +12044,36 @@ SHA256 c4a983ab65b908ab72b6b72ef508cb9d04c69c27028b3e3af6f04fb313fad246。
 镜像、FWPKG、链接检查及预期整区身份见同级 hi3372-public-long-setup-20261228/
 candidate.json。只读前像必须等于上轮回读。主核前后运行，核对唯一一次短与
 长自检结果、停止公告、解除公告及未连接的超时回调。零重试，不开 G 或 RF 窗口。
+
+#### 单板实测通过，未执行互联
+
+2026-12-28，运行工具 920bd1237，固件 b96078bb6。J-Link 23121309 一次安装，
+无重试。前后各 1671168 B AP1 实读，均记录主核运行。前像与 RECEIPT 逐字节
+相同。后像等于签名应用和 2368 B 全 FF，独立核对见 direct-check.json。
+
+|对象|SHA-256|
+|---|---|
+|前像|a74177ccdeede17cd26a1f2d8c2a7ef12377fa8446662b6dd6623357c0a9d24e|
+|ELF|37fc2d299b8edf7bf50ed4f162fadc02ac9308a71f8b5e2bac764750cabef274|
+|签名应用|471bf73804d03d56da7de6c89f4b1cad8efa2f7d36790faec5acf22f5a5d772d|
+|整区回读|8e3e851db190735275bf62b52317ec7c99928d812fe4ede9ff1f4525d2fafa20|
+|UART|70f3b5fc723bd88f6ae2e81750747e5d76a975fcd81027d4db8f4cd853f8b539|
+|23 项证据清单|867c301aca61bb0306d4a28f3a8469059faa35124afc81b6f84e4a375e832868|
+
+boot309/23121309.uart.bin 字节偏移 1789、1871、3850 分别出现短向量、
+长向量和 READY。各一次。短向量状态 3855，长向量状态 0、body/tag/body_sha/
+frame_sha/cleared/passed 全为 1，均在任务中。未见父连接、配对或业务。
+按冻结条件收到停止与移除公告及无对端的 stage 14 超时。方格保持上一轮故障
+隔离。本次源时长 0、IQ 0、同包关联 0。未启动新媒体窗口。
+
+```sh
+x=artifacts/ws63-audio/hi3372-public-long-309-20261228
+(cd "$x" && sha256sum --quiet -c SHA256SUMS)
+python3 -B tools/ws63_audio/hi3372_peer/deploy_309_public.py check | cmp - "$x/verified.json"
+```
+
+排除所测 309 独立 SDK 调用对该 320 B 公开输入的长度、标签和摘要处理错误。
+自检不经过无线加密引擎、不使用在役父链，不为历史 T17 补发票或改判
+unique_body。原生丢弃与 9 个 G 方向条件位置见 coupler-rf-evidence.md。
+下一步对照有载时的两端收发身份、事件基准、原厂状态与真实接收描述符。
+不改变计数、加密、MIC 或原判据。
