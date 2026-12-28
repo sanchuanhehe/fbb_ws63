@@ -3943,8 +3943,12 @@ python3 -B -m unittest test_member_events test_early_owner
 OpenOCD 和保留的封存资料。只允许固定的一轮。历史目录禁止重开。
 `member_window.py readback` 在 309 正常运行时通过 AP1 整区读取。
 生成的 g-install.sh 使用 HSLink 复位方格及 P2 原厂安装，烧写并回读应用。
-`media_observe.py idle` 与 `retired` 短暂停核后释放，前者限于首次启动
-退场后，后者要求完整观察期结束和 T 退出证据。`member_window.py ready`
+旧 `media_observe.py idle` 拒绝先读回 T 的顺序，已在接触探针前中止。
+`member_idle.py` 默认离线验证冻结清单、原失败及本次两板回执。仅在首次
+启动退场后使用 `member_idle.py --snapshot`，沿用原 48 项读取并释放主核，
+不得重复。核对应用区用 result.json 中的现场摘要，旧 snapshot 返回摘要中
+的 FULL 常量属于前一版。`media_observe.py retired` 要求完整观察期结束和
+T 退出证据，也会短暂停核和释放。`member_window.py ready`
 离线验证现场回执。`observe.sh` 复位两板并调用一次 E310 双路被动接收。
 `media_observe.py check` 和 `decode` 离线输出原始证据及错误。旧 RX_LABEL
 仅保留封存读回、校验及离线重放，旧烧写命令见当次快照。
