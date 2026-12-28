@@ -12400,3 +12400,13 @@ rf_import_ac2。只在父链原生任务完成回调内核对消费者、代次�
 `python3 -B tools/ws63_audio/hi3372_peer/rf_public_vector.py` 校验 17+4 与
 320+4 公开向量及两摘要。此项不涉及在线数据。实板分支、RF 同包、
 方格接收与两个方向的正式交付仍须分别验收。
+
+**首次构建与修正**  72f818db3 首次构建的
+`build-fangge-media-309-ac2-order-20261228-link-failure/build.log`
+第 406 行记录 ws63_crypto_task_ac2_delivery_locked 未定义。failed.ninja
+显示只有调用者收到开关，已在 component.cmake 的同一诊断分支加入定义者。
+第二次在 `hi3372-ac2-format-review-20261228/sdk-abi-failure.log`
+仅 done_native_layout 失败。对应 -abi-failure/linked.asm 的 0x27d192
+和 0x27d1de 改为调出至 word，导致完成函数内不再能直接核对 +52、+56。
+固定四字节读取为内联以保留原审计，未修改审计规则。两套编译器
+inline-test-{gcc,clang}.log 各 33/33 通过，两个失败构建均未部署。

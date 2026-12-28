@@ -33,7 +33,9 @@ static uint8_t mutating;
 static ws63_native_crypto_tasks_stats stats={.producer_tid=-1,.consumer_tid=-1};
 static void fault(void) {if(stats.faults!=UINT32_MAX)++stats.faults;}
 static void bump(uint32_t *p) {if(*p==UINT32_MAX)fault();else ++*p;}
-static uint32_t word(const uint8_t *p)
+/* Keep the RAM80 tag and callback offsets visible at the audited load sites.
+ * The additional receipt observer otherwise makes -Os outline this helper. */
+static inline __attribute__((always_inline)) uint32_t word(const uint8_t *p)
 {return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 static ticket *token(ws63_crypto_task_token id)
 {

@@ -766,6 +766,7 @@ if("$ENV{WS63_AUDIO_VENDOR_RECEIPT}" STREQUAL "1")
         ${receipt_root}/drivers/drivers/hal/security_unified/hal_cipher/include/common_include
         ${receipt_root}/middleware/utils/common_headers/native)
     set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_parent_crypto.c
+                        ${WS63_AUDIO_DIR}/platform/ws63_native_crypto_tasks.c
                         ${WS63_AUDIO_DIR}/platform/ws63_native_tx.c
                         ${WS63_AUDIO_DIR}/app/audio_control.c
                         ${WS63_AUDIO_DIR}/app/audio_entry.c
