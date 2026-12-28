@@ -4964,3 +4964,19 @@ ASan/UBSan、模拟控制器、无 SDK 或设备）和 `test_ft2_g.sh`（另需�
 全新，包含输入、ELF、签名应用、链接审查及清单。脚本不访问板卡。旧 P0 原样
 复现仍使用 `cd351516b`，不加最后一个参数。PH01 的 536 B 快照附在同一
 AS 任务，另用 F2P2 观察同步字。四个原安装点和 RQ01 仍按旧门槛分别验收。
+
+### 已绑定的 PH01 首段供给相位对照
+
+仓库根目录以原 SDK 虚拟环境的 `python3 -IB tools/ws63_audio/hi3372_peer/ft2_phase_window.py 阶段名`
+运行单独阶段。依赖同版 Python、pyserial、原 HSLink/OpenOCD、P2、已核验的 FT2 P0 退场及 309
+安装回执、PH01 ELF、签名应用和整区恢复包。输入和输出限定为
+`artifacts/ws63-audio/hi3372-ft2-phase{,-setup,-sdk,-g-install}-20261228`。
+
+* `static`、`contract`、`check`、`installed`、`ready`、`review` 仅核对当前阶段文件。
+  `freeze` 新建单次计划、脚本、散列清单并做探针初始化前检查。
+* `install-g` 只对方格 G 执行复位、签名下载、297 页前后像比对及启动。
+  `idle` 及 `retired` 各短暂停核读取固定 AP0 记录，确认恢复。只在空闲及 T 正常终态分别执行。
+* 核对 `ready` 后的 `window` 将复位两端并执行一次正常加密通信，收取 UART。禁止批量串跑、
+  覆盖回执、自动重试或自动恢复。分阶段输出留在精确核验目录外。T 不重新烧录，无 IQ。
+* `ft2_phase_origin.read_origin` 消费同次 536 B PH01、双段交付记录、成员绑定和事件映射。
+  重放用 `test_ft2_phase_{window,release,origin}.py`，仅主机测试，不操作串口或调试器。
