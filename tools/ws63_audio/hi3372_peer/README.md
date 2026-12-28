@@ -4435,3 +4435,22 @@ flashes or resets, changes no T state and cannot authorize reuse or report
 normal release. Run `verify` to replay the negative receipt. The original
 normal gate and the failed UART must remain present. For the tests use
 `PYTHONPATH="$p:tools/ws63_audio" python3 -B -m unittest test_same_member_fault`.
+
+The same frozen failure has a supplementary ledger. From the repository
+root with Python 3.11+, archived SDKs, the original tool pins and the
+`hi3372-same-member-*-20261228` receipts present, run
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+python3 -I -B "$p/same_member_review.py" --fault > /tmp/retained-fault.json
+cmp /tmp/retained-fault.json artifacts/ws63-audio/hi3372-same-member-result-20261228/fault-joint.json
+PYTHONPATH="$p:tools/ws63_audio" python3 -B -m unittest test_same_member_review
+```
+
+It reads the UART, AP0 objects, previous v8/v9 event CSVs and deployment
+identities locally. The original normal checks remain negative. Use
+`fault_only` for the first drain, second partial interval, 398 T returns,
+the G post-DOWN credit and the positional comparison. The last 109 T
+descriptors have totals only. Success of this command means the failed
+receipt is consistent. It cannot authorize reuse, reboot or flashing.
+No device commands, network, secret material or new IQ are involved.
