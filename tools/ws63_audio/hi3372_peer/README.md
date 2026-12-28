@@ -4851,3 +4851,14 @@ hi3372-turn-20261228、hi3372-turn-setup-20261228（预先建立 setup）。
 沿用每四行或 40 ms 让出两个系统节拍的实现，失败、忙和旧代次不能进入。
 仅作退场观测，检查 `RETIRED_OUTPUT_PACING` 的 waits、delay_errors、
 clock_errors、最终 END 和第二次启动。旧 TURN 指令及周期 BODY 选项不变。
+
+### TURN 芯片自复位后的 309 隔离核查
+
+根目录使用 `~/.hs-fbb/venv/bin/python3 -IB tools/ws63_audio/hi3372_peer/turn_idle.py plan`
+核对 TURN、安装范围、DWARF 与启动指纹。依赖固定 SDK、OpenOCD、pyelftools、
+封存的失败 UART 和方格退场记录。`capture <plan 摘要>` 只对在位的该份 309
+固件做一次 AP1 只读，校验探针独占、运行态和代码见证，间隔一秒取两次公开
+条件投影，首个保护条件不符即停。无串口、复位、停核、缓存操作或刷写。
+`check` 离线复核 `artifacts/ws63-audio/hi3372-turn-idle-309-20261228/`。
+这里不授权启动或复用，跨时点观测没有 SRAM 原子性保证。合成测试用同目录
+`test_turn_idle.py`，依赖 tclsh，无硬件操作。
