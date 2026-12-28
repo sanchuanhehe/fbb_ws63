@@ -4489,3 +4489,12 @@ PYTHONPATH="$p:tools/ws63_audio" python3 -B -m unittest test_restart_queue test_
 起点、绝对事件和推算目标。跨沿、无有效来源、超过采样期限或额外计数
 不能配对时输出 unknown。只有目标在该 SDU **最早可能提交前**已过去，
 才判 past_before_earliest_supply。该分类不能证明实际发射、空口结果或正式交付。
+
+### 复算已封存的同成员故障
+
+在仓库根运行 `python3 -I -B tools/ws63_audio/hi3372_peer/same_member_archive.py --fault`。
+需要本地 Git 的 7c4fa1474、readelf 和 20261228 同成员 setup、试验和结果归档。
+程序按原始 Git blob、原现场签收和设备记录校验，向标准输出写历史 JSON。
+测试命令为 `PYTHONPATH=tools/ws63_audio/hi3372_peer:tools/ws63_audio python3 -B -m unittest test_same_member_archive`。
+仅读取本地文件，不操作板子。历史停驻、归还额度与本次运行状态分别检查，
+禁止将输出作为当前硬件操作授权或正常 RELEASE 证明。
