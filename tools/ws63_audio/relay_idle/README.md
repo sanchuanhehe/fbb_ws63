@@ -1,0 +1,28 @@
+# 4 MHz 固定对端的孤板发现清退
+
+仅核对 G305（23121305，node1）和 T301（23121301，node2）。`solo.py` 只读文件，输出差分或 JSON，不导入原操作脚本，不访问设备，不签发刷写或复位许可。PAIRS 原窗口保留。旧 DUE 是板端前像和性能比较来源，未装载的 PAIRS 仅提供派生脚本及静态对照。
+
+## 范围与证据
+
+* 固件变更来自 `6201f4445`，实际构建来源为 `bcf8671ef`。核对 `build-host-relay-idle-node{1,2}-20261228` 中的控制源码、构建驱动、manifest、签名应用、ELF 和 FWPKG。签名 SHA256 分端固定，区间为 `[0x230000,0x3e6000)`，末尾分别补 512、320 字节 FF。离线期望和实板回读分别复核。
+* 新 SDK 审查目录为 `artifacts/ws63-audio/relay-idle-sdk-20261228`。使用独立复核后的 SHA256SUMS 摘要，清单须包含 check.json 和 stack.json。静态栈、包表、完整工具树差异、前像、独占、原分区及本代真实静止状态另审。旧 PAIRS 因历史断代失败，禁止以本检查替换其准入或重用已消耗窗口。
+* 新副本位于 `relay-idle-window-20261228/operator`。差分只限 install.py 的清退审查、采集尾部及证据绑定，以及 run.py 的终态补查。review.py 沿用原文。prepare.py 和 precheck.py 的身份、独立前置依据、冻结和计划须另行审核。此工具不修改上述文件。
+
+## 孤板记录
+
+沿用安装时本来就有的 84 秒、115200、独占和原有读超时，完整读完窗口。保留 `board/new/<序号>/solo.uart.bin` 和 `solo-window.json`，后者逐次记录单调时钟相对起止纳秒及字节数。最后一行必须完整。最终回执须在原界内完整读到，随后仍有至少一次读取并覆盖窗口末端。记录最长读耗时和间隙，未观测字节不能证明静默。与同轮写入结束、读回开始、回执、verify.json 及整区原件交叉核验。
+
+原 `FAIL where=deadline` 始终保留。G 为阶段 2，T 为阶段 4。只接受首次、同一节点与同一代 Host 记录。phase 4 是停扫或停播请求受理。T 另有 phase 6 移除请求受理。两端须有空 prebind、连接和 HCI 退休、空父链记录、`PARTIAL_CONTROL_RETIRED generation=1 conn=65535 acquired=0 pcm_attached=0 irq=0`，最后是 `DISCOVERY_CLEANUP node=N generation=1 phase=12 status=0x0 watch=0 irq=0`。阶段 11、缺行、重复、错序、越界或晚到活动均拒绝。阶段 7 的 Host 栈采样在清退前，不能证明后续峰值或无线任务空闲。
+
+配对窗口保留原 60 秒、双端完整日志、原有一次且零重试和性能判据。正常终态核对原生断开及未发生 detach 错误。仅收到 FAIL 不能申请停核。清退证据独立于正式回调、2 ms 目标、有效消费、STOP、RELEASE、资源及 credit 对账。
+
+## 只读复查
+
+在仓库根目录运行。测试使用临时夹具和封存的旧 DUE、PAIRS 原件。后三项需要独立审阅的 SDK 清单摘要。preview 只向标准输出列出差分，review 比对新副本，evidence 须在两端实际退出、证据已归档后运行。
+
+```sh
+python3 -B -m unittest discover -s tools/ws63_audio/relay_idle -p 'test_solo.py'
+python3 -B tools/ws63_audio/relay_idle/solo.py preview --sdk-sha "$REVIEWED_SDK_SHA"
+python3 -B tools/ws63_audio/relay_idle/solo.py review --sdk-sha "$REVIEWED_SDK_SHA"
+python3 -B tools/ws63_audio/relay_idle/solo.py evidence --sdk-sha "$REVIEWED_SDK_SHA"
+```

@@ -3596,3 +3596,22 @@ relay-idle-cleanup-host-20261228/ 清单
 GCC 1892/1892，Clang ASan/UBSan 新增两例通过，未执行 LSan。
 六组排除配置的主机目标文件逐字节相同。SDK 签名尺寸、栈、真实回执及
 4 MHz 无线性能仍需独立验证。没有改变时隙、缓存、credit 或性能门槛。
+
+### 2026-12-28  G305/T301 孤板退出候选的独立核对
+
+主机改动 6201f4445，SDK 归档基准 bcf8671ef，构建入口及组件逐字节一致。
+`artifacts/ws63-audio/relay-idle-sdk-20261228/` 的 29 项清单哈希
+88f13fddacb52329358aff26a17ba709dc1f0fcb9faaaa746930310ffcea016f。
+同级 build-host-relay-idle-node1-20261228 的应用为 1793536 B，
+SHA256 a5a0ce6c9c13181de4a19e26955d107b80561bd31302cb4245d59ccad22c1c96。
+node2 为 1793728 B，SHA256 ad0a6df5ed6af4456169dcfcaf6932ecdd390b2a07f824178f7bf247fb6a7975。
+在 [0x230000,0x3e6000) 期望补 FF 512 和 320 B。仅核实 SDK 格式与摘要，
+未证明板端签名认证。完整工具树差异和旧入口拒绝见 legacy.json 和
+check.json。60 条可计算路径及 24 条未决路径不变，运行峰值未测。
+
+`tools/ws63_audio/relay_idle/README.md` 有复查命令。10 项离线用例、
+两端各 17 个反例及清单核对通过。preview 输出 SHA256
+fff16f3e9bef8037070583b1c7858d430d5fb7780fbbcca6e57e430607419f19。
+原 PAIRS 在写前拒绝保持原状。新工具只审核候选记录，未签发设备许可。
+G305 的旧扫描、watch 和两端本代静止态仍要独立核对，本次无 4 MHz
+上板、吞吐或时延结论。
