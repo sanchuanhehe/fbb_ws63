@@ -118,7 +118,9 @@ def checked_owner_route(read, symbols):
 
 def check(elf, tools, paths=False, media=False, start_response=False, native_media=False, first_tx=False,
           fault_group=False, tx_handoff=False, tx_dispatch=False, retire_host_drop=False, media_restart=False,
-          restart_queue=False, restart_slots=False):
+          restart_queue=False, restart_slots=False, stock_peer_ft2_2m=False):
+    if stock_peer_ft2_2m and not restart_slots:
+        raise ValueError("FT2 requires the complete retained-slot audit")
     if restart_slots and not restart_queue:
         raise ValueError("restart slots require the retained queue audit")
     if restart_queue and not media_restart:
@@ -144,6 +146,8 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
     symbols = {parts[2]: int(parts[0], 16)
                for row in read("llvm-nm", "--defined-only").splitlines()
                if len(parts := row.split()) == 3}
+    if any(stock_peer_ft2_2m != (name in symbols) for name in ("hi3372_ft2_events","hi3372_ft2_sed")):
+        raise ValueError("FT2 profile and linked events disagree")
     if restart_slots != ("hi3372_restart_slots" in symbols):
         raise ValueError("restart slots profile and linked witness disagree")
     rows = []
@@ -244,6 +248,8 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                         expected_records.append(("hi3372_restart_queue",648))
                         if restart_slots:
                             expected_records.append(("hi3372_restart_slots",64))
+                            if stock_peer_ft2_2m:
+                                expected_records.extend((("hi3372_ft2_events",96),("hi3372_ft2_sed",96)))
                             edges["hi3372_local_duplex"] += ("bind_restart_slots",)
                             edges["bind_restart_slots"] = ("queue_fields", "hi3372_peer_media_slots_locked")
                             edges["hi3372_peer_media_slots_locked"] = ("hi3372_peer_media_drained_locked",)
@@ -337,6 +343,7 @@ if __name__ == "__main__":
     parser.add_argument("--media-restart", action="store_true", help="check the retained-member edges and v2 ledgers")
     parser.add_argument("--restart-queue", action="store_true", help="verify the RQ01 task sampler and second reverse reply gate")
     parser.add_argument("--restart-slots", action="store_true", help="verify the second START slot witness")
+    parser.add_argument("--stock-peer-ft2-2m", action="store_true", help="require the FT2 event pair")
     parser.add_argument("--retire-host-drop", action="store_true", help="check local cancellation owner and credit fence")
     parser.add_argument("--fault-group", action="store_true", help="require the fault retirement owner and guard calls")
     parser.add_argument("--start-response", action="store_true", help="also require the SSF START response path")
@@ -344,4 +351,4 @@ if __name__ == "__main__":
     print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response,
                            args.native_media, args.first_tx, args.fault_group, args.tx_handoff,
                            args.tx_dispatch, args.retire_host_drop, args.media_restart, args.restart_queue,
-                           args.restart_slots), indent=2))
+                           args.restart_slots, args.stock_peer_ft2_2m), indent=2))

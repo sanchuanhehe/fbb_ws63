@@ -1,4 +1,20 @@
 #include "peer_iso_group.h"
+#if defined(HI3372_FT2_PILOT)
+#error "FT2 pilot is defined by the selected stock profile"
+#elif defined(HI3372_STOCK_PEER_FT2_2M) && defined(HI3372_STOCK_PEER_FT2_2M_P0)
+#error "Select exactly one FT2 pilot profile"
+#elif defined(HI3372_STOCK_PEER_FT2_2M)
+#define HI3372_FT2_PILOT 2
+#elif defined(HI3372_STOCK_PEER_FT2_2M_P0)
+#define HI3372_FT2_PILOT 0
+#endif
+#if defined(HI3372_FT2_PILOT) && (defined(HI3372_STOCK_PEER_GFSK_2M) || defined(HI3372_MEMBER_EVENTS) || \
+    !defined(HI3372_STOCK_PEER_SCHEDULE) || !defined(HI3372_TRACE_MEMBER_HCI) || !defined(HI3372_NATIVE_LABEL_CONTROL) || \
+    !defined(HI3372_NATIVE_FIXED_GROUP) || !defined(HI3372_NATIVE_HOST_SDU) || !defined(HI3372_NATIVE_MEDIA) || \
+    !defined(HI3372_RETIRE_HOST_DROP) || !defined(HI3372_MEDIA_RESTART) || !defined(HI3372_RESTART_SLOTS) || \
+    defined(HI3372_STANDARD_FIXED_GROUP) || defined(HI3372_NATIVE_STANDARD_CREATE))
+#error "FT2 is reserved for the retained outbound 2 MHz member"
+#endif
 #if defined(HI3372_MEDIA_RESTART) && (!defined(HI3372_NATIVE_MEDIA) || !defined(HI3372_TRACE_TX_DISPATCH))
 #error "Same-member restart needs the installed media owner and both Host dispatch receipts"
 #endif
@@ -7,7 +23,8 @@
 #ifdef HI3372_NATIVE_CONTROLLER_GROUP
 #include "sle_connection_manager.h"
 #ifdef HI3372_NATIVE_HOST_SDU
-#if !defined(HI3372_STOCK_PEER_GFSK_2M) || defined(HI3372_LOCAL_LABEL_UPDATE) || defined(HI3372_NATIVE_INCOMING_CONTROL)
+#if (!defined(HI3372_STOCK_PEER_GFSK_2M) && !defined(HI3372_FT2_PILOT)) || \
+    defined(HI3372_LOCAL_LABEL_UPDATE) || defined(HI3372_NATIVE_INCOMING_CONTROL)
 #error "DLI paths require the single-owner 2 MHz outbound member"
 #endif
 #include "pcm_path_native.h"
@@ -249,6 +266,39 @@ static struct {
     member_trace_row entries[MEMBER_TRACE_LIMIT];
 } member_trace __asm__("hi3372_pcm_member_hci_record") __attribute__((used));
 _Static_assert(sizeof(member_trace_row)==20 && sizeof(member_trace)==516,"member HCI trace ABI");
+#ifdef HI3372_FT2_PILOT
+/* FT21. Keep only the two public DLI bodies in the existing ingress owner.
+ * A short, foreign, reversed or duplicate event can never certify this pair. */
+typedef struct { uint16_t type,length; uint8_t body[36]; } ft2_row;
+static struct {
+    uint32_t magic,generation;
+    uint16_t conn,handle;
+    uint8_t set,seen,invalid,reserved;
+    ft2_row rows[2];
+} ft2 __asm__("hi3372_ft2_events") __attribute__((used));
+_Static_assert(sizeof(ft2_row)==40 && sizeof(ft2)==96,"FT2 public indications v1");
+
+static void ft2_event_locked(uint16_t type,const uint8_t *p,uint16_t n)
+{
+    if(type!=0x61 && type!=0x62)return;
+    unsigned i=type-0x61,bit=1u<<i;
+    if(ft2.seen&bit) { ft2.invalid|=bit; return; }
+    if(ft2.seen!=i)ft2.invalid|=bit;
+    ft2.seen|=bit;
+    ft2_row *row=&ft2.rows[i];
+    row->type=type;
+    row->length=n;
+    if(!ft2.generation || ft2.generation!=member_trace.generation || ft2.conn!=member_trace.conn ||
+       ft2.set!=member_trace.set || ft2.handle!=member_trace.handle || n!=36-i ||
+       read16(p+1+i)!=ft2.conn || read16(p+3+i)!=ft2.handle ||
+       (!i && (p[5]!=ft2.set || p[6] || p[19]!=1 || p[20])) || (i && p[1])) {
+        ft2.invalid|=bit;
+        return;
+    }
+    if(p[0])ft2.invalid|=bit;
+    memcpy(row->body,p,n);
+}
+#endif
 #ifdef HI3372_MEMBER_EVENTS
 #if !defined(HI3372_NATIVE_LABEL_CONTROL) || !defined(HI3372_NATIVE_MEDIA) || defined(HI3372_NATIVE_INCOMING_CONTROL)
 #error "member events require the existing single-member outbound owner"
@@ -846,6 +896,9 @@ void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_even
 #endif
 #ifdef HI3372_TRACE_MEMBER_HCI
             uint16_t event_type=read16(wire);
+#ifdef HI3372_FT2_PILOT
+            ft2_event_locked(event_type,wire+4,length);
+#endif
 #ifdef HI3372_MEMBER_EVENTS
             hi3372_member_event_locked(member_trace.generation,member_trace.conn,member_trace.set,
                 member_trace.handle,event_type,wire+4,length);
@@ -2234,8 +2287,8 @@ static const native_iso_callbacks iso_callbacks = {
 enum { CONTROLLER_INTERLEAVED_EVENTS = 1 };
 
 #ifdef HI3372_NATIVE_FIXED_GROUP
-/* This control-only candidate matches the WS63 320 B/10 ms secure GFSK row:
- * 327 B PDU before MIC, one event and one new PDU per direction, FT=1.
+/* Fixed 320 B/10 ms profile. Both PHY choices retain the same group:
+ * 327 B PDU before MIC, one event and one new PDU per direction, flush timeout=1.
  * The pinned v1 constructor supplies the sleep-clock field itself. */
 enum { FIXED_PCM_PERIOD_US=10000, FIXED_PCM_SDU=320, FIXED_PCM_PDU=327,
        FIXED_GROUP_UNIT_US=250, FIXED_GFSK_PILOT=3 };
@@ -2243,7 +2296,7 @@ enum { FIXED_PCM_PERIOD_US=10000, FIXED_PCM_SDU=320, FIXED_PCM_PDU=327,
     !defined(HI3372_NATIVE_FIXED_GROUP) || defined(HI3372_STANDARD_FIXED_GROUP))
 #error "The 2 MHz diagnostic requires the registered stock fixed group"
 #endif
-#ifdef HI3372_STOCK_PEER_GFSK_2M
+#if defined(HI3372_STOCK_PEER_GFSK_2M) || defined(HI3372_FT2_PILOT)
 enum { FIXED_CONTROL_BANDWIDTH=1 };
 #else
 enum { FIXED_CONTROL_BANDWIDTH=0 };
@@ -2308,8 +2361,13 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
         .allocation=CONTROLLER_INTERLEAVED_EVENTS,.adaptation=qos->adaptation,.host_byte14=0};
     const native_member_qos member_qos={.events=1,.tx_max_sdu=qos->maximum_sdu,.rx_max_sdu=qos->maximum_sdu,
         .tx_max_pdu=FIXED_PCM_PDU,.rx_max_pdu=FIXED_PCM_PDU,
-        .tx_bw=FIXED_CONTROL_BANDWIDTH,.rx_bw=FIXED_CONTROL_BANDWIDTH,.tx_pilot=FIXED_GFSK_PILOT,
-        .rx_pilot=FIXED_GFSK_PILOT,.tx_bn=1,.rx_bn=1};
+        .tx_bw=FIXED_CONTROL_BANDWIDTH,.rx_bw=FIXED_CONTROL_BANDWIDTH,
+#ifdef HI3372_FT2_PILOT
+        .tx_frame=1,.rx_frame=1,.tx_mcs=6,.rx_mcs=6,.tx_pilot=HI3372_FT2_PILOT,.rx_pilot=HI3372_FT2_PILOT,
+#else
+        .tx_pilot=FIXED_GFSK_PILOT,.rx_pilot=FIXED_GFSK_PILOT,
+#endif
+        .tx_bn=1,.rx_bn=1};
 #elif !defined(HI3372_STANDARD_FIXED_GROUP)
     /* The pinned BT image's 0x2801 handler accepts only cross allocation
      * (0x52c66..0x52c68). One configured member has no other event to reorder. */
@@ -2474,6 +2532,13 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
     member_trace.conn=conn;
     member_trace.set=set;
     member_trace.handle=member_receipt.handle;
+#ifdef HI3372_FT2_PILOT
+    ft2.magic=0x31325446;
+    ft2.generation=generation;
+    ft2.conn=conn;
+    ft2.set=set;
+    ft2.handle=member_receipt.handle;
+#endif
 #endif
     osal_irq_restore(irq);
 

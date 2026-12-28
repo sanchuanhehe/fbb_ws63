@@ -8,7 +8,7 @@
 enum { BOTH=3, MEMBER=0x12000, GROUP=0x14000 };
 static struct { uint32_t member,streaming,accepted,generation,conn,generated; } stats;
 static struct { uint32_t set,slot,member; } proof;
-static uint16_t parent[38],child[38];
+static uint16_t parent[38],child[97];
 static unsigned fault,reads,owners,event_reads,clock_us;
 #ifdef HI3372_MEMBER_CLOCK
 #include "peer_media_rate.h"
@@ -39,7 +39,12 @@ static uint32_t fixture(unsigned a)
         case MEMBER+24: return 0x10000;
         case MEMBER+28: return 2;
         case GROUP: return 0x800;
-        case GROUP+108: ++owners;return fault==4 && owners==2?0:MEMBER;
+        case GROUP+108:
+            ++owners;
+#ifdef HI3372_FT2_SED
+            if(fault==32 && owners==2)child[46]^=1;
+#endif
+            return fault==4 && owners==2?0:MEMBER;
         case MEMBER+92: return fault==5?++event_reads:23;
 #ifdef HI3372_MEMBER_CLOCK
         case MEMBER+124: return 48000+23*80;
@@ -154,6 +159,9 @@ static void reset(unsigned why)
     status_reads=0;
 #endif
     memset(&install_check,0,sizeof(install_check));
+#ifdef HI3372_FT2_SED
+    memset(&ft2_sed,0,sizeof(ft2_sed));
+#endif
     memset(child,0,sizeof(child));
     memset(parent,0,sizeof(parent));
     proof.set=8;
@@ -265,6 +273,48 @@ static void test_queue(void)
     clock_us=179999;
     history_poll(9,1,180000,185000);
     assert(!extra_reads);
+}
+#endif
+
+#ifdef HI3372_FT2_SED
+static void test_ft2_sed(void)
+{
+    first_stop_epoch=0;
+    reset(0);
+    const uint16_t want[]={0x2101,0x4b,0x4000,0x0800};
+    child[46]=0xb9f9;child[57]=0xffcb;child[67]=0xdfff;child[96]=0xfbff;
+    for(unsigned i=0;i<4;i++) {
+        stats.accepted=i<2?0:i==2?1:32;
+        sample_install(9,1,i);
+        const ft2_sed_point *s=&ft2_sed.points[i];
+        assert(install_check.samples[i].valid && s->event==23);
+        assert(!memcmp(want,s->first,sizeof(want)) && !memcmp(want,s->last,sizeof(want)));
+    }
+    assert(ft2_sed.magic==0x31503246 && ft2_sed.generation==9 && ft2_sed.set==8 &&
+           ft2_sed.conn==1 && ft2_sed.member==0xa2);
+    assert(ft2_sed.began==15 && ft2_sed.ended==15 && ft2_sed.stable==15);
+    __typeof__(ft2_sed) frozen=ft2_sed;
+    child[57]^=1;
+    for(unsigned i=0;i<5;i++)sample_install(9,1,i);
+    assert(!memcmp(&frozen,&ft2_sed,sizeof(frozen)));
+    for(unsigned f=1;f<=7;f++) {
+        reset(f);
+        sample_install(9,1,0);
+        assert(!ft2_sed.stable);
+        if(f<=3 || f==7)assert(!ft2_sed.began && !ft2_sed.ended);
+        if(f==4)assert(ft2_sed.began==1 && !ft2_sed.ended);
+        if(f==5 || f==6)assert(ft2_sed.began==1 && ft2_sed.ended==1);
+    }
+    reset(32);
+    sample_install(9,1,0);
+    assert(install_check.samples[0].valid && ft2_sed.began==1 && ft2_sed.ended==1 && !ft2_sed.stable);
+    assert(ft2_sed.points[0].first[0]==0 && ft2_sed.points[0].last[0]==1);
+    reset(0);
+    sample_install(9,1,0);
+    first_stop_epoch=3;
+    sample_install(9,1,1);
+    assert(ft2_sed.began==1 && ft2_sed.ended==1 && ft2_sed.stable==1);
+    first_stop_epoch=0;
 }
 #endif
 
@@ -468,6 +518,9 @@ int main(void)
     assert(!history.auth.first_queue && install_check.samples[2].reason==6);
 #endif
 #endif
+#endif
+#ifdef HI3372_FT2_SED
+    test_ft2_sed();
 #endif
 #ifdef HI3372_RESTART_QUEUE
     test_restart_queue();

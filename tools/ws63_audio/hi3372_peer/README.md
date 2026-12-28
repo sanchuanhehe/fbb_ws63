@@ -4878,3 +4878,18 @@ clock_errors、最终 END 和第二次启动。旧 TURN 指令及周期 BODY 选
 恢复运行和调试资源。等满 30 s 检查空扫、未见 309 及零成员。不会写 Flash、
 启动 PCM 或复位 309。失败不追加重试。证据目录 `hi3372-ft2-phy-code-20261228`。
 `review` 离线核对，`test_phy_boot.py` 用 tclsh 模拟命令与错误，仅依赖本机归档。
+
+### 方格 G 的第一档 FT2 加密单播候选
+
+在仓库根目录运行 `bash tools/ws63_audio/hi3372_peer/test_ft2_g.sh`。
+需要 Python、clang、ASan/UBSan 和相邻的 Hi3372 SDK 头。执行保留成员重启、
+HCI 和 SED 夹具。P2 只作计算对照。原厂估计的 9 tick 不足以容纳完整上限，
+实装入口仅选 2 MHz MCS6 P0。运行
+`bash tools/ws63_audio/hi3372_peer/build_ft2_g.sh artifacts/ws63-audio/hi3372-ft2-p0-sdk-20261228 COMMIT`，
+将 COMMIT 替换为实际本地提交号。脚本拒绝已有目录，使用 RS01 的 Git 基线加
+18 项受控文件、锁定的 demo_bmic_rx SDK 和原签名工具，输出 bounded 下的
+ELF、map、镜像、哈希和二次链接核验。两者均不烧录、不打开串口、不复位。
+
+`ft2_read.py` 在封存后核对 0x2811 原始命令、0x61/62、安装观察和 B0 预算。
+新增两个 96 B 固定对象，保留单一回调所有者。导频和 MCS 必须结合真实命令、
+成员及掩码读回验证。字段推导出的 PD 编码不算实际 TXPD 或 RF 证据。

@@ -49,14 +49,19 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
           member_history=False, member_queue=False, member_auth=False, ccm_selector=False,
           parent_protection=None, member_events=False, media_restart=False, restart_queue=False,
-          restart_slots=False):
+          restart_slots=False, *, stock_peer_ft2_2m=False, stock_peer_ft2_2m_p0=False):
+    ft2 = stock_peer_ft2_2m or stock_peer_ft2_2m_p0
+    if ft2 and (stock_peer_gfsk_2m or (stock_peer_ft2_2m and stock_peer_ft2_2m_p0)
+                or not restart_slots or not stock_peer_schedule_control):
+        raise ValueError("FT2 requires the exclusive RS01 stock peer schedule")
+    stock_media_2m = stock_peer_gfsk_2m or ft2
     if restart_slots and not restart_queue:
         raise ValueError("restart slots require the observed restart queue profile")
     if restart_queue and not (media_restart and member_remote_features and check_group_install
                               and tx_dispatch and rx_lead and retire_host_drop):
         raise ValueError("restart queue requires the retained, observed G member and guarded retirement")
     if media_restart:
-        if (not (member_clock and native_label_control and native_media and stock_peer_gfsk_2m)
+        if (not (member_clock and native_label_control and native_media and stock_media_2m)
                 or target_309_address != "026300000309" or parent_protection is not None
                 or native_standard_create or native_incoming_control or local_label_update
                 or member_history or member_queue or member_auth or ccm_selector or member_events):
@@ -106,7 +111,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         raise ValueError("RX lead only applies to a normal authenticated media START")
     if native_media and not peer_control:
         raise ValueError("native media requires the authenticated peer-control owner")
-    if peer_control and (not host_sdu or not stock_peer_gfsk_2m or local_label_update or ssap_db):
+    if peer_control and (not host_sdu or not stock_media_2m or local_label_update or ssap_db):
         raise ValueError("peer control requires the single-owner guarded 309 Host path profile")
     if local_label_update and not stock_peer_gfsk_2m:
         raise ValueError("local label update requires the isolated 309 GFSK member profile")
@@ -134,7 +139,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         raise ValueError("the standard fixed group trial is separate from stock group or OPEN")
     native_fixed_group = native_fixed_group or native_open_control or standard_fixed_group
     native_controller_group = native_controller_group or native_fixed_group
-    if native_controller_group and (ssap_db or (host_sdu and (not stock_peer_gfsk_2m or local_label_update))):
+    if native_controller_group and (ssap_db or (host_sdu and (not stock_media_2m or local_label_update))):
         raise ValueError("the Controller group trial needs exclusive ISO callback ownership")
     native_group = native_group or native_controller_group
     native_parent = native_parent or native_group
@@ -268,6 +273,10 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         if stock_peer_gfsk_2m:
             add_at(main / "peer_iso_group.c", '#include "peer_iso_group.h"',
                    '#define HI3372_STOCK_PEER_GFSK_2M 1\n#include "peer_iso_group.h"')
+        if ft2:
+            flag = "HI3372_STOCK_PEER_FT2_2M_P0" if stock_peer_ft2_2m_p0 else "HI3372_STOCK_PEER_FT2_2M"
+            add_at(main / "peer_iso_group.c", '#include "peer_iso_group.h"',
+                   f'#define {flag} 1\n#include "peer_iso_group.h"')
         if standard_fixed_group:
             add_at(main / "peer_iso_group.c", '#include "peer_iso_group.h"',
                    '#define HI3372_STANDARD_FIXED_GROUP 1\n#include "peer_iso_group.h"')
@@ -372,6 +381,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                     src = main / (name + ".c")
                     lead = "#define HI3372_RX_LEAD 1\n" if rx_lead and name == "peer_local_audio" else ""
                     restart = "#define HI3372_MEDIA_RESTART 1\n" if media_restart else ""
+                    if ft2 and name == "peer_local_audio":
+                        restart += "#define HI3372_FT2_SED 1\n"
                     if restart_queue and name == "peer_local_audio":
                         restart += "#define HI3372_RESTART_QUEUE 1\n"
                     if restart_slots and name in ("peer_local_audio", "peer_iso_group"):
@@ -425,7 +436,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
                  peer_control, native_media, rx_lead, tx_dispatch, retire_host_drop, check_group_install, member_clock,
                  member_remote_features, member_history, member_queue, member_auth, ccm_selector, parent_protection,
-                 member_events, media_restart, restart_queue, restart_slots)
+                 member_events, media_restart, restart_queue, restart_slots,
+                 ft2_pilot=(0 if stock_peer_ft2_2m_p0 else 2) if ft2 else None)
 
 
 def compile_in(main):
@@ -464,7 +476,10 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
              retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
              member_history=False, member_queue=False, member_auth=False, ccm_selector=False, parent_protection=None,
-             member_events=False, media_restart=False, restart_queue=False, restart_slots=False):
+             member_events=False, media_restart=False, restart_queue=False, restart_slots=False, *, ft2_pilot=None):
+    if ft2_pilot is not None and (type(ft2_pilot) is not int or ft2_pilot not in (0, 2) or
+                                  stock_peer_gfsk_2m or not restart_slots or not stock_peer_schedule_control):
+        raise ValueError("invalid FT2 pilot or conflicting retained-slot profile")
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -481,7 +496,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                                 "--tx-handoff", "--tx-dispatch"] + (["--retire-host-drop"] if retire_host_drop else [])
                                + (["--media-restart"] if media_restart else [])
                                + (["--restart-queue"] if restart_queue else [])
-                               + (["--restart-slots"] if restart_slots else []),
+                               + (["--restart-slots"] if restart_slots else [])
+                               + (["--stock-peer-ft2-2m"] if ft2_pilot is not None else []),
                                stdout=link,check=True)
         except subprocess.CalledProcessError:
             # The temporary SDK disappears on exit. Preserve the rejected
@@ -545,6 +561,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                     symbols.append("hi3372_restart_queue")
                     if restart_slots:
                         symbols.append("hi3372_restart_slots")
+                        if ft2_pilot is not None:
+                            symbols.extend(("hi3372_ft2_events", "hi3372_ft2_sed"))
         if configure_sink:
             symbols.extend(("hi3372_configure_sink", "hi3372_pcm_sink_config_record"))
         if native_parent:
@@ -744,6 +762,13 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         manifest["livemic_peer_schedule_control"] = {"set": "0xfc20", "clear": "0xfc22", "type": 1, "group": 8}
     if stock_peer_gfsk_2m:
         manifest["stock_peer_phy_control"] = {"frame": 0, "bandwidth": 1, "pilot": 3, "scope": "pre_installation"}
+    if ft2_pilot is not None:
+        manifest["stock_peer_phy_control"] = {"frame": 1, "bandwidth": 1, "mcs": 6, "pilot": ft2_pilot,
+                                               "scope": "pre_installation"}
+        manifest["ft2_events"] = {"version": 1, "bytes": 96, "diagnostic_only": True,
+                                  "symbol": "hi3372_ft2_events", "dli": [0x61, 0x62]}
+        manifest["ft2_sed"] = {"version": 1, "bytes": 96, "points": 4, "symbol": "hi3372_ft2_sed",
+                               "first_window_only": True, "diagnostic_only": True}
     if native_incoming_control:
         manifest["native_incoming_open_control_309"] = True
         manifest["parent_pairing_initiator"] = "native-G-309"
@@ -810,6 +835,8 @@ if __name__ == "__main__":
                    help="use the verified stock LiveMic address registration and retirement around protected OPEN")
     p.add_argument("--stock-peer-gfsk-2m", action="store_true",
                    help="request symmetric 2 MHz GFSK in the registered stock peer group control")
+    p.add_argument("--stock-peer-ft2-2m-p0", action="store_true",
+                   help="RS01 only, request symmetric frame type 2 at 2 MHz, MCS6 and 4:1 pilots")
     p.add_argument("--local-label-update", action="store_true",
                    help="issue one public IOB label update after the local group member is linked")
     p.add_argument("--peer-control", action="store_true",
@@ -855,4 +882,5 @@ if __name__ == "__main__":
           a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media, a.rx_lead,
           a.tx_dispatch, a.retire_host_drop, a.check_group_install, a.member_clock, a.member_remote_features,
           a.member_history, a.member_queue, a.member_auth, a.ccm_selector, a.parent_protection, a.member_events,
-          a.media_restart, a.restart_queue, a.restart_slots)
+          a.media_restart, a.restart_queue, a.restart_slots,
+          stock_peer_ft2_2m_p0=a.stock_peer_ft2_2m_p0)

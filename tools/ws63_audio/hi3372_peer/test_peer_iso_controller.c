@@ -315,12 +315,80 @@ uint32_t sle_iso_update_member_label(uint8_t type,uint8_t set,uint8_t count,
     return 0;
 }
 #endif
+#ifdef HI3372_FT2_PILOT
+/* Public indications only. Deliberately non-round sync fields detect substitution. */
+#ifdef HI3372_STOCK_PEER_FT2_2M_P0
+enum { TEST_PILOT=0 };
+#else
+enum { TEST_PILOT=2 };
+#endif
+static const uint8_t test_label[36]={0,1,0,5,1,8,0,40,0,80,0,0,80,0,0,1,1,1,1,1,0,1,1,6,6,1,1,
+                                     64,1,64,1,71,1,71,1,1};
+static const uint8_t test_up[35]={0,0,1,0,5,1,0x45,0x09,0,0x21,0x09,0,80,0,0,80,0,0,
+                                  1,1,6,6,TEST_PILOT,TEST_PILOT,1,1,1,1,1,71,1,71,1,40,0};
+static void ft2_emit(uint8_t type,const uint8_t *body,unsigned n)
+{
+    uint8_t wire[40]={type,0,(uint8_t)n,0};
+    unsigned before=ingress_calls;
+    memcpy(wire+4,body,n);
+    native_event_message event={.begin=wire,.end=wire+n+4};
+    __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+    assert(ingress_calls==before+1 && !memcmp(wire+4,body,n));
+}
+static void ft2_test_first(void)
+{
+    assert(ft2.magic==0x31325446 && ft2.generation==7 && ft2.conn==1 && ft2.handle==0x105 &&
+           ft2.set==8 && !ft2.reserved && !ft2.seen && !ft2.invalid);
+    ft2_emit(0x39,test_up,35);
+    assert(!ft2.seen && !ft2.invalid);
+    __typeof__(ft2) empty=ft2;
+    ft2_emit(0x62,test_up,35);
+    assert(ft2.invalid==2);
+    ft2=empty;
+    ft2_emit(0x61,test_label,35);
+    assert(ft2.invalid==1 && ft2.rows[0].length==35);
+    ft2=empty;
+    ++member_trace.generation;
+    ft2_emit(0x61,test_label,36);
+    --member_trace.generation;
+    assert(ft2.invalid==1);
+    for(unsigned i=0;i<7;i++) {
+        ft2=empty;
+        uint8_t bad[36];
+        memcpy(bad,test_label,36);
+        bad[i]^=1;
+        ft2_emit(0x61,bad,36);
+        assert(ft2.invalid==1);
+    }
+    ft2=empty;
+    ft2_emit(0x61,test_label,36);
+    assert(ft2.seen==1 && !ft2.invalid && ft2.rows[0].type==0x61 && ft2.rows[0].length==36 &&
+           !memcmp(ft2.rows[0].body,test_label,36));
+}
+static void ft2_test_second(void)
+{
+    __typeof__(ft2) first=ft2;
+    ft2_emit(0x62,test_up,34);
+    assert(ft2.invalid==2);
+    ft2=first;
+    ft2_emit(0x62,test_up,35);
+    assert(ft2.seen==3 && !ft2.invalid && ft2.rows[1].type==0x62 && ft2.rows[1].length==35 &&
+           !memcmp(ft2.rows[1].body,test_up,35) && !ft2.rows[1].body[35]);
+    __typeof__(ft2) both=ft2;
+    ft2_emit(0x62,test_label,36);
+    assert(ft2.invalid==2 && !memcmp(ft2.rows,both.rows,sizeof(ft2.rows)));
+    ft2=both;
+}
+#endif
 static unsigned label_requests;
 uint32_t sle_iso_start_member_label_delivery(uint8_t type,uint8_t set,uint8_t count,const native_group_member *member)
 {
     assert(type==0 && set==8 && count==1 && member->parent==1 && member->id==0);
     assert(!member_requests);
     ++label_requests;
+#ifdef HI3372_FT2_PILOT
+    if(member_case==MEMBER_FIXTURE_OK)ft2_test_first();
+#endif
     if (member_case!=MEMBER_FIXTURE_NO_LABEL) {
         uint8_t info[]={member_case==MEMBER_FIXTURE_FOREIGN_LABEL?2:1,0,0};
         uint8_t params=0;
@@ -384,6 +452,9 @@ uint32_t sle_iso_create_member_connection(uint8_t type,uint8_t set,uint8_t count
 {
     assert(type==0 && set==8 && count==1 && member->parent==1 && member->id==0 && group_mode==0);
     ++member_requests;
+#ifdef HI3372_FT2_PILOT
+    if(member_case==MEMBER_FIXTURE_OK)ft2_test_second();
+#endif
 #ifdef HI3372_TRACE_MEMBER_HCI
     member_command_boundaries();
 #endif
@@ -1847,7 +1918,10 @@ void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t len
         const uint8_t standard[]={8,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
             0x40,1,0x40,1,0x47,1,0x47,1,0,0,0,0,0,0,3,3,1,1};
 #elif defined(HI3372_NATIVE_FIXED_GROUP)
-#ifdef HI3372_STOCK_PEER_GFSK_2M
+#ifdef HI3372_FT2_PILOT
+        const uint8_t standard[]={8,0,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
+            0x40,1,0x40,1,0x47,1,0x47,1,1,1,1,1,6,6,TEST_PILOT,TEST_PILOT,1,1};
+#elif defined(HI3372_STOCK_PEER_GFSK_2M)
         const uint8_t standard[]={8,0,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
             0x40,1,0x40,1,0x47,1,0x47,1,0,0,1,1,0,0,3,3,1,1};
 #else
@@ -1968,12 +2042,18 @@ uint32_t sle_iso_set_group_param_v2(uint8_t type,uint8_t set,const native_group_
     assert(sizeof(input)==offsetof(native_group_profile,host_byte14)+1);
     assert(!memcmp(p,input,sizeof(input)));
     assert(m->qos->tx_max_pdu==327 && m->qos->rx_max_pdu==327 && m->qos->events==1);
+#ifdef HI3372_FT2_PILOT
+    assert(m->qos->tx_frame==1 && m->qos->rx_frame==1 && m->qos->tx_bw==1 && m->qos->rx_bw==1);
+    assert(m->qos->tx_mcs==6 && m->qos->rx_mcs==6 && m->qos->tx_pilot==TEST_PILOT && m->qos->rx_pilot==TEST_PILOT);
+#else
     assert(!m->qos->tx_frame && !m->qos->rx_frame &&
            m->qos->tx_bw==FIXED_CONTROL_BANDWIDTH && m->qos->rx_bw==FIXED_CONTROL_BANDWIDTH);
     assert(!m->qos->tx_mcs && !m->qos->rx_mcs && m->qos->tx_pilot==3 && m->qos->rx_pilot==3);
+#endif
     assert(m->qos->tx_bn==1 && m->qos->rx_bn==1);
     uint8_t body[]={8,0,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
-        0x40,1,0x40,1,0x47,1,0x47,1,0,0,FIXED_CONTROL_BANDWIDTH,FIXED_CONTROL_BANDWIDTH,0,0,3,3,1,1};
+        0x40,1,0x40,1,0x47,1,0x47,1,m->qos->tx_frame,m->qos->rx_frame,m->qos->tx_bw,m->qos->rx_bw,
+        m->qos->tx_mcs,m->qos->rx_mcs,m->qos->tx_pilot,m->qos->rx_pilot,1,1};
     if (mode==WRONG_PROFILE_COUNT) body[15]=2;
 #else
     assert(p->tx_latency==20 && p->rx_latency==20);

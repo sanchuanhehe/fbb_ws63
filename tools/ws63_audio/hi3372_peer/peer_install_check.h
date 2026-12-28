@@ -213,6 +213,37 @@ static void ccm_install(unsigned i,const install_point *s)
 }
 #endif
 
+#ifdef HI3372_FT2_SED
+#if HI3372_FT2_SED != 1 || HI3372_RESTART_SLOTS != 1 || HI3372_RESTART_QUEUE != 1 || HI3372_MEMBER_CLOCK != 1 || \
+    HI3372_CHECK_GROUP_INSTALL != 1 || HI3372_MEDIA_RESTART != 1 || defined(HI3372_MEMBER_HISTORY)
+#error "FT2 fields require the four retained-slot installation samples"
+#endif
+/* F2P1. Same AS-task owner, slot 2, first START only. No pointer traversal,
+ * polling, extra retries or new acceptance decisions. Bits identify reads
+ * completed under the original owner and event brackets. */
+typedef struct {
+    uint32_t event;
+    uint16_t first[4],last[4];
+} ft2_sed_point;
+static struct {
+    uint32_t magic,generation;
+    uint16_t conn,member;
+    uint8_t set,began,ended,stable;
+    ft2_sed_point points[CHECK_POINTS];
+} ft2_sed __asm__("hi3372_ft2_sed") __attribute__((used));
+_Static_assert(sizeof(ft2_sed_point)==20 && sizeof(ft2_sed)==96,"F2P1 record");
+
+static __attribute__((noinline)) void ft2_sed_read(uint16_t words[4])
+{
+    /* Only four halfwords of the already verified child, byte offsets
+     * 92, 114, 134 and 192. Keep the native encoding for offline review. */
+    words[0]=CHILD_SED[46]&0x6707u;
+    words[1]=CHILD_SED[57]&0x007fu;
+    words[2]=CHILD_SED[67]&0x6000u;
+    words[3]=CHILD_SED[96]&0x0c00u;
+}
+#endif
+
 static unsigned install_snapshot(install_point *p)
 {
     uint32_t m=BMIC_U32(0xfe74),g=BMIC_U32(0x10314);
@@ -239,6 +270,15 @@ static unsigned install_snapshot(install_point *p)
     if((p->parent_ctrl&0xf00u)!=0xf00u || (p->child_ctrl&0xf00u)!=0xf00u ||
        !p->parent_sync || !p->child_sync || p->parent_sync==p->child_sync ||
        p->parent_sync==UINT32_MAX || p->child_sync==UINT32_MAX)return 2;
+#ifdef HI3372_FT2_SED
+    const unsigned i=(unsigned)(p-install_check.samples);
+    ft2_sed_point *phy=&ft2_sed.points[i];
+    if(!first_stop_epoch) {
+        phy->event=p->before;
+        ft2_sed_read(phy->first);
+        ft2_sed.began|=1u<<i;
+    }
+#endif
     unsigned relation=install_relation(p->parent_sync^p->child_sync);
     for(unsigned j=0;j<3;j++) {
         p->tx[j]=CHILD_SED[32+j];
@@ -255,6 +295,12 @@ static unsigned install_snapshot(install_point *p)
        p->header!=BMIC_U8(0x10c01))return 3;
 #ifdef HI3372_MEMBER_CLOCK
     if(!install_owner(m,g))return 4;
+#ifdef HI3372_FT2_SED
+    if(!first_stop_epoch) {
+        ft2_sed_read(phy->last);
+        ft2_sed.ended|=1u<<i;
+    }
+#endif
     member_read(m,&sample->last);
 #endif
 #ifdef HI3372_MEMBER_AUTH
@@ -282,6 +328,15 @@ static __attribute__((noinline)) void sample_install(uint32_t gen,uint16_t conn,
         install_check.generation=gen;
         install_check.conn=conn;
         install_check.member=stats.member;
+#ifdef HI3372_FT2_SED
+        if(!first_stop_epoch) {
+            ft2_sed.magic=0x31503246;
+            ft2_sed.generation=gen;
+            ft2_sed.conn=conn;
+            ft2_sed.member=stats.member;
+            ft2_sed.set=proof.set;
+        }
+#endif
     }
     install_point *p=&install_check.samples[install_check.attempts++];
     p->accepted=stats.accepted;
@@ -297,6 +352,12 @@ static __attribute__((noinline)) void sample_install(uint32_t gen,uint16_t conn,
         p->relation=0;
         ++install_check.invalid;
     } else p->valid=1;
+#ifdef HI3372_FT2_SED
+    const ft2_sed_point *phy=&ft2_sed.points[index];
+    if(!first_stop_epoch && p->valid && (ft2_sed.began&ft2_sed.ended&(1u<<index)) &&
+       ft2_sed.generation==gen && ft2_sed.conn==conn && ft2_sed.member==stats.member && ft2_sed.set==proof.set &&
+       !memcmp(phy->first,phy->last,sizeof(phy->first)))ft2_sed.stable|=1u<<index;
+#endif
 #ifdef HI3372_CCM_SELECTOR
     ccm_install(index,p);
 #endif
