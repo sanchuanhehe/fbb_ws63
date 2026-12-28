@@ -4735,3 +4735,15 @@ pinned-rq01-tools.json，不能更新旧轮的 armed.sha256。
 沿用上面的 PYTHONPATH，执行
 `python3 -B -m unittest test_restart_slots test_restart_slots_result test_same_member_result test_restart_queue test_tx_handoff_restart test_media_restart_evidence`。
 合成见证仅用于边界与反例，不计入实板交付。
+
+RS01 单次联合入口为 `python3 -IB tools/ws63_audio/hi3372_peer/restart_slots_window.py 动作`。
+仓根、固定 SDK 与签名、独占 HSLink 和 P2、309 探针及串口、Python、readelf、
+tclsh 和固定 OpenOCD 路径缺一不可。draft、static 只核摘要和对象布局。
+先完成 T 侧 readback，再由 freeze 写本轮 plan.json、operator.tcl 和
+setup 下的 armed.sha256。check、before-g、installed、ready 与 review 只读。
+install-g 仅在受控窗口经前序核对后单次烧录方格并启动。idle 短暂停核读取
+50 个固定对象及代码身份并恢复。ready 通过后 window 在 309 新复位边界启动
+两端一次，记录 42 s 和 30 s 上限，实际源时长按本次两段的板端时钟另计。
+正常完成后 retired 再取一次终态，review 输出独立绑定与交付明细。
+任何条件未满足均保留错误，故障退出不能走正常退休入口。不要将这些动作
+串成失败后仍会执行下一步的脚本。无 E310 采样，无自动重试。
