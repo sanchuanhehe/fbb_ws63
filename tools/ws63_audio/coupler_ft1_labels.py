@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline RX_LABEL. Bind local records before testing public FT1 interpretations.
+"""Offline RX_LABEL and MEMBER_EVENTS. Bind local records before public FT1 interpretations.
 
 Only the archived, protected 309 follower experiment is in scope. No calls to
 devices, receipt requests, packet selection, payload or MIC outputs.
@@ -20,25 +20,42 @@ stage, fields = media.stage, media.fields
 PLAN = '50894e2578d2462258303362d403d864f0df989121b4fec7e805f48e8945a5ae'
 SEAL = '288dd184f701f55f8b258196d9e3b9f7a610534cd872253140e78b431734c2d4'
 NAME = 'hi3372-rx-label-20261228'
+MEMBER_NAME = 'hi3372-member-events-20261228'
+MEMBER_PLAN = '92baad4d023ffed6ba9fb1d9395eb26d45269b0be4f05055458a5339f491e4e4'
+MEMBER_SIGNED = '37b3b44bf042a2d1f2be18b699c4a9a87e7664054220054d5a63a8a6c57ed623'
+MEMBER_ACPU_CODE = '2b5d1c1176770af3c16460bb882fd336ff6e785d9dc3b1c8fdc3c8ab13fc46ba'
+# Freeze independently after retirement. Never accept a path, a CLI hash or an auto-discovered seal.
+MEMBER_SEAL = '26f9f12d4f87313e9aa12f122352bc492bc66daca2e156236c950494b8a31848'
 
 
 class LabelArchive(media.Archive):
     """Keep the new window out of the older active receipt selector."""
-    def __init__(self):
-        self.root = stage.RX_LABEL
-        self.plan_sha, self.seal = PLAN, SEAL
+    def __init__(self, *, member_events=False):
+        self.member_events = member_events
+        if member_events:
+            require(type(MEMBER_SEAL) is str and media.cdc.HASH.fullmatch(MEMBER_SEAL) and
+                    MEMBER_SEAL not in (SEAL,PLAN,MEMBER_PLAN), 'MEMBER_EVENTS not sealed')
+            self.root = stage.MEMBER
+            self.plan_sha, self.seal = MEMBER_PLAN, MEMBER_SEAL
+            require(self.root == stage.TRIAL.parent/MEMBER_NAME and self.root.resolve() == self.root and
+                    stage.profile(self.root).version == 6, 'different MEMBER_EVENTS window')
+        else:
+            self.root = stage.RX_LABEL
+            self.plan_sha, self.seal = PLAN, SEAL
+            require(self.root == stage.TRIAL.parent/NAME and self.root.resolve() == self.root and
+                    stage.profile(self.root) is stage.stock.RX_LABELLED, 'different RX_LABEL window')
         self.guard = self.ac2 = True
-        require(self.root == stage.TRIAL.parent/NAME and self.root.resolve() == self.root and
-                stage.profile(self.root) is stage.stock.RX_LABELLED, 'different RX_LABEL window')
         manifest = receipt.regular(self.root/'SHA256SUMS')
-        require(ft.sha(manifest) == SEAL, 'unsealed RX_LABEL')
+        require(ft.sha(manifest) == self.seal and manifest.stat().st_nlink == 1, 'unsealed observation')
         self.checked, self.index = set(), {}
         for line in manifest.read_text().splitlines():
             digest, name = line.split('  ', 1)
-            require(name.startswith('./') and name[2:] not in self.index and media.cdc.HASH.fullmatch(digest),
+            require(name.startswith('./') and not {'','.','..'}.intersection(name[2:].split('/'))
+                    and name[2:] not in self.index and media.cdc.HASH.fullmatch(digest),
                     'invalid entry')
             self.index[name[2:]] = digest
-        require(len(self.index) == 193 and self.index.get('plan.json') == PLAN, 'different RX_LABEL plan')
+        require(len(self.index)==(206 if member_events else 193) and self.index.get('plan.json')==self.plan_sha,
+                'different observation plan')
         # The operator decode reopens raw records. Verify its entire sealed tree first.
         for name in self.index:
             require(self.file(name).stat().st_nlink == 1, 'shared trial input')
@@ -49,12 +66,26 @@ class LabelArchive(media.Archive):
         return super().file(name, expected)
 
 
-def check_plan(plan):
+def check_plan(plan, *, member_events=False):
     fields(plan, ws63_deployment=NAME, rf_gate='Single passive dual observation. No comparison command or inferred MIC.')
     require('rf_selection_sha256' not in plan, 'selection window')
-    for k, n in (('media_stages_version', 5), ('vendor_rx_label_version', 1),
+    for k, n in (('media_stages_version', 6 if member_events else 5), ('vendor_rx_label_version', 1),
                  ('vendor_receipt_version', 1), ('vendor_receipt_long_version', 1)):
         require(type(plan.get(k)) is int and plan[k] == n, 'different observation profile')
+    if member_events:
+        t = stage.stock.RX_LABELLED
+        fields(plan, ws63_trial=MEMBER_NAME, hi3372_trial=MEMBER_NAME, prior_window=NAME, prior_t_window=NAME,
+               ws63_reused=True, hi3372_reused=False, hi3372_original_deployment=MEMBER_NAME,
+               member_events_version=1, early_owner_version=1, role_order='FangGe G / WS63 23121309 T',
+               signed=MEMBER_SIGNED, elf=stage.member.ELF, fangge_after=stage.member.FULL,
+               controller=receipt.SIGNATURE, ws63_signed=t.signed, ws63_package=t.package, ws63_elf=t.elf,
+               readback_309_expected=t.full, ws63_preimage_sha256=t.full, vendor_ac2_version=1,
+               vendor_ccm_selector_version=2, vendor_install=True, vendor_rxpd_window_version=1,
+               vendor_slot_trace_version=1, vendor_rx_guard_version=1, vendor_tx_retire_version=1,
+               pcm_bytes=320, interval_us=10000, receive_first_us=400000, stock_bandwidth=1,
+               rounds=1, retry=0, diagnostic_only=True, performance_eligible=False)
+        require(not any(k in plan for k in ('vendor_ac1_version','vendor_parent_iv_version',
+                                             'parent_protection_version')), 'mixed configuration')
 
 
 def local_edges(raw, pair):
@@ -139,16 +170,82 @@ def local_statistics(records, table):
                 conditional_rule_shifts=controls, unconfirmed=len(records))
 
 
+def member_anchors(a, p, pair, raw, obs):
+    """The v6 operator already verified deployment, both snapshots and the full OPEN/START."""
+    fields(a.row('observe-exits.json'), ws63=0, fangge=0)
+    fields(a.row('readback309/result.json'), original_309_deployment=NAME, trial=MEMBER_NAME,
+           serial='23121309', plan_sha256=MEMBER_PLAN, sha256_read=p['readback_309_expected'],
+           whole_range_matches=True, same_signed_image=True, erased_pad=True,
+           cpu_running_before_and_after=True, openocd_exit=0)
+    a.file('readback309/application.bin',p['readback_309_expected'])
+    fields(obs,image=p['ws63_signed'],package_sha256=p['ws63_package'],readback_sha256=p['readback_309_expected'])
+    a.file('flash3372/before.bin',stage.FULL)
+    a.file('flash3372/after.bin',p['fangge_after'])
+    for prefix, phase in ((media.IDLE,'idle'),(media.G,'retired')):
+        snapshot = a.row(prefix+'result.json')
+        fields(snapshot,trial=MEMBER_NAME,plan_sha256=MEMBER_PLAN,stage=phase,confirmed=True,
+               snapshot_exit=0,snapshot_verified=True,signed=MEMBER_SIGNED,serial=stage.g.PROBE,
+               flash_sha256=p['fangge_after'],hi3372_signed_sha256=MEMBER_SIGNED,hi3372_elf_sha256=p['elf'])
+        for core, digest in (('acpu',MEMBER_ACPU_CODE),('bt',receipt.CODE['bt'])):
+            fields(snapshot, **{core+'_live_code_info_sha256':digest})
+            for kind in ('live','expected'):
+                a.file(prefix+core+'-'+kind+'-code-info.bin',digest)
+        for key,size in (('member-events',96),('early-owner',1440)):
+            record = a.file(prefix+key+'.bin',snapshot[key+'_sha256'])
+            require(record.stat().st_size==size and (phase!='idle' or not any(record.read_bytes())),
+                    'stale or incomplete member evidence')
+    g = a.row(media.G+'result.json')
+    marker = a.row(media.T+'announce-request.json')
+    fields(g,g_phase='disconnected',t_quiet='connected_then_disconnected',g_parent_down=True,
+           same_boot_reuse=False,boot_exit=0,marker=marker,idle_sha256=a.index[media.IDLE+'result.json'],
+           t_signed_sha256=p['ws63_signed'],t_flash_sha256=p['readback_309_expected'],
+           t_result_sha256=a.index['readback309/result.json'],t_window_sha256=a.index[media.T+'result.json'])
+    cleared = [s for s in raw.splitlines() if s.startswith(b'[AUDIOCTRL] PARENT_MATERIAL_RETIRED generation=1 ')]
+    require(stage.quiet_t(raw)==g['t_quiet'] and len(cleared)==1 and
+            cleared[0].endswith(b' cleared=1 scope=private-copy-only irq=0'), 'not retired')
+    cuts = stage.t.label_status_boundaries(a.file(media.T+'23121309.uart.bin').read_bytes(),
+                                           obs['reset_boundary']['offset'])
+    require(cuts=={k:v['uart_offset'] for k,v in a.row(media.T+'label-status-boundaries.json').items()}
+            and marker['uart_offset']<cuts['connected']<cuts['configured']<cuts['disconnected'],
+            'crossed observation boundaries')
+    def fetch(tag):
+        return a.file(media.G+tag+'.bin',g[tag+'_sha256']).read_bytes()
+    ident, mapped, _ = media.cdc.bind_member(raw,p,fetch)
+    t = ident['t']
+    owner = (t['parent'],t['child'],int(ft.one(raw,'QUERY_VENDOR_RADIO')['acb']),t['handle'])
+    return ident, ft.predict(mapped), receipt.stage_gate(pair,owner)
+
+
+def public_owner(pair):
+    """Only closed G one-event intervals. Their indices never select an ADC model."""
+    events, early = pair['member_events'], pair['early_owner']
+    summary = dict(errors=pair['peer_errors'],member_fields_match=None,early_bound=None,intervals=[])
+    if events:
+        summary.update(member_fields_match=events['complete'], issues=events['issues'], unknown=events['unknown'])
+    if early:
+        summary.update(early_bound=early['bound'],attempted=early['attempted'],invalid=early['invalid'],
+                       missing=early['missing'],stable_points=early['stable_points'])
+        if early['bound']:
+            for point in early['points']:
+                if point['delta_issue'] is None:
+                    summary['intervals'].append({k:point[k] for k in
+                        ('point','event_if_serial','classification','nonempty_head_delta','unresolved_other')})
+    return summary
+
+
 def endpoints(a):
-    p = receipt.plan_gate(a)
-    check_plan(p)
-    ident, table, _, active = receipt.member(a, p)
+    p = a.row('plan.json') if a.member_events else receipt.plan_gate(a)
+    check_plan(p,member_events=a.member_events)
+    if not a.member_events:
+        ident, table, _, active = receipt.member(a, p)
     pair = stage.operation(a.root, 'decode')
-    fields(pair, trial=NAME, window_verified=True, plan_sha256=PLAN, same_boot_reuse=False)
+    fields(pair, trial=a.root.name, window_verified=True, plan_sha256=a.plan_sha, same_boot_reuse=False)
     obs = a.row(media.T+'result.json')
     uart = a.file(media.T+'23121309.uart.bin').read_bytes()
     raw = media.active_uart(uart, obs, a.row(media.T+'announce-request.json'))
     stage.t.public_kats(raw)
+    if a.member_events:
+        ident, table, active = member_anchors(a,p,pair,raw,obs)
     mapped = media.cdc.rx_edge.replay_window(raw, p)
     labels = pair['rx_labels']
     require(labels['complete'] and labels == mapped['rx_labels'] and ident['t'] == mapped['identity'] and
@@ -165,6 +262,8 @@ def endpoints(a):
                  t_class_counts=dict(Counter(classify(e['descriptor']) for e in table)),
                  formal_rx=dict(g=pair['fangge']['valid'], t=pair['ws63']['END'][0]['received']),
                  strict_errors=pair['errors'], normal_release=pair['normal_release'])
+    if a.member_events:
+        local['g_owner'] = public_owner(pair)
     return p, ident, table, records, local
 
 
@@ -198,9 +297,125 @@ def continuous(groups, controls, table, *, folded):
     return dict(fits=dict(fits), conflicting=False, common=unique), reference if unique else None
 
 
-def coverage(primary, table, records, channels, ident, *, edge=False):
-    grouped = interval.bound_groups(primary, channels, ident, pair_count=6)
-    groups = [x for _,x in grouped]
+def member_groups(primary, channels, ident):
+    """Count all adjacent positions before fixed-phase checks. Do not select a subset."""
+    positions = {(v['start'],v['centre_mhz']) for v in primary['observations'] if interval.valid(v)}
+    count = sum((s+1,f) in positions for s,f in positions)
+    if not count:
+        return media.ac2_groups(primary,channels,ident)
+    require(count<=6, 'more than six one-scan ambiguities')
+    return [x for _,x in interval.bound_groups(primary,channels,ident,pair_count=count)]
+
+
+def public_view(v):
+    return {k:v[k] for k in ('channel','start','centre_mhz','status','seed','header28','length',
+                              'cfo_khz','rail_words','crc24') if k in v}
+
+
+def recorded_span(groups, controls, table):
+    """Secondary v6 sensitivity only. No dropped in-span contradictions or extrapolated events.
+
+    Even with holes, the ADC interval cannot exceed the largest possible first-to-last
+    slot interval plus one gate. Use the earliest *folded* candidate for the first
+    RX1 control. Derive the bound before testing any later bin, label or data fit.
+    """
+    gaps, identity = media.gaps, media.identity
+    population = sorted([[v] for v in controls]+groups, key=lambda g:g[0]['start'])
+    first = population[0][0]
+    require(first['status']=='empty_control' and first['channel']==1 and
+            all(max(v['start'] for v in a)<min(v['start'] for v in b)
+                for a,b in zip(population,population[1:])), 'no leading RX1 control or crossed starts')
+    slots = {k:list(ft.locations(table,k)) for k in table[0]['g_rf']}
+    earliest = min((s['nominal_us'] for model in slots.values() for s in model
+                    if identity.matches(first,s,True)),default=None)
+    require(earliest is not None, 'first control unsupported')
+    last = ft.nominal_us(table[-1]['event'],'T')
+    bound = first['start']+(last-earliest)*gaps.SCANS_US+gaps.GATE
+    require(not any(min(v['start'] for v in g)<=bound<max(v['start'] for v in g) for g in population),
+            'phase-dependent table boundary')
+    inside = [g for g in population if g[0]['start']<=bound]
+    report = dict(first_scan=first['start'],earliest_us=earliest,latest_us=last,
+                  gate_scans=gaps.GATE,max_scan=bound,range_events=[table[0]['event'],table[-1]['event']],
+                  outside=[dict(views=list(map(public_view,g)),excess_scans=g[0]['start']-bound)
+                           for g in population[len(inside):]],
+                  models={},points=[dict(views=list(map(public_view,g))) for g in inside],
+                  scope='Conditional on a shared schedule, leading RX1 control and scan gate. '
+                        'No extension of the local event table or repair of the whole-trace result.')
+    if not report['outside']:
+        return dict(report,unavailable='no out-of-span observations')
+    continuous_options = [set() for _ in inside]
+    gap_options = [set() for _ in inside]
+    supported = True
+    for label, folded in [('direct',False),('modulo16',True)]:
+        fits, routes = Counter(), Counter()
+        policies = set()
+        for series in views_for_model(inside,[]):
+            data = [v for v in series if v['length']]
+            data_fits = ft.align(data,table,folded=folded)
+            full = ft.align(series,table,folded=folded)
+            paths = list(gaps.solve(series,slots,folded))
+            fits[len(full)] += 1
+            routes[len(paths)] += 1
+            standalone = {(f['policy'],tuple(map(identity.slot,f['assignment']))) for f in data_fits}
+            projected = {(f['policy'],tuple(identity.slot(s) for s,v in zip(f['assignment'],series,strict=True)
+                                             if v['length'])) for f in full}
+            supported &= bool(full and paths and standalone==projected)
+            for f in full:
+                policies.add(f['policy'])
+                for options,s in zip(continuous_options,f['assignment'],strict=True):
+                    options.add(identity.slot(s))
+            for options, possible in zip(gap_options,gaps.choices_at(paths,len(inside)),strict=True):
+                options.update(possible)
+        report['models'][label] = dict(continuous=dict(fits),with_holes=dict(routes),policies=sorted(policies))
+    if not supported:
+        return dict(report,unavailable='in-span conflict or controls changed the data projections')
+    for p,cont,loss in zip(report['points'],continuous_options,gap_options,strict=True):
+        p.update(continuous=sorted(cont),with_holes=sorted(loss))
+        if len(cont)==1 and cont==loss:
+            p['common'], = cont
+    return report
+
+
+def span_context(span,table,records,owner,channels,sync,*,edge=False):
+    """Join only common RF-model indices after the fits, with no claim of packet identity."""
+    slots = {}
+    for point in span['points']:
+        if 'common' not in point:
+            continue
+        e,role,mhz = point['common']
+        slots[e,role,mhz] = point
+        point.update(t_rx=classify(table[e]['descriptor']),t_tx=records.get(e),
+                     g_if_serial=[p for p in owner['intervals'] if p['event_if_serial']==e])
+        if role=='G' and mhz in ft.CENTRES and mhz==2402+table[e]['t_rf'] and len(point['views'])==1:
+            point['rx2_response'] = media.following_window(channels[2],point['views'][0]['start'],e,mhz,sync)
+    pairs = []
+    for (e,role,mhz),left in slots.items():
+        right = slots.get((e,'T',mhz))
+        if role!='G' or not right:
+            continue
+        offsets = sorted({(b['start']-a['start'])/media.gaps.SCANS_US
+                          for a,b in product(left['views'],right['views'])})
+        if all(abs(d-1625)<=125 for d in offsets):
+            pairs.append(dict(event=e,mhz=mhz,g_length=left['views'][0]['length'],
+                              t_length=right['views'][0]['length'],offsets_us=offsets,g_rx_enabled=None))
+    span['conditional_pairs'] = pairs
+    bins = set(ft.CENTRES) | (set(ft.EDGE_BINS) if edge else set())
+    span['nominal_t_opportunities'] = []
+    for e,record in records.items():
+        mhz = 2402+table[e]['t_rf']
+        if mhz in bins:
+            follower = slots.get((e,'T',mhz))
+            span['nominal_t_opportunities'].append(dict(
+                event=e,mhz=mhz,local=record,
+                common_t_length=follower['views'][0]['length'] if follower else None,
+                common_t_views=len(follower['views']) if follower else None))
+
+
+def coverage(primary, table, records, channels, ident, *, edge=False, member_events=False):
+    if member_events:
+        groups = member_groups(primary,channels,ident)
+    else:
+        groups = [x for _,x in interval.bound_groups(primary,channels,ident,pair_count=6)]
     views = primary['observations']
     controls = [v for v in views if v['channel']==1 and v['status']=='empty_control' and not v['reserved']]
     require(controls and all(sum(v['channel']==1 for v in g)==1 for g in groups), 'unpaired population')
@@ -222,6 +437,11 @@ def coverage(primary, table, records, channels, ident, *, edge=False):
             common.append((label,b))
     if not common or any(b!=common[0][1] for _,b in common) or (not edge and len(common)!=2):
         out['unavailable'] = 'no full consistent assignment'
+        if member_events:
+            try:
+                out['recorded_span'] = recorded_span(groups,controls,table)
+            except ValueError as error:
+                out['recorded_span'] = dict(unavailable=str(error))
         return out
     out['model_support'] = [label for label,_ in common]
     out['policy'], allocation = common[0][1]
@@ -243,16 +463,36 @@ def coverage(primary, table, records, channels, ident, *, edge=False):
     return out
 
 
-def review(*, phy, edges=False):
+def opportunity_counts(out, table, records, owner):
+    """Count conditional slots only after all alignment choices, without filling missed groups."""
+    bins = set(ft.CENTRES)
+    opportunities = [e for e in records if 2402+table[e]['t_rf'] in bins]
+    slots = out['slots']
+    supported = [s for s in slots if s['rx1_gap_agrees']]
+    for s in supported:
+        s['g_if_serial'] = [p for p in owner['intervals'] if p['event_if_serial']==s['event']]
+    return dict(t_programmed=len(records),t_programmed_primary_bin=len(opportunities),
+                t_programmed_other_bin=len(records)-len(opportunities),
+                gap_ambiguous=len(slots)-len(supported) if slots else None,
+                by_conditional_role={role:dict(
+                    empty=sum(s['role']==role and s['length']==0 for s in supported),
+                    payload=sum(s['role']==role and s['length']>0 for s in supported),
+                    payload_324_same_event_t_program=sum(s['role']==role and s['length']==324 and
+                                                        s['event'] in records for s in supported))
+                    for role in ('G','T')} if supported else None,
+                scope='conditional event index only, no ADC continuity, permission or packet identity')
+
+
+def review(*, phy, edges=False, member_events=False):
     require(not edges or phy, 'edge bins require full replay')
-    a = LabelArchive()
+    a = LabelArchive(member_events=member_events)
     plan, ident, table, records, local = endpoints(a)
-    result = dict(trial=NAME, plan=PLAN, seal=SEAL, local=local, continuous_capture_proved=False,
+    result = dict(trial=a.root.name, plan=a.plan_sha, seal=a.seal, local=local, continuous_capture_proved=False,
                   hardware_joins=0, pcm_joins=0, mic_verified=None, performance_eligible=False)
     if not phy:
         return result
     adc = a.root/media.ADC
-    spec = receipt.Input(a.root, SEAL, PLAN, None, None, adc/'transition.rx1.iq16',
+    spec = receipt.Input(a.root, a.seal, a.plan_sha, None, None, adc/'transition.rx1.iq16',
                          adc/'transition.rx2.iq16', adc/'transition.iq16')
     channels = receipt.receiver(a, plan, spec)
     rows = ft.dual_scan(channels, ident, 2)
@@ -261,7 +501,20 @@ def review(*, phy, edges=False):
     for supplemental in range(1+int(edges)):
         extra = ft.dual_scan(channels,ident,2,edge_review=True) if supplemental else []
         population = media.edges.populations(rows,extra)
-        out = coverage(population,table,records,channels,ident,edge=bool(supplemental))
+        if member_events:
+            try:
+                out = coverage(population,table,records,channels,ident,edge=bool(supplemental),member_events=True)
+            except ValueError as error:
+                # Preserve both receiver populations even if no defensible attribution exists.
+                out = dict(unavailable=str(error),slots=[],models={})
+            out['opportunities'] = opportunity_counts(out,table,records,local['g_owner'])
+            if 'points' in out.get('recorded_span',{}):
+                span_context(out['recorded_span'],table,records,local['g_owner'],channels,ident['sync'],
+                             edge=bool(supplemental))
+            out['other_views'] = [public_view(v) for v in population['observations'] if not interval.valid(v)
+                                  and not (v['channel']==1 and v['status']=='empty_control' and not v['reserved'])]
+        else:
+            out = coverage(population,table,records,channels,ident,edge=bool(supplemental))
         for ch in channels:
             current = sorted((v for v in rows+extra if v['channel']==ch),key=lambda v:v['start'])
             checked = [v for v in current if interval.valid(v)]
@@ -275,7 +528,9 @@ def review(*, phy, edges=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
+    parser.add_argument('--member-events', action='store_true', help='Use only the separately sealed v6 window.')
     parser.add_argument('--phy', action='store_true', help='Decode the single frozen joint capture offline.')
     parser.add_argument('--edge-bins', action='store_true', help='Also test digital offsets ±7 MHz.')
     opts = parser.parse_args()
-    print(json.dumps(review(phy=opts.phy, edges=opts.edge_bins),indent=2,allow_nan=False))
+    print(json.dumps(review(phy=opts.phy, edges=opts.edge_bins, member_events=opts.member_events),
+                     indent=2,allow_nan=False))

@@ -12349,3 +12349,23 @@ fe44961c813586854363c62b2fb5892f3e3f3fc4ab2258f2242169a06c246ea1。
   独立核对本轮公开提交 99=98+1、服务故障 -8 和 G 清退，不假设正常释放。
   审核清单 a45e8c873b0fd3a82176d85115b0ea28b01bfa6b5a85ceb928be4db412e213cc，
   18 项离线通过。复读前仍隔离。
+
+#### 独立复读完成，保留故障隔离
+
+工具 2fcdf7803 复读一次，48 对象与两份代码身份均与初次退场逐字节一致。
+已释放探针并确认主核运行。故障隔离通过，不允许沿用这次启动。两个清单
+分别为 `hi3372-member-events-isolation-20261228`
+9adf8cdccf39966c85d21108e12fa946c360a01e971794a9154f891b7a785278 和
+`hi3372-member-events-result-20261228`
+3f426646c849b279324a82d4d8931ae329ce42d4315ba95bed82d7fea8922ec0。
+离线复核在仓库根目录执行，不重开设备。
+
+```sh
+F=tools/ws63_audio/hi3372_peer
+mark=a45e8c873b0fd3a82176d85115b0ea28b01bfa6b5a85ceb928be4db412e213cc
+python3 -I -B "$F/member_exit.py" verify --review-sha256 "$mark"
+```
+
+双通道结果见 coupler-rf-evidence.md 的 MEMBER_EVENTS。原始时间表不覆盖
+两条晚到的 RF 位置，保留整窗零解。空帧转带载的有界条件结果支持先查
+完整性和传输接口。未证明 MIC 是原生错误唯一原因。

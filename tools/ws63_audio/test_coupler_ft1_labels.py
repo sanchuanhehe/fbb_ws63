@@ -2,6 +2,7 @@
 from copy import deepcopy
 import struct
 import unittest
+from unittest.mock import patch
 
 import coupler_ft1_labels as lab
 
@@ -96,3 +97,119 @@ class Labels(unittest.TestCase):
         t = [dict(event=0,seed=79,g_rf=dict(plan=48),t_rf=40)]
         self.assertIsNone(lab.continuous(g,[],t,folded=False)[1])
         self.assertEqual(lab.continuous(g,[],t,folded=True)[1][1][0][0],(0,'G',2450))
+
+
+class MemberEvents(unittest.TestCase):
+    def test_closed_before_any_trial_access(self):
+        for invalid in (None, '', lab.SEAL, lab.MEMBER_PLAN, lab.PLAN, 'x'*64):
+            with patch.object(lab,'MEMBER_SEAL',invalid), patch.object(lab.receipt,'regular') as opened:
+                with self.assertRaisesRegex(ValueError,'MEMBER_EVENTS not sealed'):
+                    lab.review(phy=True,member_events=True)
+                opened.assert_not_called()
+
+    def test_fresh_g_same_t_only(self):
+        t = lab.stage.stock.RX_LABELLED
+        p = dict(ws63_deployment=lab.NAME,ws63_trial=lab.MEMBER_NAME,hi3372_trial=lab.MEMBER_NAME,
+                 prior_window=lab.NAME,prior_t_window=lab.NAME,ws63_reused=True,hi3372_reused=False,
+                 hi3372_original_deployment=lab.MEMBER_NAME,member_events_version=1,early_owner_version=1,
+                 role_order='FangGe G / WS63 23121309 T',controller=lab.receipt.SIGNATURE,
+                 signed=lab.MEMBER_SIGNED,elf=lab.stage.member.ELF,fangge_after=lab.stage.member.FULL,
+                 ws63_signed=t.signed,ws63_package=t.package,ws63_elf=t.elf,readback_309_expected=t.full,
+                 ws63_preimage_sha256=t.full,vendor_ac2_version=1,vendor_ccm_selector_version=2,
+                 vendor_install=True,vendor_rxpd_window_version=1,vendor_rx_guard_version=1,
+                 vendor_slot_trace_version=1,vendor_tx_retire_version=1,vendor_receipt_version=1,
+                 vendor_receipt_long_version=1,vendor_rx_label_version=1,media_stages_version=6,
+                 pcm_bytes=320,interval_us=10000,receive_first_us=400000,stock_bandwidth=1,rounds=1,
+                 retry=0,diagnostic_only=True,performance_eligible=False,
+                 rf_gate='Single passive dual observation. No comparison command or inferred MIC.')
+        lab.check_plan(p,member_events=True)
+        with self.assertRaises(ValueError):
+            lab.check_plan(p)
+        for change in (dict(media_stages_version=5),dict(signed=lab.stage.SIGNED),
+                       dict(fangge_after=lab.stage.FULL),dict(hi3372_reused=True),
+                       dict(ws63_reused=False),dict(ws63_deployment=lab.MEMBER_NAME),
+                       dict(ws63_signed='0'*64),dict(receive_first_us=0),dict(member_events_version=True),
+                       dict(early_owner_version=0),dict(rf_selection_sha256=None),dict(vendor_ac1_version=1)):
+            with self.assertRaises(ValueError):
+                lab.check_plan(p|change,member_events=True)
+
+    def test_no_subset_of_adjacent_positions(self):
+        def population(n):
+            return dict(observations=[dict(start=10*i+j,centre_mhz=2440,length=324,status='crc24',
+                crc24=dict(installed=True),reserved=False,empty=False) for i in range(n) for j in (0,1)])
+        with patch.object(lab.media,'ac2_groups',return_value=[]) as single, \
+                patch.object(lab.interval,'bound_groups',return_value=[]) as paired:
+            lab.member_groups(population(0),None,None)
+            single.assert_called_once()
+            for n in (1,3,6):
+                lab.member_groups(population(n),None,None)
+                self.assertEqual(paired.call_args.kwargs,dict(pair_count=n))
+            with self.assertRaisesRegex(ValueError,'more than six'):
+                lab.member_groups(population(7),None,None)
+            self.assertEqual(paired.call_count,3)
+
+    def test_span_uses_earliest_alias_and_keeps_all_in_range(self):
+        t = [dict(event=e,seed=k,g_rf=dict(first=f,second=f),t_rf=f)
+             for e,(f,k) in enumerate([(20,76),(36,76),(44,80)])]
+        first = dict(start=5000,channel=1,centre_mhz=2438,seed=76,length=0,status='empty_control')
+        data = dict(first,start=5000+26000,length=324,status='crc24')
+        last = dict(data,start=5000+160000,centre_mhz=2446,seed=80)
+        bound = first['start']+(20000+1625+125)*16
+        tail = dict(last,start=bound+1)
+        r = lab.recorded_span([[data,dict(data,start=data['start']+1,channel=2)],[last],[tail]],[first],t)
+        self.assertEqual((r['earliest_us'],r['max_scan'],r['outside'][0]['excess_scans']),(0,bound,1))
+        self.assertEqual(len(r['points']),3)
+        self.assertEqual(r['models']['direct']['continuous'],{2:2})
+        self.assertEqual(r['points'][1]['continuous'],[(1,'T',2438)])
+        self.assertIn((0,'T',2422),r['points'][1]['with_holes'])
+        self.assertNotIn('common',r['points'][1])  # earliest alias remains possible
+        self.assertNotIn('common',r['points'][2])  # a hole could move the final G to T
+        self.assertNotIn('common',r['outside'][0])
+        for bad in (dict(last,seed=77),dict(last,start=bound)):
+            r = lab.recorded_span([[data],[bad],[tail]],[first],t)
+            self.assertEqual(len(r['points']),3)
+            self.assertIn('unavailable',r)
+            self.assertFalse(any('common' in p for p in r['points']))
+        with self.assertRaisesRegex(ValueError,'phase-dependent'):
+            lab.recorded_span([[data],[dict(tail,start=bound),tail]],[first],t)
+        with self.assertRaisesRegex(ValueError,'leading RX1'):
+            lab.recorded_span([[data],[tail]],[],t)
+        t[0]['seed'] = 74  # now the alias is excluded by the control
+        r = lab.recorded_span([[data],[last],[tail]],[first],t)
+        self.assertEqual(r['points'][1]['common'],(1,'T',2438))
+        self.assertNotIn('common',r['points'][2])
+        for v in t:
+            v['descriptor'] = dict(kind='clean_zero')
+        with patch.object(lab.media,'following_window',return_value=dict(hits=[])) as window:
+            lab.span_context(r,t,{0:dict(ticket=8),1:dict(ticket=9),2:dict(ticket=10)},
+                             dict(intervals=[]),{2:None},1234)
+            window.assert_called_once_with(None,5000,1,2438,1234)
+        self.assertEqual(r['points'][1]['t_tx'],dict(ticket=9))
+        self.assertNotIn('t_tx',r['points'][2])
+        self.assertEqual([(row['event'],row['common_t_length']) for row in r['nominal_t_opportunities']],
+                         [(1,324),(2,None)])
+        self.assertEqual(r['conditional_pairs'],[dict(event=1,mhz=2438,g_length=0,t_length=324,
+                                                       offsets_us=[1625.0],g_rx_enabled=None)])
+
+    def test_closed_g_interval_and_exact_t_event_only(self):
+        row = dict(point=1,delta_issue=None,event_if_serial=2,classification='rejected_other',
+                   nonempty_head_delta=1,unresolved_other=1)
+        peer = dict(member_events=dict(complete=False,issues=['pilot'],unknown=[]),peer_errors={},
+                    early_owner=dict(bound=True,attempted=7,invalid=0,missing=248,stable_points=3,
+                        points=[row,dict(row,point=2,delta_issue='crossed')]))
+        owner = lab.public_owner(peer)
+        self.assertFalse(owner['member_fields_match'])
+        self.assertEqual(len(owner['intervals']),1)
+        slots = [dict(event=i,role=r,length=n,rx1_gap_agrees=ok) for i,r,n,ok in
+                 [(1,'G',0,True),(1,'T',324,True),(2,'G',324,True),(2,'T',324,False)]]
+        table = [dict(t_rf=34),dict(t_rf=38),dict(t_rf=52)]
+        out = lab.opportunity_counts(dict(slots=slots),table,{0:{},2:{}},owner)
+        self.assertEqual((out['t_programmed_primary_bin'],out['gap_ambiguous']),(1,1))
+        self.assertEqual(out['by_conditional_role']['G']['payload_324_same_event_t_program'],1)
+        self.assertEqual(out['by_conditional_role']['T']['payload_324_same_event_t_program'],0)
+        self.assertFalse(slots[1]['g_if_serial'])
+        self.assertEqual(slots[2]['g_if_serial'],owner['intervals'])
+        self.assertNotIn('g_if_serial',slots[3])
+        self.assertIsNone(lab.opportunity_counts(dict(slots=[]),table,{},owner)['by_conditional_role'])
+        peer['early_owner']['bound'] = False
+        self.assertEqual(lab.public_owner(peer)['intervals'],[])

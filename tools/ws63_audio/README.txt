@@ -10918,3 +10918,9 @@ RX_LABEL encrypted interoperability archive
   media failure stays in the output even if the local prefix is readable.
   Run the focused regression with
   PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_coupler_ft1_labels
+
+2026-12-28 MEMBER_EVENTS 离线复核。用上节同一 Python / NumPy 环境在仓库根目录运行
+python3 -B tools/ws63_audio/coupler_ft1_labels.py --member-events --phy --edge-bins
+读取固定实板清单、UART、方格记录与同缓冲 IQ，输出 JSON 到 stdout。全窗匹配
+与 recorded_span 候选分列。没有射频控制、串口、复位、刷写或板端比较操作。
+未指定 --member-events 时仍复核 RX_LABEL。条件位置不等于硬件同包或 MIC 结论。
