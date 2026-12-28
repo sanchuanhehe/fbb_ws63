@@ -166,3 +166,25 @@ PY
   `s.capture(独立审查摘要,现场声明)` 仅 AP1 单次读取 T 再 G，第一次异常即停。
   `s.review()` 重放操作、地址、现场数值及 PID。所有回执在新目录 board 下。
   这两组只读操作均不含烧录、重新建链、自动重试或 RF 静默判定。
+
+### IDLE 的分板维护和静止回执
+
+沿用本目录上面的仓库根 `python3 -IB` 入口，以及隔离的固定 305 G、301 T。
+先离线核对 `s.review()`。以下四行分别审阅当次 `preflight` 的实际板号、
+前序、占用与摘要。禁止自动串联，任何一步异常均保留现场，禁止再调用。
+每次实际入口都核对已审阅的完整摘要和真实现场隔离声明。依赖 pyserial、
+已锁定的 OpenOCD、J-Link、UART、板端应用及上传工具。输出仅在既有
+`relay-idle-window-20261228/` 的 `board`、`operator` 和阶段回执路径。
+
+| 导入 | 只读文件审查 | 独立设备操作 | 离线回放 |
+|---|---|---|---|
+| `import maintenance_g as g` | `g.preflight()` | `g.install(摘要,声明)` | `g.review()` |
+| `import maintenance_ready as r` | `r.preflight()` | `r.capture(摘要,声明)` | `r.review()` |
+| `import maintenance_t as t` | `t.preflight()` | `t.install(摘要,声明)` | `t.review()` |
+| 同上 | `t.ready_preflight()` | `t.capture_ready(摘要,声明)` | `t.review_ready()` |
+
+每个 install 只复位和烧写对应板应用一次，监听 84 s 孤板退出并 AP1 回读。
+两端开始写入均受同一份前像读取起点后一小时限制。资源采集只短暂停核一次并
+确认恢复，无写入、无复位。T 还复核 G 既有完整回执及本次前后占用。
+这些采样点不能直接证明连续无线静默、旧 watch 已归还或新双端互通。
+主机回归用同目录 `test_maintenance_{g,ready,t}.py` 及原隔离、维护测试。
