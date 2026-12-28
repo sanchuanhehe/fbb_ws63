@@ -79,6 +79,15 @@ class DeviceServerEvidence(unittest.TestCase):
                     asm.replace('j 3000','j 3004'),asm.replace('2000:','2004:')):
             self.assertFalse(build_audio.query_rx_length_link(bad,nm))
 
+    def test_turn_overlay_rejects_foreign_owners_before_extracting(self):
+        with patch.object(Path,'mkdir',side_effect=AssertionError('attempted to extract')):
+            for opts in ({'query_media':False}, {'rx_event_observation':True},
+                         {'native_config':False}, {'parent_crypto':False}, {'vendor_turn':1}):
+                flags=dict(standard_llcp=True,native_config=True,parent_crypto=True,
+                           query_media=True,vendor_turn=True)
+                with self.subTest(opts=opts), self.assertRaises(ValueError):
+                    prepare_overlay.prepare(Path('unreachable'),**(flags | opts))
+
     def test_vendor_install_requires_the_frozen_secure_query(self):
         query = ('--control-node 2 --service-db --service-properties --service-config --service-channel '
                  '--pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 '
@@ -106,6 +115,7 @@ class DeviceServerEvidence(unittest.TestCase):
             valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links, iv_last,
                      iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv,selector,stock,
                      stock + ['--vendor-rx-guard'],bmic,bmic + ['--vendor-flush-first'],bmic+['--query-restart'],
+                     bmic+['--query-restart','--vendor-turn'],
                      bmic+['--vendor-flush-first','--sle-only-boot'])
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
@@ -119,6 +129,12 @@ class DeviceServerEvidence(unittest.TestCase):
                     with self.assertRaises(SystemExit) as stop:
                         build_audio.main()
                     self.assertEqual(stop.exception.code, 2)
+            turn=bmic+['--query-restart','--vendor-turn']
+            for key in ('--vendor-rx-guard','--vendor-tx-retire','--vendor-rxpd-window',
+                        '--vendor-tx-pd','--query-restart','--vendor-bmic-input','--pcm-secure'):
+                reject([a for a in turn if a!=key])
+            for extra in ('--sle-only-boot','--vendor-flush-first','--pcm-1440-session','--pcm-restart'):
+                reject(turn+[extra])
             for other in ([],edge,selector,parent_iv,stock[:-1]):
                 reject(other + ['--vendor-rx-guard'])
             for other in (install,media,stock,bmic,bmic+['--query-restart']):

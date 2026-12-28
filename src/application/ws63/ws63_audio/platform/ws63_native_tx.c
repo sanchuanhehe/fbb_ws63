@@ -5,6 +5,7 @@
  * Original programming still updates existing descriptors and SED links.
  * Owned preallocated nodes are intercepted only at their real native release. */
 #include "ws63_native_tx.h"
+#include "ws63_vendor_turn.h"
 #ifdef WS63_AUDIO_VENDOR_RECEIPT
 #include "ws63_rf_proof.h"
 #include "ws63_rf_receipt.h"
@@ -238,13 +239,21 @@ static int live(void)
 #error Only the authenticated vendor RX-base follower may sample TX descriptors
 #endif
 #ifdef WS63_AUDIO_VENDOR_TX_RETIRE
-#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+#if defined(WS63_AUDIO_VENDOR_FLUSH_FIRST) || defined(WS63_AUDIO_VENDOR_TURN)
 /* First matching flush clock while this ticket was armed. This precedes
  * the native queue walk, so even a valid sample proves no head visit. */
 static inline void first_flush_sample(ws63_tx_pd_snapshot *d,uint32_t old_shift,uint32_t old_deadline)
 {
     if(d->first_flush) {
+#ifdef WS63_AUDIO_VENDOR_TURN
+        /* START can correct shift between two walks. The first observation
+         * carries its own adjusted delta. A changed deadline or intra-event
+         * shift still invalidates the observation. */
+        if(d->deadline!=old_deadline || (d->clock_event==d->event && d->shift!=old_shift))
+            d->first_flush=1;
+#else
         if(d->shift!=old_shift || d->deadline!=old_deadline)d->first_flush=1;
+#endif
         return;
     }
     uint16_t age=(uint16_t)(d->clock_event-d->event);
@@ -262,6 +271,9 @@ static inline void first_flush_sample(ws63_tx_pd_snapshot *d,uint32_t old_shift,
 void ws63_native_tx_flush_clock(uint32_t coarse)
 {
     unsigned k=osal_irq_lock();
+#ifdef WS63_AUDIO_VENDOR_TURN
+    if(!ws63_turn_owns_walk_locked(path.env)) { osal_irq_restore(k);return; }
+#endif
     if(path.active && path.env) {
         uint16_t event=u16(path.env+148);
         uint32_t shift=u32(path.env+84);
@@ -272,18 +284,25 @@ void ws63_native_tx_flush_clock(uint32_t coarse)
             d->clock_sampled=0;
             if(!s->node || !s->aux || pointer(s->node+12)!=s->aux ||
                s->index!=d->index || u16(s->node+4)!=s->index) {
-#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+#if defined(WS63_AUDIO_VENDOR_FLUSH_FIRST) || defined(WS63_AUDIO_VENDOR_TURN)
                 d->first_flush=1; /* Never backfill a missed identity check. */
 #endif
                 continue;
             }
-#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+#if defined(WS63_AUDIO_VENDOR_FLUSH_FIRST) || defined(WS63_AUDIO_VENDOR_TURN)
             uint32_t old_shift=d->shift,old_deadline=d->deadline;
 #endif
             d->clock_event=event;d->coarse=coarse;d->shift=shift;
             d->deadline=u32(s->aux+8);d->clock_sampled=1;
-#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+#ifdef WS63_AUDIO_VENDOR_TURN
+            uint16_t prior=d->first_flush;
+#endif
+#if defined(WS63_AUDIO_VENDOR_FLUSH_FIRST) || defined(WS63_AUDIO_VENDOR_TURN)
             first_flush_sample(d,old_shift,old_deadline);
+#endif
+#ifdef WS63_AUDIO_VENDOR_TURN
+            if(!prior)ws63_turn_first_locked(path.env,path.generation,s->result.native_event,
+                s->result.ticket,s->node,d->first_flush);
 #endif
         }
     }
@@ -1561,6 +1580,10 @@ int evt_task_gle_iob_tx_node_free(void *node)
             if(d->clock_sampled && (d->clock_event!=d->retire_event ||
                d->shift!=u32(path.env+84) || !s->aux || pointer(s->node+12)!=s->aux ||
                d->deadline!=u32(s->aux+8)))d->clock_sampled=0;
+#ifdef WS63_AUDIO_VENDOR_TURN
+            ws63_turn_free_locked(path.env,path.generation,s->result.native_event,
+                s->result.ticket,s->node,d->first_flush);
+#endif
 #endif
 #endif
             s->result.retire_pc=(uint32_t)(uintptr_t)__builtin_return_address(0);

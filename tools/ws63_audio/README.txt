@@ -11001,3 +11001,19 @@ A 的全组合复算保留原始六处歧义上限失败。B 的原始 prefix bi
 失败需单列。B 补充入口保留各条未指派记录，以严格通过的两个前后锚点
 独立取中间时隙电平。--bracket 读取固定摘要的原始 prefix.json，不会读取
 临时输出。复现对照见 docs/ws63_audio/coupler-rf-evidence.md。
+
+309 retained-member turn evidence (offline build and tests)
+  --vendor-turn is an opt-in addition to the existing FangGe G query-restart build.
+  Only the authenticated bmic follower, RXPD window, TXPD and two-window TX ledger are
+  accepted. Build with build_audio.py using the recorded retained-start driver-command.json
+  arguments, a fresh output name and --vendor-turn. This builds firmware and never flashes
+  or resets a device. Do not install solely on build success. Check the final call targets,
+  both clock return offsets, stack and storage, image range and rollback evidence first.
+  From the project root, using Python 3.12, clang, cmake, ninja and the existing SDK tools
+    PYTHONPATH=tools/ws63_audio:tools/iso_probe python3 -B -m unittest test_device_server_evidence
+    tmp=$(mktemp -d)
+    CC=clang cmake -G Ninja -S src/application/ws63/ws63_audio -B "$tmp" -DCMAKE_BUILD_TYPE=Debug -DAUDIO_SANITIZERS=ON
+    cmake --build "$tmp" --target test_vendor_turn test_query_tx_retire test_vendor_flush_first test_vendor_tx_retire test_vendor_tx_pd
+    ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir "$tmp" -R 'vendor_turn|vendor_first_flush|query_restart_retire|vendor_tx_(pd|retire)' --output-on-failure
+  RX_TURN and RX_TURN_BLOCK are retirement-only UART evidence. See hi3372-interop.md
+  for fields, scope and limits. No RF measurement or new media acceptance is implied.

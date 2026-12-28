@@ -2,6 +2,7 @@
 #include "ws63_pcm_layout.h"
 #endif
 #include "audio_ws63_profile.h"
+#include "ws63_vendor_turn.h"
 #if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC) || \
     defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
 #include "ws63_control_journal.h"
@@ -2369,6 +2370,24 @@ static __attribute__((noinline)) void rx_custody_report(void)
         q.copy_retired,q.copy_cancelled,q.binds,q.unbinds,q.saturated,q.queued,q.delivered,q.used,q.borrowed,
         q.active_bindings,osal_in_interrupt());
 }
+#ifdef WS63_AUDIO_VENDOR_TURN
+static __attribute__((noinline)) void turn_report(void)
+{
+    const ws63_turn_log *s=ws63_turn_closed(channel.generation,channel.native.handle);
+    if(!s)return;
+    osal_printk("[AUDIOPCM] RX_TURN version=1 parent=%u handle=%u install=%u count=%u capacity=%u errors=%u overflow=%u words=%u irq=0\r\n",
+        s->generation,s->handle,s->installation,s->count,WS63_TURN_LIMIT,s->errors,s->overflow,WS63_TURN_WORDS);
+    for(unsigned e=0;e<s->count;e+=WS63_TURN_PER_LINE) {
+        char line[WS63_TURN_WORDS*WS63_TURN_PER_LINE*4+1];
+        unsigned n=0;
+        for(unsigned i=e;i<e+WS63_TURN_PER_LINE && i<s->count;i++)
+            for(unsigned j=0;j<WS63_TURN_WORDS;j++)
+                for(unsigned k=4;k;k--)line[n++]="0123456789abcdef"[(s->rows[i][j]>>(4u*(k-1u)))&15u];
+        line[n]=0;
+        osal_printk("[AUDIOPCM] RX_TURN_BLOCK offset=%u data=%s\r\n",e,line);
+    }
+}
+#endif
 #ifdef WS63_AUDIO_VENDOR_TX_RETIRE
 static __attribute__((noinline)) void tx_retire_report(void)
 {
@@ -2403,6 +2422,9 @@ static __attribute__((noinline)) void tx_retire_report(void)
     osal_printk("[AUDIOPCM] TX_PD10_SCOPE version=1 parent=%u epoch=%u handle=%u rows=%u omitted=%u returned=%u m000=%u m080=%u m100=%u m180=%u irq=0\r\n",
         channel.generation,channel.native.epoch,channel.native.handle,t->used,t->omitted,channel.tx_final.returned,
         (unsigned)t->pd10[0],(unsigned)t->pd10[1],(unsigned)t->pd10[2],(unsigned)t->pd10[3]);
+#ifdef WS63_AUDIO_VENDOR_TURN
+    turn_report();
+#endif
 }
 #endif
 static __attribute__((noinline)) void tx_ledger_report(void)

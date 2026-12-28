@@ -4,6 +4,7 @@
  */
 #include "ws63_audio_placement.h"
 #include "ws63_native_iob_config.h"
+#include "ws63_vendor_turn.h"
 #include "audio_iob_syncword.h"
 #include "audio_sync_watch.h"
 #include "soc_osal.h"
@@ -1507,6 +1508,9 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
                 unsigned slot=(unsigned)(b-slots);
                 ws63_iob_map_trace *trace=&map_trace[slot].header;
                 if(!b->map_status.events) {
+#ifdef WS63_AUDIO_VENDOR_TURN
+                    ws63_turn_arm_locked(b->env,b->handle,b->config.generation,trace->installation);
+#endif
                     ws63_iob_first_parent *first=&map_trace[slot].first_parent;
                     first->captured=1;
                     first->result=ws63_native_llcp_map_witness(b->config.parent_acb,b->config.generation,
@@ -2593,6 +2597,9 @@ int evt_task_gle_iob_destory(uint16_t id)
         if (slots[i].used && slots[i].handle==id) {
             retired_generation=slots[i].config.generation;
             retired_installation=map_trace[i].header.installation;
+#ifdef WS63_AUDIO_VENDOR_TURN
+            ws63_turn_retire_locked(slots[i].env,retired_generation,retired_installation);
+#endif
             slots[i].env=NULL; slots[i].used=slots[i].crypto_owned;
         }
     }
@@ -2617,7 +2624,12 @@ void evt_task_gle_iob_env_deinit(void)
     uint32_t generations[2]={slots[0].config.generation,slots[1].config.generation};
     uint32_t installations[2]={map_trace[0].header.installation,map_trace[1].header.installation};
     ws63_native_iob_retire_all();
-    for (unsigned i=0;i<2;i++) { slots[i].env=NULL; slots[i].used=slots[i].crypto_owned; }
+    for (unsigned i=0;i<2;i++) {
+#ifdef WS63_AUDIO_VENDOR_TURN
+        ws63_turn_retire_locked(slots[i].env,generations[i],installations[i]);
+#endif
+        slots[i].env=NULL; slots[i].used=slots[i].crypto_owned;
+    }
     osal_irq_restore(key);
     native_evt_task_gle_iob_env_deinit();
     key=osal_irq_lock();

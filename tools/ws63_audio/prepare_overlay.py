@@ -307,7 +307,9 @@ def prepare_eeq_push(archive,out):
     subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj],check=True)
     return dict(version=1,RAM_only=True,sites=sites,ROM_delegate='0x139104; unchanged three arguments,one original call')
 
-def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False,cancel_source=False,tx_mcs=False,period_cost=False,acb_timeout=False,*,vendor_b0_tx_length=False,query_media=False):
+def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False,cancel_source=False,tx_mcs=False,period_cost=False,acb_timeout=False,*,vendor_b0_tx_length=False,query_media=False,vendor_turn=False):
+    if type(vendor_turn) is not bool or vendor_turn and (not query_media or rx_event_observation):
+        raise ValueError('Turn observation requires the protected query owner alone')
     if type(query_media) is not bool or query_media and not (standard_llcp and native_config and parent_crypto):
         raise ValueError('Query media length observation requires protected native LLCP')
     if vendor_b0_tx_length and not (standard_llcp and native_config):
@@ -359,6 +361,10 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
     if rx_event_observation:
         event_aliases=([] if native_config else ['evt_task_gle_iob_evt_cbk'])+['evt_task_gle_iob_rx_cbk','evt_task_gle_iob_isr_cbk']
     if event_aliases:aliases.setdefault('evt_task_gle_iob.c.obj',[]).extend(event_aliases)
+    if vendor_turn:
+        turn_aliases=['evt_task_gle_iob_isr_cbk','evt_task_gle_iob_flush_and_free_txnode',
+                      'evt_task_gle_iob_status']
+        aliases['evt_task_gle_iob.c.obj'].extend(turn_aliases)
     if parent_crypto:
         aliases.setdefault('lm_gle_acb_srv_enc.c.obj',[]).append('lm_gle_acb_set_iv')
         # Same-member set_sm3_task calls must reach the checked source
@@ -450,6 +456,7 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
         'parent_crypto_iv_alias': parent_crypto,
         'rx_event_observation':rx_event_observation,'rx_event_aliases':event_aliases,
         'query_rx_length':query_media,
+        **({'vendor_turn_aliases':turn_aliases} if vendor_turn else {}),
         'tx_mcs_version':int(tx_mcs),
         'acb_timeout_version':int(acb_timeout),
         'cancel_source':source_observation,

@@ -8,7 +8,10 @@ extern uint32_t __real_dts_gle_read_cur_clock(void);
 #error The vendor retirement observer must be the only clock observer
 #endif
 #include "ws63_native_tx.h"
+#include "ws63_vendor_turn.h"
+#ifndef WS63_AUDIO_VENDOR_TURN
 extern void evt_task_gle_iob_flush_and_free_txnode(void);
+#endif
 #else
 extern void gle_isr(void);
 #endif
@@ -30,7 +33,13 @@ uint32_t __wrap_dts_gle_read_cur_clock(void)
      * and return offset with a final ELF check before allowing a trial. */
     uintptr_t caller=CLOCK_CALLER;
     uint32_t result=__real_dts_gle_read_cur_clock();
+#ifdef WS63_AUDIO_VENDOR_TURN
+    if(caller==(uintptr_t)evt_task_gle_iob_statistics+WS63_TURN_STAT_RETURN)
+        ws63_turn_stats_clock(result);
+    if(caller==(uintptr_t)native_evt_task_gle_iob_flush_and_free_txnode+WS63_TX_FLUSH_CLOCK_RETURN)
+#else
     if(caller==(uintptr_t)evt_task_gle_iob_flush_and_free_txnode+WS63_TX_FLUSH_CLOCK_RETURN)
+#endif
         ws63_native_tx_flush_clock(result);
     return result;
 #else

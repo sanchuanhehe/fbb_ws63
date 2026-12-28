@@ -96,12 +96,12 @@ typedef struct {
     uint16_t clock_event;
     uint32_t coarse,shift,deadline;
     uint8_t clock_sampled;
-#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+#if defined(WS63_AUDIO_VENDOR_FLUSH_FIRST) || defined(WS63_AUDIO_VENDOR_TURN)
     uint16_t first_flush; /* Tail padding in the pinned snapshot ABI. */
 #endif
 #endif
 } ws63_tx_pd_snapshot;
-#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+#if defined(WS63_AUDIO_VENDOR_FLUSH_FIRST) || defined(WS63_AUDIO_VENDOR_TURN)
 _Static_assert(sizeof(ws63_tx_pd_snapshot)==68u,"unexpected TX snapshot ABI");
 #endif
 #endif

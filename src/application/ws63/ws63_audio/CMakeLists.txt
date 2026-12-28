@@ -2673,6 +2673,20 @@ add_test(NAME query_restart_retire_window_identity COMMAND test_query_tx_retire)
 add_test(NAME vendor_tx_pd_owner_and_first_four COMMAND test_vendor_tx_pd)
 add_test(NAME vendor_tx_retire_clock_ownership_and_limits COMMAND test_vendor_tx_retire)
 add_test(NAME vendor_first_flush_clock_identity_age_and_bounds COMMAND test_vendor_flush_first)
+add_executable(test_vendor_turn tests/test_vendor_turn.c platform/ws63_native_tx.c
+    platform/ws63_controller_clock.c platform/ws63_vendor_turn.c)
+target_include_directories(test_vendor_turn PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_vendor_turn PRIVATE WS63_AUDIO_NATIVE_TEST=1
+    WS63_AUDIO_PCM_SECURE=1 WS63_AUDIO_PCM_TX_ALIGN4=1 WS63_AUDIO_VENDOR_TX_PD=1
+    WS63_AUDIO_VENDOR_TX_RETIRE=1 WS63_AUDIO_QUERY_RESTART=1 WS63_AUDIO_VENDOR_TURN=1)
+target_compile_options(test_vendor_turn PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_vendor_turn PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_vendor_turn PRIVATE -fsanitize=address,undefined)
+endif()
+foreach(scenario RANGE 0 8)
+    add_test(NAME vendor_turn_${scenario} COMMAND test_vendor_turn ${scenario})
+endforeach()
 
 # First RX descriptor before free; no extra payload pool, MMIO or hardware.
 foreach(rx_envelope_kind unit native)

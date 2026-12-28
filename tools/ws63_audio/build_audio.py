@@ -302,7 +302,7 @@ def event_map_clock_link(map_body, time_body, locked_body, converter_body, *, qu
 
 
 def audit_llcp_link(disassembly, secure=False,build=None,workspace=False,*,query_server=False,vendor_context=False,
-                    vendor_b0_tx_length=False):
+                    vendor_b0_tx_length=False,vendor_turn=False):
     def body(name,optional=False):
         match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
         if not match:
@@ -387,7 +387,8 @@ def audit_llcp_link(disassembly, secure=False,build=None,workspace=False,*,query
         'tx_owner_keeps_native_reconfigure':'<native_evt_task_gle_iob_prog_hci_data>' in body('evt_task_gle_iob_prog_hci_data'),
         'tx_owner_uses_native_programmer':'<evt_task_gle_iob_prog_tx_node>' in body('evt_task_gle_iob_prog_hci_data'),
         'tx_owner_uses_native_base_counter':'<evt_task_gle_iob_cal_basecnt>' in body('evt_task_gle_iob_prog_hci_data'),
-        'tx_flush_uses_owner_release':'<evt_task_gle_iob_tx_node_free>' in body('evt_task_gle_iob_flush_and_free_txnode'),
+        'tx_flush_uses_owner_release':'<evt_task_gle_iob_tx_node_free>' in body(
+            ('native_' if vendor_turn else '')+'evt_task_gle_iob_flush_and_free_txnode'),
         'tx_teardown_uses_owner_release':'<evt_task_gle_iob_tx_node_free>' in body('evt_task_gle_iob_free_tx_prog_queue'),
         'tx_foreign_release_keeps_native':'<native_evt_task_gle_iob_tx_node_free>' in body('evt_task_gle_iob_tx_node_free'),
         'tx_unbind_waits_for_pool_close':'<ws63_native_tx_attached>' in body('ws63_native_iob_unbind'),
@@ -1337,6 +1338,8 @@ def validate_vendor_install(parser, args):
                 profile['vendor_bmic_input'] = True
                 if getattr(args, 'query_restart', False):
                     profile['query_restart'] = True
+                    if getattr(args, 'vendor_turn', False):
+                        profile['vendor_turn'] = True
                 elif getattr(args, 'vendor_flush_first', False):
                     profile['vendor_flush_first'] = True
                     # One bounded encrypted 309 T profile. This cannot enable
@@ -1494,6 +1497,8 @@ def main():
                    help='retain the first native flush clock during each protected bmic TX lease')
     p.add_argument('--query-restart',action='store_true',
                    help='one retained member, two 300-frame windows on the protected 309 follower')
+    p.add_argument('--vendor-turn',action='store_true',
+                   help='observe RX/end and first TX flush on the retained protected 309 follower only')
     p.add_argument('--vendor-rx-guard',action='store_true',
                    help='observe public T gate fields around retained native RX edges on protected AC2')
     p.add_argument('--parent-protection-probe',action='store_true',
@@ -1697,6 +1702,9 @@ def main():
     if a.query_restart and not (a.vendor_bmic_input and a.vendor_tx_pd and a.vendor_tx_retire
                                 and not a.vendor_flush_first):
         p.error('--query-restart needs the protected 309 follower and its own two-window TX ledger')
+    if a.vendor_turn and not (a.query_restart and a.vendor_rxpd_window and a.vendor_rx_guard
+                              and not a.sle_only_boot and not a.pcm_1440_session):
+        p.error('--vendor-turn needs the normal protected --query-restart RXPD and TX observations')
     if a.vendor_flush_first and not (a.vendor_bmic_input and a.vendor_tx_pd and a.vendor_tx_retire):
         p.error('--vendor-flush-first requires the protected --vendor-bmic-input TX retirement trace')
     if a.vendor_bmic_input and not (a.vendor_rx_guard and a.vendor_ac2 and a.pcm_secure and
@@ -2254,7 +2262,7 @@ def main():
     native_config=not a.repair_probe or a.native_config_audit
     overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config,
                     parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source,tx_mcs=a.pcm_tx_mcs,period_cost=a.native_period_cost,acb_timeout=a.native_acb_timeout,
-                    vendor_b0_tx_length=a.vendor_b0_tx_length,query_media=a.query_media)
+                    vendor_b0_tx_length=a.vendor_b0_tx_length,query_media=a.query_media,vendor_turn=a.vendor_turn)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
     if a.vendor_ac1 or a.vendor_ac2 or a.pcm_gfsk2m_ac1:
         # prepare_host pins the source archive. Verify the five particular
@@ -2447,6 +2455,7 @@ def main():
     env['WS63_AUDIO_QUERY_PEER_CONTROL']=str(int(a.query_peer_control))
     env['WS63_AUDIO_QUERY_MEDIA']=str(int(a.query_media))
     env['WS63_AUDIO_QUERY_RESTART']=str(int(a.query_restart))
+    env['WS63_AUDIO_VENDOR_TURN']=str(int(a.vendor_turn))
     env['WS63_AUDIO_VENDOR_CHILD_MAP']=str(int(a.vendor_child_map))
     env['WS63_AUDIO_VENDOR_TX_PD']=str(int(a.vendor_tx_pd))
     env['WS63_AUDIO_VENDOR_B2_MAP']=str(int(a.vendor_b2_map))
@@ -2860,6 +2869,8 @@ def main():
                                 (b'QUERY_WINDOW_RX version=1 ', a.query_restart),
                                 (b'QUERY_TX_FINAL version=1 ', a.query_restart),
                                 (b'TX_RETIRE_TRACK version=2 ', a.query_restart),
+                                (b'RX_TURN version=1 ', a.vendor_turn),
+                                (b'RX_TURN_BLOCK offset=', a.vendor_turn),
                                 (b'TX_FLUSH_FIRST_SCOPE version=1 ', a.vendor_flush_first),
                                 (b'TX_FLUSH_FIRST_BLOCK offset=', a.vendor_flush_first)):
         if selector_image.count(b'[AUDIOPCM] '+diagnostic)!=int(enabled):
@@ -3269,7 +3280,8 @@ def main():
                             disassembly,'ws63_parent_crypto_install_iob','ws63_copy_parent_input')
                     if a.vendor_tx_retire:
                         checks['retire_clock_call']=cold_control_call_witness(
-                            disassembly,'evt_task_gle_iob_flush_and_free_txnode','__wrap_dts_gle_read_cur_clock')
+                            disassembly,('native_' if a.vendor_turn else '')+'evt_task_gle_iob_flush_and_free_txnode',
+                            '__wrap_dts_gle_read_cur_clock')
                         checks['retire_clock_sample']=cold_control_call_witness(
                             disassembly,'__wrap_dts_gle_read_cur_clock','ws63_native_tx_flush_clock')
                         checks['retire_after_close']=cold_control_call_witness(
@@ -3398,7 +3410,7 @@ def main():
             if not all(checks.values()):raise RuntimeError('Fragment diagnostic call-site mismatch: '+repr(checks))
             (out/'hci-fragment-probe-link-audit.json').write_text(json.dumps({'scope':'diagnostic native retention/free only; NOT RF/PCM acceptance','checks':checks},indent=2)+'\n')
     if native_config and not a.peer_discovery:
-        (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly,a.pcm_1440_session,not a.repair_probe,a.service_channel),indent=2)+'\n')
+        (out/'config-link-audit.json').write_text(json.dumps(audit_config_link(disassembly,a.pcm_1440_session or a.vendor_turn,not a.repair_probe,a.service_channel),indent=2)+'\n')
         if not a.repair_probe:
             (out/'event-fence-link-audit.json').write_text(json.dumps(native_event_fence_link(disassembly,a.pcm_1440_session),indent=2)+'\n')
     if a.service_channel and not a.peer_discovery:
@@ -3414,7 +3426,8 @@ def main():
             (out/'security-hci-link-audit.json').write_text(json.dumps(security_hci_link(disassembly,nm,version=2),indent=2)+'\n')
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,
             build=out,workspace=a.service_channel,query_server=a.device_server and not media_endpoint,
-            vendor_context=a.query_vendor_context,vendor_b0_tx_length=a.vendor_b0_tx_length),indent=2)+'\n')
+            vendor_context=a.query_vendor_context,vendor_b0_tx_length=a.vendor_b0_tx_length,
+            vendor_turn=a.vendor_turn),indent=2)+'\n')
         plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
         if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
         required_airtime='audio_iob_psk2_airtime' if a.pcm_psk4m else 'audio_iob_gfsk_airtime'
@@ -3628,6 +3641,7 @@ def main():
         **({'vendor_bmic_input_version':1} if a.vendor_bmic_input else {}),
         **({'vendor_query_rx_map_version':1} if a.vendor_bmic_input else {}),
         **({'vendor_flush_first_version':1} if a.vendor_flush_first else {}),
+        **({'vendor_turn_version':1} if a.vendor_turn else {}),
         **({'vendor_ccm_selector_version':2, 'vendor_slot_trace_version':1} if a.vendor_ccm_selector else {}),
         **({'vendor_rx_guard_version':1,'vendor_rx_label_version':1} if a.vendor_rx_guard else {}),
         **({'vendor_receipt_version':1,'vendor_receipt_long_version':1,
