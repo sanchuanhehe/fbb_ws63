@@ -4893,3 +4893,23 @@ ELF、map、镜像、哈希和二次链接核验。两者均不烧录、不打�
 `ft2_read.py` 在封存后核对 0x2811 原始命令、0x61/62、安装观察和 B0 预算。
 新增两个 96 B 固定对象，保留单一回调所有者。导频和 MCS 必须结合真实命令、
 成员及掩码读回验证。字段推导出的 PD 编码不算实际 TXPD 或 RF 证据。
+
+### FT2 首个加密 P0 候选
+
+仓库根目录用 `V=$HOME/.hs-fbb/venv/bin/python3`、
+`F=tools/ws63_audio/hi3372_peer`。依赖上述 SDK、原始签名镜像、固定 ELF 和本地历史归档。
+`"$V" -IB "$F/ft2_p0_budget.py"` 只复算 ROM 表、B0 双向预约和裕量。
+`ft2_p0_release.prepare(sdk_root, PACK)` 只在新的 PACK 目录制包，
+`check(PACK)` 离线解出整段，核对 RS01 前像、恢复包、应用及保留尾部。
+`ft2_p0_g.fixed()` 重验包与工具，`ft2_p0_observe.program()` 只生成 AP0 程序，
+`ft2_p0_group.lifetime(fetch)` 用留存对象独立审计本地命令、成员与数据路径。
+这些核对不会打开设备。G 的 install 与实际 AP0 只能在本轮受控窗口内执行。
+
+`"$V" -IB "$F/ft2_p0_t.py" prior`、`inspect`、`plan` 分别复核 TURN 异常隔离、
+实链与镜像、安装计划，输出规范 JSON。`freeze <已审计划的 SHA256>` 仅创建一次性目录。
+`before_reads`、`before_install` 分别离线给出计划与恢复回执摘要。
+`preimage <前者> g-isolated-t-unchanged-exclusive` 占用 309 做 AP1 两次读并生成完整回退件。
+`recovery` 只验证它。`install <后者> g-isolated-t-unchanged-exclusive` 仅限确认方格隔离、
+T 原像未变、串口及探针独占后执行，会 nRESET、串口烧录 411 页、监听和全 412 页复读。
+`check` 只复核安装回执。无自动重试或自动回写，输出在 artifacts/ws63-audio 下
+hi3372-ft2-p0-309-install-20261228。TURN 的未注销监听单列，不继承会话。
