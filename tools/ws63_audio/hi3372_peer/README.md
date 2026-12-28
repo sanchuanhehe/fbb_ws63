@@ -4706,3 +4706,19 @@ joint.json。需要原开发树中的冻结原件。测试使用
 dispatch-link.json 和 manifest.json。--restart-slots 默认关闭，第二段
 tx_psn_base 为 null，只有实际绑定见证与同次记录才提供 B。此命令不接触板子，
 分区检查本身不给出扩大擦写范围的许可。
+
+RS01 的实物约束分开验证。仓根设置
+`export PYTHONPATH=tools/ws63_audio/hi3372_peer:tools/ws63_audio:tools/iso_probe`。
+`python3 -B -m unittest test_rs01_release test_restart_slots_g test_restart_slots_t`
+为离线用例。输入是封存的 RQ01 包、回读、故障退出和本机原始备份。
+`python3 -B -c 'import rs01_release as s; print(s.check(s.PACK))'` 重放封存包，
+`s.prepare(sdk, out)` 仅在新目录调用原厂打包器准备应用及原映像恢复包，
+不改板。前序预测尾页只用于制包，独立实读及整区前读都一致后才能写入。
+`restart_slots_g` 仅供冻结窗口使用。安装会通过原 PMU、P2 及 RAM 下载器
+写入方格应用区 [0x2d000,0x156000)，写后整区比对，同会话读回成功后再启动。
+
+`python3 -IB tools/ws63_audio/hi3372_peer/restart_slots_t.py plan` 离线，
+`freeze` 在新窗口目录写 t-plan.json，`readback` 独占 23121309 并经 AP1
+读 0x19a000 字节一次，不写入、不复位。输出 readback309/、installed.json。
+`check` 离线复算。先前的 309 引导记录只作前序证明，正式窗口须新开机。
+以上命令依赖已封存板号、工具、路径、源码和原始文件，不是任意目标的写入接口。
