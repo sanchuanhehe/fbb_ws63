@@ -245,6 +245,16 @@ class Test(unittest.TestCase):
             row['reads'][-1][1]=100
             with self.assertRaises(ValueError):m.check_heartbeats(row,stream)
 
+    def test_status_tracks_heap_conservation_not_instantaneous_usage(self):
+        n=len(m.HEARTBEAT)
+        row=dict(start=1,end=10_000_000_010,reads=[[2,4,n],[5,10_000_000_005,n]])
+        other=m.HEARTBEAT.replace(b'65692',b'65708').replace(b'107816',b'107800')
+        m.check_heartbeats(row,m.HEARTBEAT+other)
+        for bad in [other.replace(b'65708',b'65709'),other.replace(b'0/0',b'0/1'),
+                    other.replace(b'at_recv 0',b'at_recv 1'),other.replace(b'APP',b'AT+')]:
+            with self.assertRaises(ValueError):
+                m.check_heartbeats(row,m.HEARTBEAT+bad)
+
     def test_sustained_guard_does_not_ignore_a_first_byte(self):
         self.port.pre=b'!'
         with patch.dict(SPEC,quiet_ns=m.PASSIVE_NS):

@@ -57,7 +57,10 @@ OUT = d.A / 'relay-due-g305-stopscan-20261228'
 QUALIFIED = d.A / 'relay-due-g305-stopscan-qualified-20261228'
 PASSIVE_NS = 8_000_000_000
 PHASED = d.A / 'relay-due-g305-sysinfo-20261228'
+COMMAND = d.A / 'relay-due-g305-command-20261228'
 HEARTBEAT = b'APP|[SYS INFO] mem: used:65692, free:107816; log: drop/all[0/0], at_recv 0.\r\n'
+STATUS = re.compile(rb'APP\|\[SYS INFO\] mem: used:([1-9][0-9]{4}), free:([1-9][0-9]{5}); '
+                    rb'log: drop/all\[0/0\], at_recv 0\.\r\n')
 OPEN_DIGEST = '860f0add8491a84a2d4fef13d662ab7e52c4263b53a3ec29b5fb6deee2571e9c'
 
 
@@ -239,8 +242,10 @@ def check_heartbeats(row, buf):
     # Validate whole bursts including the prefix, without discarding bytes.
     size = len(HEARTBEAT)
     start = len(buf)-2*size
-    need(start in (0,64) and (not start or sha(buf[:start])==OPEN_DIGEST)
-         and buf[start:]==HEARTBEAT*2, 'unexpected UART source')
+    need(start in (0,64) and (not start or sha(buf[:start])==OPEN_DIGEST), 'unexpected UART source')
+    for pos in (start,start+size):
+        match = STATUS.fullmatch(buf[pos:pos+size])
+        need(match and sum(map(int,match.groups()))==173508,'unexpected UART activity or pool')
     check_interval(row,row['end']-row['start'],len(buf))
     at, ends, beginnings = 0, [], []
     for _, right, n in row['reads']:
@@ -258,7 +263,7 @@ def check_heartbeats(row, buf):
 
 def listen_phase(port, row, buf):
     row.update(start=now(),reads=[])
-    while not buf.endswith(HEARTBEAT*2):
+    while buf.count(b'\r\n')<2:
         begin = now()
         left = row['start']+22_000_000_000-begin
         need(left>0, 'missing SYS INFO')
@@ -416,6 +421,28 @@ def phased_plan():
                 second_guard=digest,heartbeat_sha=sha(HEARTBEAT),quiet_ns=QUIET)
 
 
+def command_plan():
+    spec = phased_plan()
+    prior = 'ce91fad38b4ed82de4658478c7846e92f83b773dbb8580f87027cdffb3483a9f'
+    source = '4c7b164fd613395965f5a923617418ccfc54d16727d348735e21824a36722a94'
+    digest = '1fb85829010b7b1fc400ca815e10189ef5f734b1ef2104405143aa42464b37fe'
+    need(d.read(PHASED/'plan.json',prior)==d.json_bytes(dict(spec,source=source))
+         and not os.path.lexists(PHASED/'attempt.json') and not d.read(PHASED/'response.uart'),
+         'different status observation')
+    d.read(PHASED/'stopscan.py',source)
+    row = d.load(PHASED/'record.json')
+    need(sha(d.json_bytes(row))==digest and row['plan']==prior and row['calls']==0 and
+         'prewrite' not in row and row['failure']=='ValueError missing SYS INFO' and
+         row['closed'] and row['unlocked'] and row['original']==row['restored'], 'previous UART use')
+    for name in ('before','opened','after'):
+        checked_point(spec,row[name],row['pid'] if name=='opened' else None)
+    buf=d.read(PHASED/'sysinfo.uart','07f1b543c39834434dc5e62a061a7ac962fa078675289a02482178d69d311783')
+    capture=row['heartbeat']
+    check_heartbeats(dict(capture,end=capture['reads'][-1][1]),buf)
+    return dict(spec,output=str(COMMAND),prior_ns=row['after']['stamp'],status_observation=digest,
+                status_profile=sha(STATUS.pattern),pool_total=173508)
+
+
 def replay(spec, out):
     need(d.read(out / 'plan.json') == d.json_bytes(spec), 'plan changed')
     d.read(out / 'stopscan.py', spec['source'])
@@ -467,11 +494,11 @@ def pair(report):
 
 
 def send_once(spec, digest):
-    need(spec == phased_plan() and sha(d.json_bytes(spec)) == digest, 'plan needs review')
+    need(spec == command_plan() and sha(d.json_bytes(spec)) == digest, 'plan needs review')
     need(sys.platform == 'linux' and os.uname().machine == 'x86_64' and
          not any(k in os.environ for k in ('WS63_DEVICES','LD_PRELOAD','OPENOCD_SCRIPTS')),
          'reviewed host environment required')
-    out = PHASED
+    out = COMMAND
     need(out.resolve() == out and not os.path.lexists(out) and not os.path.lexists(d.folder('after')),
          'existing attempt or post-sample')
     lockfd = os.open(d.A, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
@@ -501,7 +528,7 @@ def main():
     ap.add_argument('action', choices=['plan', 'verify', 'pair', 'send-once'])
     ap.add_argument('digest', nargs='?')
     args = ap.parse_args()
-    spec = phased_plan()
+    spec = command_plan()
     if args.action == 'send-once':
         result = send_once(spec, args.digest)
     else:
@@ -509,8 +536,8 @@ def main():
         if args.action == 'plan':
             result = dict(plan=spec, digest=sha(d.json_bytes(spec)))
         else:
-            result = replay(spec, PHASED)
-            need(d.read(PHASED / 'report.json') == d.json_bytes(result), 'receipt changed')
+            result = replay(spec, COMMAND)
+            need(d.read(COMMAND / 'report.json') == d.json_bytes(result), 'receipt changed')
             if args.action == 'pair':
                 result = pair(result)
     print(d.json_bytes(result).decode(), end='')
