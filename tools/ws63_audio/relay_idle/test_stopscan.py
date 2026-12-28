@@ -211,6 +211,40 @@ class Test(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.zero_writes(SPEC,row,b'r'*64)
 
+    def test_heartbeat_then_quiet(self):
+        old_read=self.port.read
+        period=[(1,m.HEARTBEAT[:32]),(1000,m.HEARTBEAT[32:]),(10_000_000_000,m.HEARTBEAT)]
+        def read(wait,capacity):
+            if not period:
+                return old_read(wait,capacity)
+            dt,b=period.pop(0)
+            self.port.time += dt
+            return b
+        self.port.read=read
+        with patch.dict(SPEC,version=3):
+            (self.out/'plan.json').write_bytes(m.d.json_bytes(SPEC))
+            self.action()
+            self.assertEqual(self.port.calls,[m.TX])
+            self.assertEqual((self.out/'sysinfo.uart').read_bytes(),m.HEARTBEAT*2)
+            (self.out/'sysinfo.uart').write_bytes(m.HEARTBEAT+b'changed')
+            with self.assertRaises(ValueError):self.verify()
+
+    def test_changed_heartbeat_never_writes(self):
+        self.port.pre=m.HEARTBEAT.replace(b'at_recv 0',b'at_recv 1')+m.HEARTBEAT
+        with patch.dict(SPEC,version=3):
+            self.fail()
+
+    def test_no_spurious_or_compressed_period(self):
+        n=len(m.HEARTBEAT)
+        row=dict(start=1,end=10_000_000_010,reads=[[1,3,64],[4,6,n],[7,10_000_000_007,n]])
+        with patch.object(m,'OPEN_DIGEST',m.sha(b'X'*64)):
+            stream=b'X'*64+m.HEARTBEAT*2
+            m.check_heartbeats(row,stream)
+            for invalid in (b'Z'+stream[1:],stream[:-1],stream+b'!'):
+                with self.assertRaises(ValueError):m.check_heartbeats(row,invalid)
+            row['reads'][-1][1]=100
+            with self.assertRaises(ValueError):m.check_heartbeats(row,stream)
+
     def test_sustained_guard_does_not_ignore_a_first_byte(self):
         self.port.pre=b'!'
         with patch.dict(SPEC,quiet_ns=m.PASSIVE_NS):

@@ -56,6 +56,9 @@ d = module()
 OUT = d.A / 'relay-due-g305-stopscan-20261228'
 QUALIFIED = d.A / 'relay-due-g305-stopscan-qualified-20261228'
 PASSIVE_NS = 8_000_000_000
+PHASED = d.A / 'relay-due-g305-sysinfo-20261228'
+HEARTBEAT = b'APP|[SYS INFO] mem: used:65692, free:107816; log: drop/all[0/0], at_recv 0.\r\n'
+OPEN_DIGEST = '860f0add8491a84a2d4fef13d662ab7e52c4263b53a3ec29b5fb6deee2571e9c'
 
 
 def plan():
@@ -232,10 +235,46 @@ def interval(port, record, key, raw, duration):
     need(end <= row['end'] <= end + GUARD, 'UART interval exceeded')
 
 
+def check_heartbeats(row, buf):
+    # Validate whole bursts including the prefix, without discarding bytes.
+    size = len(HEARTBEAT)
+    start = len(buf)-2*size
+    need(start in (0,64) and (not start or sha(buf[:start])==OPEN_DIGEST)
+         and buf[start:]==HEARTBEAT*2, 'unexpected UART source')
+    check_interval(row,row['end']-row['start'],len(buf))
+    at, ends, beginnings = 0, [], []
+    for _, right, n in row['reads']:
+        if at in (start,start+size):
+            beginnings.append(right)
+        at += n
+        if at in (start+size,start+size*2):
+            ends.append(right)
+    need(len(beginnings)==len(ends)==2 and
+         0 < row['end']-row['start'] <= 22_000_000_000 and
+         9_500_000_000 <= beginnings[1]-ends[0] <= 10_500_000_000 and
+         all(0 <= end-begin <= 100_000_000 for begin,end in zip(beginnings,ends)),
+         'unverified SYS INFO interval')
+
+
+def listen_phase(port, row, buf):
+    row.update(start=now(),reads=[])
+    while not buf.endswith(HEARTBEAT*2):
+        begin = now()
+        left = row['start']+22_000_000_000-begin
+        need(left>0, 'missing SYS INFO')
+        data = port.read(left,4096)
+        if data:
+            buf.extend(data)
+            row['reads'].append([begin,now(),len(data)])
+            need(len(buf)<=64+2*len(HEARTBEAT), 'foreign UART activity')
+    row['end']=now()
+    check_heartbeats(row,buf)
+
+
 def run(port, spec, out):
     pid = os.getpid()
     r = dict(pid=pid, plan=sha(d.json_bytes(spec)), calls=0)
-    pre, raw = bytearray(), bytearray()
+    pre, raw, phase = bytearray(), bytearray(), bytearray()
 
     def point(name, own=True):
         r[name] = port.witness()
@@ -247,6 +286,10 @@ def run(port, spec, out):
             port.open()
             point('opened')
             port.configure(r)
+            if spec.get('version')==3:
+                r['heartbeat']={}
+                listen_phase(port,r['heartbeat'],phase)
+                durable(out,'sysinfo.uart',phase)
             interval(port, r, 'quiet', pre, spec['quiet_ns'])
             need(not pre, 'activity during quiet guard')
             # Persist a one-shot tombstone before any write. Even an interrupted
@@ -291,6 +334,8 @@ def run(port, spec, out):
         r.update(failure=type(exc).__name__ + ' ' + str(exc))
         raise
     finally:
+        if 'heartbeat' in r and not (out/'sysinfo.uart').exists():
+            durable(out,'sysinfo.uart',phase)
         for name, data in [('quiet.uart', pre), ('response.uart', raw)]:
             r[name] = dict(bytes=len(data), sha256=sha(data))
             durable(out, name, data)
@@ -330,10 +375,12 @@ def zero_writes(spec, row, pre):
          row['active']==raw_profile(bytes.fromhex(row['original'])).hex(), 'old UART not restored')
     for name in ('before','opened','after'):
         checked_point(spec,row[name],row['pid'] if name=='opened' else None)
-    check_interval(row['quiet'],QUIET,len(pre))
+    check_interval(row['quiet'],spec['quiet_ns'],len(pre))
     need(row['before']['stamp']<row['opened']['stamp']<=row['quiet']['start']<
-         row['quiet']['end']<=row['after']['stamp'] and len(row['quiet']['reads'])==1 and
-         len(pre)==64 and sha(pre)==row['quiet.uart']['sha256'], 'different first read')
+         row['quiet']['end']<=row['after']['stamp'] and sha(pre)==row['quiet.uart']['sha256']
+         and ((len(row['quiet']['reads'])==1 and len(pre)==64) if spec['version']==1 else
+              (len(pre)==64+len(HEARTBEAT) and pre[64:]==HEARTBEAT and
+               sha(pre[:64])==OPEN_DIGEST)), 'different first read')
 
 
 def qualified_plan():
@@ -353,12 +400,34 @@ def qualified_plan():
                 prior_guard=digest,quiet_ns=PASSIVE_NS)
 
 
+def phased_plan():
+    prior_spec = qualified_plan()
+    prior = '5231a5063caa5bbdf54cbac01f8303917ffbb98be59c343e9d3c7c1c77233bde'
+    source = 'e48c36ed2590b61c8290c939678946777c40ef3fe4914c2749bcf866d15e2318'
+    digest = 'fcf45cf765fcfcdedd3988b7024ec302819acbd49b72a4a9ddce38751cdb877e'
+    need(d.read(QUALIFIED/'plan.json',prior)==d.json_bytes(dict(prior_spec,source=source))
+         and not os.path.lexists(QUALIFIED/'attempt.json') and d.read(QUALIFIED/'response.uart')==b'',
+         'unexpected previous command')
+    d.read(QUALIFIED/'stopscan.py',source)
+    row = d.load(QUALIFIED/'record.json')
+    need(sha(d.json_bytes(row))==digest and row['plan']==prior, 'different passive preflight')
+    zero_writes(prior_spec,row,d.read(QUALIFIED/'quiet.uart'))
+    return dict(prior_spec,version=3,output=str(PHASED),prior_ns=row['after']['stamp'],
+                second_guard=digest,heartbeat_sha=sha(HEARTBEAT),quiet_ns=QUIET)
+
+
 def replay(spec, out):
     need(d.read(out / 'plan.json') == d.json_bytes(spec), 'plan changed')
     d.read(out / 'stopscan.py', spec['source'])
     r = d.load(out / 'record.json')
     need(not r.get('failure') and r['plan'] == sha(d.json_bytes(spec)), 'failed attempt or plan')
+    if spec['version']==3:
+        check_heartbeats(r['heartbeat'],d.read(out/'sysinfo.uart'))
+        need(r['opened']['stamp']<=r['heartbeat']['start']<r['heartbeat']['end']<=
+             r['quiet']['start']<=r['heartbeat']['end']+GUARD, 'heartbeat chronology')
     first = {k:r[k] for k in ('pid','plan','before','opened','original','active','quiet')}
+    if spec['version']==3:
+        first['heartbeat']=r['heartbeat']
     need(d.read(out / 'attempt.json') == d.json_bytes(dict(first, calls=0, request=TX.hex())), 'attempt')
     for name in ('before', 'opened', 'prewrite', 'received', 'after'):
         checked_point(spec, r[name], r['pid'] if name not in ('before','after') else None)
@@ -398,11 +467,11 @@ def pair(report):
 
 
 def send_once(spec, digest):
-    need(spec == qualified_plan() and sha(d.json_bytes(spec)) == digest, 'plan needs review')
+    need(spec == phased_plan() and sha(d.json_bytes(spec)) == digest, 'plan needs review')
     need(sys.platform == 'linux' and os.uname().machine == 'x86_64' and
          not any(k in os.environ for k in ('WS63_DEVICES','LD_PRELOAD','OPENOCD_SCRIPTS')),
          'reviewed host environment required')
-    out = QUALIFIED
+    out = PHASED
     need(out.resolve() == out and not os.path.lexists(out) and not os.path.lexists(d.folder('after')),
          'existing attempt or post-sample')
     lockfd = os.open(d.A, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
@@ -432,7 +501,7 @@ def main():
     ap.add_argument('action', choices=['plan', 'verify', 'pair', 'send-once'])
     ap.add_argument('digest', nargs='?')
     args = ap.parse_args()
-    spec = qualified_plan()
+    spec = phased_plan()
     if args.action == 'send-once':
         result = send_once(spec, args.digest)
     else:
@@ -440,8 +509,8 @@ def main():
         if args.action == 'plan':
             result = dict(plan=spec, digest=sha(d.json_bytes(spec)))
         else:
-            result = replay(spec, QUALIFIED)
-            need(d.read(QUALIFIED / 'report.json') == d.json_bytes(result), 'receipt changed')
+            result = replay(spec, PHASED)
+            need(d.read(PHASED / 'report.json') == d.json_bytes(result), 'receipt changed')
             if args.action == 'pair':
                 result = pair(result)
     print(d.json_bytes(result).decode(), end='')

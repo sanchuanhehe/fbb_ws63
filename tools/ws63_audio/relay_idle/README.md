@@ -55,13 +55,17 @@ python3 -I -B "$p/stopscan.py" pair
 ```
 
 原始一秒检查在首读 64 B 时已中止，写入 0 次。原记录和原计划保留在
-relay-due-g305-stopscan-20261228。当前入口强制校验该次中止早于所有写入。
+relay-due-g305-stopscan-20261228。后续独立八秒观察同样在写前中止。
+其 64 B 前缀与首读相同，随后另有 77 B SYS INFO，记录在同级
+relay-due-g305-stopscan-qualified-20261228。当前入口强制核验两次零写入。
 只有 `send-once <已审核的计划摘要>` 实际打开 G 的 UART0。它不会复位、烧录、
 启动 OpenOCD 或发送探测命令。端口锁、前后设备占用、115200 8N1 读回、
-连续八秒零数据均满足后，单次写入 AT+SLESTOPSCAN 加 CR，收三秒并恢复原终端参数。
+两条约十秒间隔的完整应用状态和第二条后的一秒静默均满足后，单次写入
+AT+SLESTOPSCAN 加 CR，收三秒并恢复原终端参数。保留全部 sysinfo.uart，
+只允许已见过的精确 64 B 前缀或无前缀，两条状态须逐字节相同且 at_recv 为零。
 不主动设置 DTR、RTS，驱动开关端口的自动控制线行为另看实际接线。
 只在上述设备的原有实验授权与排他窗口内使用。任何失败或短写保留原件，不重送。
-新材料在 artifacts/ws63-audio/relay-due-g305-stopscan-qualified-20261228/。
+新材料在 artifacts/ws63-audio/relay-due-g305-sysinfo-20261228/。
 verify 仅复算串口过程。pair 需另行完成发现后样，核对同一启动、调度、UART 计数、
 命令分发、管理器及应用回调。非独立 OK 仍返回 3。旧 stage 99 故障、
 watch 归还、正常退出、设备恢复及新实验准入分别判定。
