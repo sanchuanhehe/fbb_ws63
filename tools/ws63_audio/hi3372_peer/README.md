@@ -4414,3 +4414,13 @@ Offline regression with the original artifacts present is
 `PYTHONPATH="$p:tools/ws63_audio" python3 -B -m unittest test_same_member_window`.
 The tests use the actual pre-init Tcl in disposable directories. They never
 invoke OpenOCD or enter a serial session.
+
+`same_member_result.joint(fetch, raw)` reads binary G records through
+`fetch(name)` and the reset-bounded T UART. It returns per-window JSON
+data including independent direction maps, source times in their local
+domains, drains, and credit accounting. When a partial T source has no
+submission bitmap, use the reported missing bounds. A missing frame
+has no inferred air outcome. Use the separately verified deployment,
+B0/B2 and group removal receipts before attributing the two windows.
+Run `python3 -B -m unittest test_same_member_result` in this directory.
+This module and its tests have no hardware or network access.
