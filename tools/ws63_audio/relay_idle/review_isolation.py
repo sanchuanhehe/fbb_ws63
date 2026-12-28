@@ -9,7 +9,7 @@ def data(p):
     assert p.is_file() and p.absolute()==p.resolve(),str(p)
     return p.read_bytes()
 def load(p):return json.loads(data(p))
-def audit(n,sn,raw_expected,owner_paths=False):
+def audit(n,sn,raw_expected,owner_paths=False,watch=False):
     p=A/f'relay-due-isolation-{sn}-20261228'
     d=A/f'build-host-relay-due-node{n}-20261217'
     app=A/f'relay-pairs-post-guard-ap1-20261228/{sn}/application.bin'
@@ -31,6 +31,13 @@ def audit(n,sn,raw_expected,owner_paths=False):
     keys=sorted(f,key=lambda k:(f[k]['check']!='host',f[k]['address']))
     values=list(map(int,values)); assert len(values)==len(f)==181
     flags=dict(zip(keys,values))
+    if watch:
+        assert sn=='23121305' and owner_paths
+        assert [owner[k] for k in ('cached_pcm_watch','cached_stage','cached_down','cached_connected')]==[1,99,0,0]
+        records={k:v for k,v in flags.items() if k.startswith('ssap_bindings_0_')}
+        assert {k.removeprefix('ssap_bindings_0_') for k,v in records.items() if v}=={
+            'task','watching','watch_generation'}
+        assert set(records.values())=={0,1} and records['ssap_bindings_0_link']==0
     bounds=[tuple(map(int,x)) for x in re.findall(r'if \{\$f(\d+) < (\d+) \|\| \$f\1 > (\d+)\} \{set problem 1\}',cfg.decode())]
     assert [i for i,_,_ in bounds]==list(range(181))
     assert list(map(int,re.findall(r'append isolated "\|\$f(\d+)"',cfg.decode())))==list(range(181))
@@ -89,9 +96,9 @@ def audit(n,sn,raw_expected,owner_paths=False):
     projection={k:flags[k] for k in flags if k.startswith(('task_work_','iob_','ssap_bindings_0_','app_mailbox_','app_bound','app_attempt_acquired','app_fault_control_retired','app_completed_cycles','svc_channel_native_','svc_owner_','boot_','scan_'))}
     return dict(original_reports='G only; T interrupted on first point',files={f:h(data(p/f)) for f in files},
         clock=clock,owner=owner,projected=projection,projection_modes={k:f[k]['check'] for k in projection},
-        owner_samples='before/during/after only, one expected observer PID during',violations=bad,firmware=code(d,app,prov,owner_paths))
+        owner_samples='before/during/after only, one expected observer PID during',violations=bad,firmware=code(d,app,prov,owner_paths,watch))
 
-def code(d,app,prov,owner_paths=False):
+def code(d,app,prov,owner_paths=False,watch=False):
     elf=data(d/'ws63-audio.elf'); signed=data(d/'ws63-audio-sign.bin'); old=data(app)
     assert [h(i) for i in (elf,signed,old)]==[prov[k] for k in ('elf','signed','application')]
     assert old==signed.ljust(0x3e6000-0x230000,b'\xff') and len(old)==0x3e6000-0x230000
@@ -132,6 +139,21 @@ def code(d,app,prov,owner_paths=False):
             'ws63_native_ssap_watch_retire':['<ws63_native_ssap_watch_quiescent>','sb zero,-602(a0)','sw zero,-1676(a0)'],
             'retire_pcm_watch':['<ws63_native_ssap_watch_retire>','sw a0,0(s0)'],
         })
+    # DUE G only. Pin the actual instructions for ingress, late binding and generation checks.
+    anchors={
+        'watched_peer':{'2a0834':'s0,0xa33a00','2a083e':'lbu a5,-602(a5)','2a084a':'lbu a5,-1042(a0)'},
+        'watched_ingress':{'2a0a16':'<watched_peer>','2a0a1c':'<task>','2a0a3c':'lbu a5,-601(a4)',
+                           '2a0a42':'lw a5,-1676(a4)','2a0a48':'sw s0,-1676(a4)',
+                           '2a0a4c':'sh s3,-1668(a4)','2a0a50':'sb s2,-600(a4)'},
+        'ws63_native_ssap_watch_peer':{'2a0f0a':'<watched_peer>','2a0f3c':'lw a5,-592(s1)',
+            '2a0f40':'beq a5,s3,','2a0f44':'li a0,-7','2a100a':'sw s3,-592(s1)',
+            '2a1018':'li a5,1','2a101a':'sh a5,-602(s1)'},
+        'ws63_native_ssap_bind':{'2a150a':'<watched_peer>','2a153a':'lw a5,-592(a4)',
+            '2a153e':'li s2,-7','2a1540':'bne s9,a5,','2a1544':'lbu a5,-601(a4)'},
+        'gle_tm_data_recv':{'2a1234':'<watched_ingress>'},
+        '__wrap_ssap_recv_tm_data_cbk':{'2a1bd0':'<watched_ingress>'}
+    } if watch else {}
+    checks.update({k:list(v.values()) for k,v in anchors.items()})
     for name,terms in checks.items():
         pc,size=symbols[name,'FUNC']
         seg,=[x for x in segs if x[0]==1 and x[2]<=pc<=pc+size<=x[2]+x[4]]
@@ -146,6 +168,10 @@ def code(d,app,prov,owner_paths=False):
             assert pc+used==int(addr,16) and raw[used:used+len(b)]==b,(name,addr,used)
             used+=len(b);inst.append((addr,' '.join(ins.split())))
         assert used==size,(name,used,size)
+        if name in anchors:
+            lines=dict(inst)
+            for addr,token in anchors[name].items():
+                assert token in lines[addr].split(' #')[0],(name,addr)
         for t in terms:assert any(t in i for _,i in inst),(name,t)
         spans[name]=dict(address=hex(pc),bytes=size,instructions=len(inst),sha256=h(raw),
             matched=[addr+' '+i for addr,i in inst if any(t in i for t in terms)])
@@ -156,7 +182,9 @@ if __name__=='__main__':
     import argparse
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--owner-paths',action='store_true',help='also verify archived work and watch retirement paths')
-    extended=parser.parse_args().owner_paths
+    parser.add_argument('--watch-routing',action='store_true',help='also verify the G305 DUE pre-binding paths')
+    args=parser.parse_args()
+    extended=args.owner_paths or args.watch_routing
     print(json.dumps(dict(archived_only=True,approval=False,wireless_idle_proven=False,task_progress_proven=False,
-       G305=audit(1,'23121305','0447257aed9b8d87ed8dde1c28ea5f87314d34e266ccb4958ce8a6ef6f3a00ea',extended),
+       G305=audit(1,'23121305','0447257aed9b8d87ed8dde1c28ea5f87314d34e266ccb4958ce8a6ef6f3a00ea',extended,args.watch_routing),
        T301=audit(2,'23121301','c3258e743fee9409c84544fe71cf132763973a67459fbfaf9d6678a0fc4764f8',extended)),indent=2,sort_keys=True))

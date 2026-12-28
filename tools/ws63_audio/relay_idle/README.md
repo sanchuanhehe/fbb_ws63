@@ -107,3 +107,10 @@ readelf 和原始文件。输出 JSON 到 stdout，不访问设备。
 `python3 -I -B tools/ws63_audio/relay_idle/review_isolation.py --owner-paths`
 应与 `artifacts/ws63-audio/relay-due-owner-paths-20261228/paths.json` 一致。
 默认模式保持 12 函数的原始重放。扩展模式每端核 19 个，不授权开新窗口。
+
+`python3 -I -B tools/ws63_audio/relay_idle/review_isolation.py --watch-routing`
+复用以上文件和工具，另外验证 G305 在无 TL 时的预绑定入口、登记和 bind。
+G 核对 25 个函数，T 保持 19 个。输出到 stdout，核对存档
+`artifacts/ws63-audio/relay-due-watch-routing-20261228/review.json`。
+`PYTHONPATH=tools/ws63_audio/relay_idle python3 -B -m unittest test_isolation` 回归三个模式。
+不连接设备。预绑定仍在时，队列空和静止查询成功都不能解除原任务的所有权。

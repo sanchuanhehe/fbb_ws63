@@ -24,6 +24,21 @@ class ArchivedOwners(unittest.TestCase):
         self.assertEqual(hashlib.sha256(legacy).hexdigest(),
                          'dad26c99eeacda3ec1216c6f910323e57b0311f76810518a6dee965e6e974dcd')
 
+    def test_unconnected_watch_can_still_claim_ingress(self):
+        old=json.loads(self.review('--owner-paths'))
+        new=json.loads(self.review('--watch-routing'))
+        self.assertFalse(new['approval'])
+        self.assertEqual(new['T301'],old['T301'])
+        g=new['G305']
+        self.assertEqual(g['owner']['cached_down'],0)
+        self.assertEqual(g['projected']['ssap_bindings_0_watching'],1)
+        self.assertEqual(g['projected']['ssap_bindings_0_link'],0)
+        old_fw=old['G305']['firmware']
+        fw=g['firmware']
+        self.assertEqual(fw['byte_count']-old_fw['byte_count'],2092)
+        self.assertEqual(fw['instruction_count']-old_fw['instruction_count'],740)
+        self.assertEqual(len(fw['matched']),25)
+
     def test_owner_paths_preserve_unresolved_work(self):
         report=json.loads(self.review('--owner-paths'))
         for key in ('approval','wireless_idle_proven','task_progress_proven'):

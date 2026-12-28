@@ -306,7 +306,15 @@ static void prebind_lifetime(void)
     __wrap_gle_ssap_delete_tl_link_by_addr(watched,6,17);
     assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_OK);
     ++generation;assert(ws63_native_ssap_watch_peer(watched,generation)==AUDIO_OK);
+    /* A failed discovery with no TL can be quiet while the reservation
+     * is still live. A read-only check cannot transfer or retire ownership. */
+    assert(ws63_native_ssap_watch_quiescent(watched,generation)==AUDIO_OK);
+    assert(ws63_native_ssap_watch_status(watched,generation)==AUDIO_OK);
+    assert(ws63_native_ssap_watch_peer(watched,generation+1)==AUDIO_E_STALE);
+    assert(ws63_native_ssap_watch_peer(watched,generation)==AUDIO_OK); /* same owner only */
     assert(ws63_native_ssap_watch_retire(watched,generation)==AUDIO_OK); /* no native connection */
+    assert(ws63_native_ssap_watch_status(watched,generation)==AUDIO_E_STALE);
+    assert(ws63_native_ssap_watch_peer(watched,generation)==AUDIO_E_STALE); /* watermark */
     uint8_t second[6]={2,0x63,0,0,0,3},third[6]={2,0x63,0,0,0,4};++generation;
     assert(ws63_native_ssap_watch_peer(watched,generation)==AUDIO_OK);
     tid=8;assert(ws63_native_ssap_watch_peer(second,generation)==AUDIO_E_CONTEXT);tid=7;

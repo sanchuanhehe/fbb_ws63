@@ -3734,3 +3734,21 @@ all-tests.log 和源码摘要，SHA256SUMS 摘要
 * pending 涵盖生产、排队及回调。原首点无 publication、posted、executed、
   cancelled 或进入和退出计数，不能追认当时工作归还。即使有后续 Host 进展，
   也不能证明 G 的 watch 已退休。两端的旧 FAIL 均保留，原窗口不重开。
+
+### 2026-12-28 G305 旧 DUE 无链路时的预绑定
+
+`artifacts/ws63-audio/relay-due-watch-routing-20261228/` 的 review.json
+由 `python3 -IB tools/ws63_audio/relay_idle/review_isolation.py --watch-routing`
+离线产生。原 `--owner-paths` 输出和存档逐字节相同。G305 在原 19 个函数以上
+增核 6 个、740 条指令、2,092 B。原 DUE ELF、签名应用与历史 AP1 读回相符。
+原首点的 cached_stage=99、connected=0、down=0、pcm_watch=1，
+slot 0 的 watching、watch_generation 和 task 仍有对应关系，link 为空。
+0x2a1234、0x2a1bd0 到 watched_ingress，0x2a0a16 查 watched_peer，
+若后续 TL、LCID、对端、任务相符且未关闭，0x2a0a3c–50 仍可登记 link。
+这一可达分支不能证明本轮发生新流量。不同所有者的顺序读取也不提供全局静止点。
+
+现行同源适配器的主机测试 `test_native_ssap.c:prebind_lifetime`
+验证无 TL 时 quiescent 为 OK，重复登记当前代次幂等，异代返回 STALE。
+只有原任务成功 retire 后，才能申请新代次，旧代水位仍会拒绝重复使用。
+GCC Debug 默认池和 1440 池的原生 SSAP 三项各 3/3，Python 回放 14/14。
+未烧录或复位 301/305。旧 G305 的 stage 99 未获得上述正常注销，仍不复用。
