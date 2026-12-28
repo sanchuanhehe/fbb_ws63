@@ -19,3 +19,9 @@ python3 -IB "$d/link_review.py"
 `opportunity_fold.py` 是测试用的逐事件计数契约。每项需有同一方向和事件的
 独立身份。缺频道、缺描述符、无描述符、多描述符分别处理。未接入实测频点，
 不能用它将图上允许的频点或 RSSI 推断成该事件实际使用的信道。
+
+方格 G 与 309 T 的 FT2 P0 对照用 `python3 -IB tools/ws63_audio/relay_radio/p0_channels.py --events`。
+依赖原 UART、P0 的 52 份方格对象及独立 census 封条，省略 --events 只输出汇总 JSON。
+`test_p0_channels.py` 复核事件轴、票据和归还。两条命令均离线，不接入设备。
+每一行按 T 事件分列 RXPD、编程票、实际归还票列表，保留无归还与多票归还。
+projected_mhz 是按子链 SED 的条件推演，不能当作已实测的收发信道。
