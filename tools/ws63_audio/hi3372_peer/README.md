@@ -4766,3 +4766,26 @@ install-g 仅在受控窗口经前序核对后单次烧录方格并启动。idle
 `python3 -IB tools/ws63_audio/hi3372_peer/restart_slots_phase.py`
 按两次 START 的位图、同一 B2 和各次图记录输出相位外推、偏移对照及预测频点。
 JSON 写到标准输出，缺封存件或跨事务时拒绝。均保留原判，不补写未知错误位置。
+
+### TURN 安装与恢复原像
+
+仅用于 `build-fangge-media-309-turn-20261228` 的 309 T。依赖同一主机的
+Python 3、已有串口烧录器与 OpenOCD、configs/devices-coupler-rf.json 和 RS01
+原件。输入前一轮清退、历史保护页、固定包和签名摘要。输出到
+`artifacts/ws63-audio/hi3372-turn-20261228/`。从仓库根调用，阶段独立。
+
+```sh
+F=tools/ws63_audio/hi3372_peer
+python3 -IB "$F/test_turn_archive.py"
+python3 -IB "$F/test_turn_install.py"
+python3 -IB "$F/turn_install.py" plan
+```
+
+以上仅主机检查。`freeze` 创建一次性 t-plan.json。
+`preimage` 经 23121309 AP1 读两次 [0x230000,0x3cb000)，校验读前后
+running 并单独保存 rollback309 的应用与保护页。`recovery` 仅离线核对
+原字节，不擦写。`install` 会复位 309、串口写应用区 [0x230000,0x3ca000)，
+采集隔离启动 30 秒并第三次 AP1 全读。`check` 只重放安装凭据。
+前一阶段失败保留现场，不自动重试或恢复。方格和 E310 均不操作。
+旧短包不能恢复新增的最后一页，回退输入为双读的完整应用原像。
+冷启不创建媒体链，完整窗口另行冻结。

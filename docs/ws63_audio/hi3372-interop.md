@@ -13939,3 +13939,33 @@ MIC、CRC、分片、反馈、保护及父连接的完整时间和缓冲预算�
 Polar 对载荷的保护不能保证恢复未捕获的同步头。BOOT A/B 的外部周期信号
 关联为追溯线索，不能据此确认物理碰撞、AGC 行为或每个原生错误位的含义。
 E310 采样、同包身份、校准时延与标准互通分别判定。
+
+### TURN 单片构建与部署前检查
+
+源码 `fb394a635f089dbd3dbf2eca1b32b9f1fdb5f110`，完整 SDK 驱动退出 0。
+复现命令、初始错误、输入身份和离线回执在
+`artifacts/ws63-audio/hi3372-turn-sdk-audit-20261228/` 的
+build-audit.cmd、build.log、candidate-pins.json、identity-and-stack.json、
+final-rx-link.log 和 installation-tests.log。构建目录
+`build-fangge-media-309-turn-20261228/`，清单 1529 项逐项复算一致。
+首个失败构建与本次 ELF、bin、签名、符号表和反汇编逐字节一致。
+头、清退与描述符原封不动。这里只增加 TURN 观测，不声明解决缺交付。
+
+| 输入 | SHA-256 |
+|---|---|
+| manifest | fbbf9af5b760ffa1262ba5da84bae0868dc4b4da5b33a93a2c19cbfac4932402 |
+| ELF | 9b362010d67b06ad87e37f0adc359a5f45f3baa20b0568432552cd3fa8d84ec8 |
+| 签名 1,677,056 B | 2cce4e8707a1b44b91ccf87239e4fee27c6a6e96b36df0eb7ec935f2f8b68961 |
+| FWPKG | 0682bbc46b5faf63501c34f977c6301dd8c306ab362d5c16d7c701fa1f349e5b |
+
+重用首个同字节 ELF 对应的 .su，第二次增量链接没有新 .su。原分派新增
+包装帧 48 B，清退包装 32 B，原谓词包装 16 B，统计取样 32 B，
+退场任务 turn_report 192 B。map 留给 IRQ 的 2048 B 不变。
+静态表 9240 B，连同上下文及对齐使 g_intheap_size 缩小 9280 B 至 187488 B。
+这些是单帧或链接值，不是 IRQ 全路径峰值或动态堆实测。最终 ELF 分派表、
+时钟和源守卫 34/34，部署原像与回执 4+13 项主机通过。没有实装结论。
+
+安装仅针对 23121309 T。预计 [0x230000,0x3ca000) 写区，签名后 2304 B
+擦除填充，加下一页 4096 B 原像作只读保护。先验证旧 RS01 双向已退场，
+全读至 0x3cb000 两次、保存回退原件，离线复核后才允许一次安装。
+首次异常停止。独立启动和第三次整区读回通过后才进入另行冻结的媒体阶段。
