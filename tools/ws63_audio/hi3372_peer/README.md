@@ -4759,3 +4759,10 @@ install-g 仅在受控窗口经前序核对后单次烧录方格并启动。idle
 未记录 RXPD 的位置不进入命中或未命中分母，不能由归还、时间或补零推定。
 `bash -o pipefail artifacts/ws63-audio/hi3372-restart-slots-result-20261228/commands.txt`
 同时复核封存哈希、单元测试和独立复算。只读重放不授予新的实板窗口。
+
+两个补证入口同样只读 RS01 的封存件，无需设备。仓库根用 Python 3 运行
+`python3 -IB tools/ws63_audio/hi3372_peer/restart_slots_stamp.py`
+按 RX_STAMP 顺位给出第二段 other 的数量界。
+`python3 -IB tools/ws63_audio/hi3372_peer/restart_slots_phase.py`
+按两次 START 的位图、同一 B2 和各次图记录输出相位外推、偏移对照及预测频点。
+JSON 写到标准输出，缺封存件或跨事务时拒绝。均保留原判，不补写未知错误位置。
