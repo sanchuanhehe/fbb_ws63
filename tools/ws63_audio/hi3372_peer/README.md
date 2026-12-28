@@ -4076,3 +4076,23 @@ t=$PWD/artifacts/ws63-audio/hi3372-bmic-input-20261228。按先后顺序执行�
 快照，不访问设备。输入是上述固定窗口目录，输出为 JSON。唯一 `snapshot`
 已执行，它仅在原读点从未启动时短暂停核读取同一公开集合并恢复，
 无复位、无写 Flash、无第二次媒体或 RF。保留原观察器的 FAIL。
+
+### 原厂双向正式交付证据
+
+从仓库根目录运行，使用 Python 3.11 或更高版本及现有媒体分析依赖。
+`duplex_events.py` 只读 BMIC_INPUT 的已封存 setup、原始单轮窗口、
+签名映射和退休证明。它不依赖中间分析 JSON，无串口、调试器、采样或烧录操作。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+python3 -I -B "$p/duplex_events.py"
+python3 -I -B "$p/duplex_events.py" --events
+PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_duplex_events
+```
+
+默认输出 JSON，第二条输出逐事件 CSV。输出失败退出表示归档、身份或链路
+对账条件不满足。退出 0 仅表示成功解析，工程结果仍须读 overall。
+只有 t_observed_ramp 来自 T 确实保留的回调样本，g_index_if_fixed_offset
+是条件投影。g_psn 从 G 实收位图和 DLI 序号取得，空白不能解释为无线从未发射。
+t_retire_phase_ticks 相对本地实际归还事件，单位 125 µs。原始状态和调整时钟
+不能确定实际 TX 时间。保持原观察器的 FAIL，不输出受保护内容。
