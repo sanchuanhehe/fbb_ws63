@@ -255,3 +255,32 @@ GCC Debug 全部 1924 项、Clang 开启 AUDIO_SANITIZERS 的上述
 `artifacts/ws63-audio/4mhz-service-input-20261228/` 的 README.md 含重放命令，
 SHA256SUMS 摘要 `eb7663aa81c4847192995fe21bd8fe3b7d1a48c06e995a6e56467a284b731ede`。
 本节只验证主机，不改写已封存 DUE 的四行评审，未验证高格式空口、SDK 或运行切换。
+
+### 2026-12-28 两个 4 MHz 角色的 SDK 实际链接
+
+4199d8bb0 的拒绝原因修正随 effab1b632d9dfcc9d4617ff070443ccd2bb7e02
+构建。沿用两份 idle 实验参数，仅改输出目录。没有占用 301/305 或打开串口。
+在 `artifacts/ws63-audio/` 下，`4mhz-service-sdk-20261228/` 保存两条
+`node{1,2}.argv.json`、日志、退出码、栈审计和独立检查。使用该版本源树和
+原 SDK 环境，给 argv 的第 3 项选择全新的构建名。已封存结果在仓库根复查用
+
+```sh
+s=artifacts/ws63-audio/4mhz-service-sdk-20261228
+(cd "$s" && sha256sum --quiet -c SHA256SUMS)
+python3 -I -B "$s/verify.py" | cmp - "$s/check.json"
+```
+
+|构建目录|清单文件数|签名镜像字节|应用区余量|签名镜像 SHA-256|
+|---|---:|---:|---:|---|
+|build-host-relay-service-node1-20261228|1612|1793664|384|`ff1f31098ee801c2d02fd528ba1d1fca47495736bcf7ee8fdeefccba2d1a80dc`|
+|build-host-relay-service-node2-20261228|1512|1793856|192|`10d7699cd79539843b7327621bc7c64eb0415022ce17e4c03c23510f0c673bdf`|
+
+两端各核对 532 个组件 Git blob，26 项链接检查通过。按 ELF LOAD 段定位，
+`ws63_radio_candidate_query` 在各自镜像中的 1894 B 与 ELF 逐字节一致，
+镜像在对应 FWPKG 仅出现一次。函数入口预留均为 368 B。只有节点 1 另有
+该函数的编译器报告，节点 2 的增量构建没有该项。此处不推算任务栈峰值。
+核对包及两个构建目录的 SHA256SUMS 摘要依次为
+`03402c2b98b34ef32c67098b0d346c8ccee3468ec0bf0c49fd0743c229050c74`、
+`47acb1e0585bbc08c247472164caa4c951f9aec6be5811a0afeca76b97cfa189`、
+`a201b24eed8bedb95b15e505ca232d52efd9c452ebaaf7e74c75f386deaf4a99`。
+余量不能保证下一版能装下。没有烧录或验证 AUTO、实际 4 MHz、时延及安全恢复。
