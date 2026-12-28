@@ -484,6 +484,35 @@ bool hi3372_control_media_start_locked(uint32_t gen,uint16_t conn,uint64_t now,b
     return true;
 }
 
+#ifdef HI3372_MEDIA_RESTART
+/* 1/2 are the original START and its optional explicit-refusal reissue.
+ * Keep the first token, request-ID watermark and clock. A callback already
+ * sampling its clock across this edge must fail the existing attempt check. */
+enum { MEDIA_RESTART_ATTEMPT=3 };
+bool hi3372_control_media_restart_locked(uint32_t gen,uint16_t conn,uint64_t now)
+{
+    const hi3372_media_request *r=&media.slot;
+    if(osal_in_interrupt() || !gen || gen!=state.generation || gen!=media.generation ||
+       conn!=media.connection || !control_bound_locked(control.server,conn) ||
+       control.busy || ap_read.busy || control.malformed || control.denied ||
+       control.requests!=1 || control.replies!=1 || control.reply_rc ||
+       control.generation!=gen || control.connection!=conn || control.request!=r->request_id ||
+       control.reply_length!=4 || control.reply[3] || memcmp(control.reply,r->body,3) ||
+       media.phase!=MEDIA_ARMED || (media_attempt!=1 && media_attempt!=2) ||
+       media_clock.backward || !now || now<media.received_us || now<media_issue_us ||
+       !media.seen || media.last_id!=r->request_id || r->generation!=gen || r->conn!=conn ||
+       r->method!=control.method || r->token!=1 || r->length!=3 ||
+       r->body[0]!=AUDIO_AS_START || r->body[1]!=1 || r->body[2]!=2 ||
+       media.offered!=1 || media.taken!=1 || media.actions!=1 || media.action_ok!=1 ||
+       media.posted!=1 || media.posted_ok!=1 || media.reply_rc || media.expired ||
+       media.cancelled || media.duplicate || media.occupied || media.stale ||
+       media.ambiguous || media.failed)return false;
+    media_issue_us=now;
+    media_attempt=MEDIA_RESTART_ATTEMPT;
+    return true;
+}
+#endif
+
 static bool media_current_locked(uint32_t gen,uint16_t conn)
 {
     if (media.generation!=gen || media.connection!=conn)return false;
@@ -591,6 +620,10 @@ bool hi3372_control_media_cancel(uint32_t gen,uint16_t conn)
 
 bool hi3372_control_media_fault_closed_locked(uint32_t gen,uint16_t conn)
 {
+#ifdef HI3372_MEDIA_RESTART
+    /* The one-START fault certificate cannot retire a restarted channel. */
+    if(media_attempt==MEDIA_RESTART_ATTEMPT)return false;
+#endif
     /* CM can set CLOSED while a response is posting outside the lock.
      * Require the one reverse START to have returned through the SDK and
      * the task. Neither CLOSED alone nor a cancelled request proves this. */

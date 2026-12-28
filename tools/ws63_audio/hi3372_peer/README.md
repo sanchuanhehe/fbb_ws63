@@ -4244,3 +4244,20 @@ cmp "$x/control/summary.json" "$d/control/summary.json"
 时间复核需要原构建源码快照、各轮清单与 UART。频格复核另读取历史 STAGES
 和 RX_LABEL 的离线结果及公开成员状态。不访问设备。频点模型与条件 ADC 位置
 均不授予同包身份。旧 `--inventory` 输出保持不变。
+
+### Retained-channel control and sink checks
+
+From the repository root, run `bash tools/ws63_audio/hi3372_peer/check_peer_control.sh "$(mktemp -d)/control"`.
+Use Clang with ASan/UBSan and the sibling Hi3372 SDK headers. This offline suite
+writes fixtures under the supplied **new** directory. It does not program, reset
+or connect to either board. The retained-sink target links only RX, the AS owner
+and simulated SDK calls. The original one-window media and service cases still run.
+
+`HI3372_MEDIA_RESTART` permits a single second reverse START after a successful
+STOP on the same path. The control check preserves the request-ID watermark and
+attempt across the handoff. The sink checks the prior owner's STOP epoch, both
+handles and link identity, checks that no dispatch or free is in flight, and
+preserves the sequence watermark and cumulative ICB counts. Response completion
+is still required before admitting PCM. A prior one-window fault receipt cannot
+certify this second start. Missing a STOP or observing only fresh host requests
+does not establish that a controller or a peer has restarted.

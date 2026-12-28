@@ -37,6 +37,19 @@ flags+=(-DHI3372_PEER_CONTROL "$w/core/audio_service_wire.c" "$w/core/audio_pcm.
 "$out/control-media"
 "${CC:-clang}" "${flags[@]}" "${clock_flags[@]}" -DHI3372_NATIVE_MEDIA "$p/test_peer_source_identity.c" -o "$out/control-clock"
 "$out/control-clock"
+restart_flags=(-DHI3372_NATIVE_MEDIA -DHI3372_MEDIA_RESTART)
+for mode in app clock; do
+    extra=()
+    if [[ $mode == clock ]]; then extra=("${clock_flags[@]}"); fi
+    "${CC:-clang}" "${flags[@]}" "${extra[@]}" "${restart_flags[@]}" \
+        "$p/test_peer_source_identity.c" -o "$out/control-restart-$mode"
+    "$out/control-restart-$mode"
+done
+# This target exercises RX and the AS owner. It has no native TX backend.
+"${CC:-clang}" "${flags[@]}" "${restart_flags[@]}" -I"$p/sdu" -ffunction-sections -Wl,--gc-sections \
+    "$w/core/audio_service_owner.c" "$p/sdu/test_pcm_sdu.c" "$p/sdu/pcm_sdu.c" \
+    "$p/sdu/pcm_media.c" "$p/sdu/pcm_path.c" -o "$out/retained-sink"
+"$out/retained-sink"
 "${CC:-clang}" "${flags[@]}" -DHI3372_DISCOVER_SERVICES "$p/test_peer_services.c" \
     "$p/peer_connect.c" "$w/core/audio_device_info.c" -o "$out/services"
 for scenario in {a..n}; do

@@ -51,6 +51,10 @@ uint64_t uapi_tcxo_get_us(void)
     assert(!locks && !interrupt);
     if(issue_during_sample) {
         unsigned key=osal_irq_lock();
+#ifdef HI3372_MEDIA_RESTART
+        if(issue_during_sample==3)assert(hi3372_control_media_restart_locked(GEN,CONN,media.received_us));
+        else
+#endif
         assert(hi3372_control_media_start_locked(GEN,CONN,now_us,issue_during_sample==2));
         osal_irq_restore(key);
         issue_during_sample=0;
@@ -733,6 +737,77 @@ static void test_media(void)
 #endif
 #endif
 
+
+#ifdef HI3372_MEDIA_RESTART
+static void test_media_restart(void)
+{
+    for(unsigned trial=0;trial<6;trial++) {
+#ifdef HI3372_MEMBER_CLOCK
+        prepare_clock();
+        assert(hi3372_control_media_arm(GEN,CONN,20));
+#else
+        fresh_session();
+#endif
+        hi3372_media_request first,next;
+        uint64_t now=hi3372_media_now_us();
+        unsigned key=osal_irq_lock();
+        assert(!hi3372_control_media_restart_locked(GEN,CONN,now));
+        assert(hi3372_control_media_start_locked(GEN,CONN,now,false));
+        if(trial==1)assert(hi3372_control_media_start_locked(GEN,CONN,now,true));
+        osal_irq_restore(key);
+        offer(UINT16_MAX,start_sink,sizeof(start_sink));
+        assert(hi3372_control_media_take(GEN,CONN,&first));
+        key=osal_irq_lock();
+        assert(!hi3372_control_media_restart_locked(GEN,CONN,now));
+        osal_irq_restore(key);
+        assert(hi3372_control_media_finish(&first,true) && first.token==1 && sent==1);
+        if(trial==2) {
+            issue_during_sample=3;
+            offer(0,start_sink,sizeof(start_sink));
+            assert(!issue_during_sample && media.failed && media.offered==1 && last[3]==12);
+            continue;
+        }
+        now_us+=tick_hz;
+        now=hi3372_media_now_us();
+        key=osal_irq_lock();
+        assert(!hi3372_control_media_restart_locked(GEN-1,CONN,now));
+        assert(!hi3372_control_media_restart_locked(GEN,CONN+1,now));
+        assert(!hi3372_control_media_restart_locked(GEN,CONN,media.received_us-1));
+        ap_read.busy=1;
+        assert(!hi3372_control_media_restart_locked(GEN,CONN,now));
+        ap_read.busy=0;
+        media.posted_ok=0;
+        assert(!hi3372_control_media_restart_locked(GEN,CONN,now));
+        media.posted_ok=1;
+        assert(hi3372_control_media_restart_locked(GEN,CONN,now));
+        assert(!hi3372_control_media_restart_locked(GEN,CONN,now));
+        assert(!hi3372_control_media_start_locked(GEN,CONN,now,true));
+        osal_irq_restore(key);
+        if(trial==3) {
+            hi3372_source_identity_down_locked();
+            key=osal_irq_lock();
+            assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
+            osal_irq_restore(key);
+            continue;
+        }
+        if(trial==4) {
+            offer(UINT16_MAX,start_sink,sizeof(start_sink));
+            assert(!hi3372_control_media_take(GEN,CONN,&next) && media.duplicate==1 && sent==1);
+        }
+        offer(0,start_sink,sizeof(start_sink));
+        assert(hi3372_control_media_take(GEN,CONN,&next) && next.token==2 && !next.request_id);
+        assert(!hi3372_control_media_finish(&first,true) && sent==1);
+        if(trial==5) {
+            assert(hi3372_control_media_cancel(GEN,CONN) && last[3]==12 && sent==2);
+            assert(!hi3372_control_media_finish(&next,true) && media.posted_ok==1);
+            continue;
+        }
+        assert(hi3372_control_media_finish(&next,true) && media.posted_ok==2 && sent==2);
+        assert(hi3372_control_media_cancel(GEN,CONN) && !media.cancelled && !media.failed);
+    }
+}
+#endif
+
 int main(void)
 {
 #ifdef HI3372_PEER_CONTROL
@@ -768,6 +843,9 @@ int main(void)
     assert(!state.invalid && !state.active && state.reads==1 && state.instance_reads==1 && !locks);
 #ifdef HI3372_NATIVE_MEDIA
     test_media();
+#ifdef HI3372_MEDIA_RESTART
+    test_media_restart();
+#endif
 #endif
     puts("source identity owner PASS");
 }

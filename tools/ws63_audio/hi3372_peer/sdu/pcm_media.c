@@ -47,6 +47,24 @@ static audio_result media_route(const hi3372_pcm_config_route *route, uint32_t g
     return AUDIO_OK;
 }
 
+#ifdef HI3372_MEDIA_RESTART
+/* Serialized AS task. Identity only, never dereference a retained pointer. */
+static uintptr_t first_sink_owner;
+static uint32_t first_sink_epoch;
+#endif
+
+static inline audio_result sink_operation(const audio_as_owner *owner,
+                                          uint32_t generation, uint32_t operation_epoch)
+{
+    if (!owner->inflight || owner->queued || owner->request.opcode != AUDIO_AS_START ||
+        owner->request.mask != AS_SINK || (owner->streaming & AS_SINK))
+        return AUDIO_E_STATE;
+    if (!operation_epoch || owner->operation_epoch != operation_epoch ||
+        owner->request.epoch != operation_epoch || owner->request.generation != generation)
+        return AUDIO_E_STALE;
+    return AUDIO_OK;
+}
+
 audio_result hi3372_pcm_media_sink_start(const hi3372_pcm_config_route *route,
     uint32_t generation, uint32_t operation_epoch, bool authorized,
     const struct hi3372_pcm_path *path, hi3372_pcm_offer offer)
@@ -57,17 +75,47 @@ audio_result hi3372_pcm_media_sink_start(const hi3372_pcm_config_route *route,
     if (check != AUDIO_OK)
         return check;
     const audio_as_owner *owner = route->owner;
-    if (!owner->inflight || owner->queued || owner->request.opcode != AUDIO_AS_START ||
-        owner->request.mask != AS_SINK || (owner->streaming & AS_SINK))
-        return AUDIO_E_STATE;
-    if (!operation_epoch || owner->operation_epoch != operation_epoch ||
-        owner->request.epoch != operation_epoch || owner->request.generation != generation)
-        return AUDIO_E_STALE;
+    check = sink_operation(owner, generation, operation_epoch);
+    if (check != AUDIO_OK)
+        return check;
     const struct hi3372_pcm_sdu_binding binding = {generation, path->member_handle, offer};
     /* bind rechecks direction, raw completion and both live SDK handles.
      * The owner still has to finish the operation and send its real response. */
-    return hi3372_pcm_sdu_bind(&binding, &owner->ap[1].format, path) ? AUDIO_OK : AUDIO_E_STATE;
+    if (!hi3372_pcm_sdu_bind(&binding, &owner->ap[1].format, path))
+        return AUDIO_E_STATE;
+#ifdef HI3372_MEDIA_RESTART
+    first_sink_epoch = operation_epoch;
+    first_sink_owner = (uintptr_t)owner;
+#endif
+    return AUDIO_OK;
 }
+
+#ifdef HI3372_MEDIA_RESTART
+audio_result hi3372_pcm_media_sink_restart(const hi3372_pcm_config_route *route,
+    uint32_t generation, uint32_t operation_epoch, uint32_t stop_epoch, bool authorized,
+    const struct hi3372_pcm_path *path, hi3372_pcm_offer offer)
+{
+    if (!offer)
+        return AUDIO_E_ARGUMENT;
+    audio_result check = media_route(route, generation, authorized, path, AS_SINK);
+    if (check != AUDIO_OK)
+        return check;
+    const audio_as_owner *owner = route->owner;
+    check = sink_operation(owner, generation, operation_epoch);
+    if (check != AUDIO_OK)
+        return check;
+    /* Neither local source_started call consumes an AS operation epoch. */
+    if ((uintptr_t)owner != first_sink_owner || !first_sink_epoch || !stop_epoch ||
+        stop_epoch != first_sink_epoch + 1u || owner->completed_epoch != stop_epoch ||
+        operation_epoch != stop_epoch + 1u)
+        return AUDIO_E_STALE;
+    if (owner->completed_result != AUDIO_OK || owner->associated != (AS_SOURCE | AS_SINK) ||
+        owner->streaming != AS_SOURCE)
+        return AUDIO_E_STATE;
+    const struct hi3372_pcm_sdu_binding binding = {generation, path->member_handle, offer};
+    return hi3372_pcm_sdu_restart(&binding, path) ? AUDIO_OK : AUDIO_E_STATE;
+}
+#endif
 
 #ifndef HI3372_NATIVE_MEDIA
 audio_result hi3372_pcm_media_start_respond(const hi3372_pcm_config_route *route,

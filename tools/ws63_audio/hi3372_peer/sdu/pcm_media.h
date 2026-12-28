@@ -23,6 +23,14 @@ audio_result hi3372_pcm_media_sink_start(const hi3372_pcm_config_route *route,
     uint32_t generation, uint32_t operation_epoch, bool authorized,
     const struct hi3372_pcm_path *path, hi3372_pcm_offer offer);
 
+#ifdef HI3372_MEDIA_RESTART
+/* Same owner after its successful paired STOP, with the new reverse START
+ * already taken. Keep the original finish/commit and final retirement. */
+audio_result hi3372_pcm_media_sink_restart(const hi3372_pcm_config_route *route,
+    uint32_t generation, uint32_t operation_epoch, uint32_t stop_epoch, bool authorized,
+    const struct hi3372_pcm_path *path, hi3372_pcm_offer offer);
+#endif
+
 #ifndef HI3372_NATIVE_MEDIA
 /* Serialized SSF method owner only. No deferred packet pointers. A response
  * enqueue failure after binding closes admission but does not retire the path.

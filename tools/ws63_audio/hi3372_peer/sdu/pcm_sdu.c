@@ -11,6 +11,11 @@ static struct {
     uint16_t last_sequence;
     bool have_sequence, offering, stopping;
 #ifdef HI3372_NATIVE_MEDIA
+#ifdef HI3372_MEDIA_RESTART
+    struct hi3372_pcm_link link;
+    uint16_t group_handle;
+    bool restarted;
+#endif
     bool started;
     uint32_t before_start;
 #endif
@@ -41,6 +46,11 @@ bool hi3372_pcm_sdu_bind(const struct hi3372_pcm_sdu_binding *binding,
         rx.have_sequence = false;
         rx.stopping = false;
 #ifdef HI3372_NATIVE_MEDIA
+#ifdef HI3372_MEDIA_RESTART
+        rx.link = path->link;
+        rx.group_handle = path->group_handle;
+        rx.restarted = false;
+#endif
         rx.started = false;
         rx.before_start = 0;
 #endif
@@ -50,6 +60,31 @@ bool hi3372_pcm_sdu_bind(const struct hi3372_pcm_sdu_binding *binding,
 }
 
 #ifdef HI3372_NATIVE_MEDIA
+#ifdef HI3372_MEDIA_RESTART
+bool hi3372_pcm_sdu_restart(const struct hi3372_pcm_sdu_binding *b,
+                            const struct hi3372_pcm_path *path)
+{
+    if (osal_in_interrupt() || !b || !b->generation ||
+        !hi3372_pcm_path_current(path, b->generation, HI3372_PCM_RX))
+        return false;
+    unsigned int irq = osal_irq_lock();
+    bool ok = rx.started && rx.stopping && !rx.restarted && !rx.in_flight && !rx.offering &&
+        rx.binding.generation == b->generation && rx.binding.offer == b->offer &&
+        rx.binding.member_handle == b->member_handle && path->member_handle == b->member_handle &&
+        rx.group_handle == path->group_handle && rx.link.type == path->link.type &&
+        rx.link.group == path->link.group && rx.link.id.member == path->link.id.member &&
+        rx.link.id.connection == path->link.id.connection;
+    if (ok) {
+        /* No new binding, queue or PSN origin. Pending ICBs still belong
+         * to this owner and are freed, but cannot reach the application. */
+        rx.restarted = true;
+        rx.started = rx.stopping = false;
+    }
+    osal_irq_restore(irq);
+    return ok;
+}
+#endif
+
 bool hi3372_pcm_sdu_commit_start_locked(uint32_t generation, uint16_t member,
                                          bool accepted, uint32_t *before_start)
 {

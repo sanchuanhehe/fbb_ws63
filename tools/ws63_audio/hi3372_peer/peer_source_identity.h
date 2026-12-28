@@ -23,6 +23,11 @@ bool hi3372_control_media_pristine_locked(uint32_t gen,uint16_t conn);
 /* Still under the CM lock, immediately before publishing forward START.
  * The reverse request may arrive during the SDK call, before its response. */
 bool hi3372_control_media_start_locked(uint32_t gen,uint16_t conn,uint64_t now,bool fresh);
+#ifdef HI3372_MEDIA_RESTART
+/* Once, under the same lock, after both STOPs and path/owner revalidation.
+ * Publish immediately before the retained-channel START. No retry. */
+bool hi3372_control_media_restart_locked(uint32_t gen,uint16_t conn,uint64_t now);
+#endif
 typedef struct {
     uint32_t generation,token;
     uint16_t conn,method,request_id;
