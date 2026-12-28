@@ -4611,3 +4611,25 @@ SHA-256。输出 comparison.json 及 a.csv、b.csv，选用 --levels 时加两�
 电平分析。首 41 组仅拟合，后续盲测。空值代表缺证或不适用。T 的本机装载
 以顺序票据和 G 实际事件、内容身份核对，G 缺帧位置仅按有回调时的固定偏移
 外推。不可由 RXPD 的 324 或 0 单独推断对端实际载荷，不把缺帧改算成补零。
+
+### RQ01 双段的输入、实装范围及读回
+
+依赖既有 P2 原厂下载器、HSLink、309 原生 AP1 工具与已封存的 A/B、
+SAME_MEMBER、MEMBER_EVENTS 资料。仅适用固定的 20261228 候选。
+A/B 实板入口保持封存。历史操作如需重放请取 ce34df6b4 的原协调器和
+依赖，纯离线 boot_ab_report.py 可直接读取 A/B 原件。
+
+* rq01_release.prepare(install, out) 在新绝对目录准备已签名的原厂安装和
+  回退包。输入为归档的 50d2a605…，只接受完整 296 页和原样的 288 B 尾部。
+  check(out) 及 arguments(out, 'install') 仅离线，后者还要复核 A/B 的方格
+  整区恢复。安装与回退的前像不能沿用早期 SAME_MEMBER 的清单。
+* 在仓根执行 python3 -IB tools/ws63_audio/hi3372_peer/rq01_install.py 操作名。
+  plan 只读，freeze 创建唯一 trial 下的 t-plan.json。preimage 仅对 23121309
+  双读原区，探针操作会短暂影响运行。install 经串口写入应用并复位，观察孤板
+  30 s、按 AP1 读回含保护页的整区。check 仅回放。写前任何不符即停。
+  不自动重试或回退。B 短包不能单独证明扩展两页已恢复。
+* rq01_observe 的 program、layout、extract 和 combined 均不操作设备。
+  从实装候选 ELF 生成 49 项观察布局，叠加两个代码身份见证。仅在独立操作
+  窗口中才可按 idle、boot、retired 顺序使用。退场采集成功不授予重启许可。
+* 主机入口为
+  `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_rq01_install test_rq01_observe test_rq01_release`。

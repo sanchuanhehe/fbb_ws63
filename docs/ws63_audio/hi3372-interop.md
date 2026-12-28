@@ -13565,10 +13565,35 @@ A 旧入口、B 补证与 47 个核验过的工具快照。A、B 的 UART、回�
 python3 -IB tools/ws63_audio/hi3372_peer/boot_ab_report.py \
  --a 84174af96832fe2c17a1d0f4d19c5d3c2e8b30865facb4991620041dcaa88ec4 c4fd98df22f9f0fb37e7f427f68c23518f4cd1e260d351e305b8b2e2132fb39c \
  --b 2bcc391c6babeeca4c21b780f40c33d2366506679d1d568b6663835cff4a2ed0 1a44290ebff5806c2aee297b5042c13e0e94fc51e5808300207b14007a322529 \
- --levels --out "$(mktemp -d)/replay"
+ --levels --out "artifacts/ws63-audio/hi3372-boot-ab-replay-$(date +%s)"
 ```
 
 对照 hi3372-boot-ab-result-20261228/{a.csv,b.csv,comparison.json}，
 comparison.json 的 SHA-256 为
 28142c83f4011c0cb02046bcd67e38d4ec45eab4f9c611fe8ad4ced13b03a8a3。
 两份 levels 均与各轮最初复算逐字节一致。RF 独立结论见 coupler-rf-evidence.md。
+
+### 2026-12-28 同成员 RQ01 实装前约定
+
+A/B 后只开一个新窗口。先验证 B 原件已退场，将 309 切回此前同成员
+固定的 T 固件 c60655f9…，写 [0x230000,0x3c9000)，签名 1674816 B，
+填充 448 B，连同末页读至 0x3ca000。目标整区 156b3fd0…。方格现状为
+MEMBER_EVENTS，使用直接安装包 50d2a605…，回退包 ace54bea…，
+按 296 页核对 [0x2d000,0x155000) 全区 662cdc3b…→02dec14f…。
+签名 f0982e6b…，目标 ELF 84bdf3a3…，其余 288 B 随现场前像保留。
+原 boot-a、boot-b 和故障轮均不追加。不得复用未静止的成员。
+
+固定方格 G／309 T，1 条已鉴权父链，1 次 OPEN、2 次同成员 START，
+每次每方向 300 个 320 B SDU、10 ms、名义 3 s，STOP 保留数据路径，
+最后正常 RELEASE。延用 400 ms 先收、60 ms 缓存、现有时隙、r1、2 ms、
+MIC、credit 及 99.9% 门槛。实发时长、提交、正式回调、逐帧内容、
+消费、补零、尾帧、两次 STOP 与最终清退均独立记账。失败停止，无重试，
+本轮无额外 IQ。最初 384 个 T RXPD 以后的事件缺口不能补造。
+
+在各段第 1、9 次受理后读取方格同一成员的统计段、START/END、PSN
+及目标。若下一目标早在首次观察时已经过去，先查保留成员跨停顿映射。
+仅有提交后目标已 START 时不得断言入队晚。禁止硬编码相差的事件数，
+不清零 PSN 或改安全计数。复核入口见工具 README。准备证据在
+hi3372-restart-queue-setup-20261228。56 项主机测试、程序和回退包的
+离线核对通过。媒体观察接口改动后重放原 A/B，仍得 28142c83…。
+本节仅固定判据，不代表完成实装。

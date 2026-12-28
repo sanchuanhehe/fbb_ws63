@@ -70,6 +70,7 @@ ORDER=order.WINDOW
 BMIC=bmic.WINDOW
 INPUT=bmic.INPUT
 RETAINED=ART/'hi3372-same-member-20261228'
+RQ01=ART/'hi3372-restart-queue-20261228'
 BOOT_PAIR=(ART/'hi3372-boot-a-20261228', ART/'hi3372-boot-b-20261228')
 LEGACY_PLAN='2f3b9be085eb035aad603f2d00f39c1e7314492d58f0347317e4905621551a29'
 LEGACY_CODE=ART/'hi3372-media-stages-setup-20261217/work'
@@ -90,7 +91,14 @@ def _retained():
     return same_member_window
 
 
+def _rq01():
+    import rq01_observe
+    return rq01_observe
+
+
 def profile(trial):
+    if trial==RQ01:
+        return _rq01().spec()
     if trial in BOOT_PAIR:
         from boot_ab_media import spec
         return spec(trial)
@@ -137,12 +145,16 @@ def g_entry(trial):
 
 
 def g_signed(trial):
+    if trial==RQ01:
+        return _rq01().release.SIGNED
     if trial==RETAINED:
         return _retained().fg.SIGNED
     return member.SIGNED if trial in _member_layouts() else SIGNED
 
 
 def g_image(trial):
+    if trial==RQ01:
+        return _rq01().image()
     if trial in BOOT_PAIR:
         import boot_ab_restore as restore
         return restore.read(restore.INSTALL/'flash3372/after.bin',restore.FULL)
@@ -195,6 +207,8 @@ def preflight(trial,stage):
 
 
 def layout(trial=None):
+    if trial==RQ01:
+        return _rq01().layout(trial)
     if trial==RETAINED:
         return _retained().layout()
     source=profile(trial).tcl if trial in _member_layouts() else TCL
@@ -440,7 +454,7 @@ def log_proof(folder,stage):
 
 
 def idle_state(out):
-    g.check_idle_records(out,g.MEMBER_CLOCK_LAYOUT if out.parent==RETAINED else g.CCM_SELECTOR_LAYOUT)
+    g.check_idle_records(out,g.MEMBER_CLOCK_LAYOUT if out.parent in (RETAINED,RQ01) else g.CCM_SELECTOR_LAYOUT)
     need(read(out/'tx-first-order.bin')==bytes(76),'stale first TX order')
     cm=g.decode_connection(read(out/'connection.bin'))
     scan=g.decode_discovery(read(out/'discovery.bin'))
@@ -464,7 +478,9 @@ def raw_witness(trial,stage):
         need(iq._file(item).stat().st_size==z and item.stat().st_nlink==1,'missing or shared G record '+name)
         hashes[name+'_sha256']=sha(item)
     def validate_records():
-        if trial==RETAINED:
+        if trial==RQ01:
+            _rq01().records(out,stage)
+        elif trial==RETAINED:
             _retained().records(out,stage)
         else:
             g.read_objects(out,g.CCM_SELECTOR_LAYOUT)
@@ -557,7 +573,9 @@ def abort(trial,stage,exc):
 
 
 def require_armed(trial):
-    if trial in BOOT_PAIR:
+    if trial==RQ01:
+        _rq01().armed(trial)
+    elif trial in BOOT_PAIR:
         from boot_ab_iq import require_armed as paired
         paired(trial)
     elif trial==RETAINED:
@@ -569,7 +587,7 @@ def require_armed(trial):
 
 
 def arm_digest(trial):
-    if trial in (BMIC,INPUT,RETAINED):
+    if trial in (BMIC,INPUT,RETAINED,RQ01):
         return sha(outdir(trial,'boot')/'armed')
     return sha(trial/'passive-transition/armed.json')
 
@@ -585,7 +603,7 @@ def marker_info(trial,armed,gate):
     g.accept_marker(mark,armed,seen)
     uart=read(trial/'observe/23121309.uart.bin')
     pos=mark['uart_offset']
-    if trial==RETAINED:
+    if trial in (RETAINED,RQ01):
         _retained().marker(uart[:pos])
     elif trial in (BMIC,*BOOT_PAIR):
         bmic.marker(uart)
@@ -594,7 +612,7 @@ def marker_info(trial,armed,gate):
     elif trial in (RX_LABEL,MEMBER):
         t.public_kats(uart)
     import ac2_evidence
-    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial in (*_member_layouts(),RETAINED) else
+    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial in (*_member_layouts(),RETAINED,RQ01) else
               b'[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0')
     need(type(pos) is int and 0<=pos<len(uart)<=65536 and uart.startswith(t.ANNOUNCE,pos)
          and uart.count(t.BOOT)==uart.count(t.ANNOUNCE)==1 and uart.index(t.BOOT)<pos
@@ -728,7 +746,7 @@ def window_witness(trial,info,uart,offset):
            window=trial.name,tcl_sha256=sha(profile(trial).tcl),plan_sha256=info['plan_sha256'])
     row=get(og/'window.json')
     marker=get(ot/'announce-request.json')
-    if trial==RETAINED:
+    if trial in (RETAINED,RQ01):
         _retained().marker(uart[offset:marker['uart_offset']])
     elif trial in (BMIC,INPUT,*BOOT_PAIR):
         bmic.marker(uart[offset:])
