@@ -4633,3 +4633,26 @@ A/B 实板入口保持封存。历史操作如需重放请取 ce34df6b4 的原�
   窗口中才可按 idle、boot、retired 顺序使用。退场采集成功不授予重启许可。
 * 主机入口为
   `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_rq01_install test_rq01_observe test_rq01_release`。
+
+### 一个 RQ01 保留成员窗口
+
+仅用于固定方格 G、309 T。依赖已核验 309 子计划和安装回执、RQ01 G 安装对、
+固定 HSLink 和 P2、仓库中的原始证据、OpenOCD、Tcl、readelf 和 Python 3。
+外层为 `python3 -IB tools/ws63_audio/hi3372_peer/rq01_window.py 操作名`。
+输出位于 artifacts/ws63-audio/hi3372-restart-queue[-setup|-g-install]-20261228。
+以下操作按序各一次，不能用于重复已经执行的窗口。
+
+* static 只读镜像和绑定。freeze 在 T 孤板核验后写入 plan.json、
+  operator.tcl、armed.sha256 并只做 Tcl 预检。check 仅复核冻结输入。
+* install-g 仅写方格已限定的 296 个应用扇区。先独占探针和 P2，监听后用
+  HSLink 发起一次 PMU 请求，走签名 RAM 下载器。按原入口独立读末扇区、
+  整区读前像、D2、整区读回，核对后在同一会话正常启动。任何一项不符即停，
+  不自动回退。只在完整传输及启动记录离线回放一致后标记 installed。
+* idle 在无连接扫描结束后读方格公开对象并恢复运行。ready 离线复核。
+  window 一次复位 309，正式在线广播请求触发方格一次启动。只收 UART，
+  不采 IQ。42 s 与 30 s 是观察界限，源实际时长由每次 START 的记录核对。
+* retired 要求双端观察结束、T 正常清退才读方格，保留原始回执。
+  若 T 非正常退出，先独立核查异常退出及所有权。不得重跑或直接复用设备。
+  review 仅离线输出原始联合判定和预约记录，不将观测当作成功消费。
+  rq01_result.compare 的独立错误说明没有放行设备的作用。
+* 离线测试 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_rq01_window test_rq01_result test_rq01_observe test_restart_queue`。
