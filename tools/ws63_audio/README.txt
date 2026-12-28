@@ -10904,3 +10904,17 @@ coupler_ft1_receipt.py (offline, local files only)
     --seal-sha256 26ef7daeffcb8bc2fc7a125bf8210f71663820994965673c736bd63c67a83cce \
     --plan-sha256 e63a232eb7dd9ebfa5e1813fd5b903e84bf026211b695422be63ea95e98ed4fe
   python3 -B tools/ws63_audio/test_coupler_ft1_receipt.py
+
+RX_LABEL encrypted interoperability archive
+  From the repository root run python3 -B tools/ws63_audio/coupler_ft1_labels.py
+  for the original local verdict, bounded A4 prefix, RX labels and per-event
+  retirement checks. Add --phy --edge-bins for the two simultaneous E310
+  channels and supplemental digital bins. Requires the sealed RX_LABEL trial
+  and operator inputs referenced in docs/ws63_audio/hi3372-interop.md, Python
+  3.11+, NumPy, SciPy and the media_observe dependencies. Writes JSON to
+  stdout only. No device access, firmware write, reset or comparison request.
+  Interval endpoints use full codeword equality. Schedules are conditional
+  and never establish MIC, hardware packet identity or delivery. The original
+  media failure stays in the output even if the local prefix is readable.
+  Run the focused regression with
+  PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_coupler_ft1_labels

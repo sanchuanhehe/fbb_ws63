@@ -58,7 +58,9 @@ def fixed_word(channel, row, first, identity):
 
 def bound_groups(primary, channels, identity, *, pair_count=1):
     """Require the declared isolated intervals and verify both ADC views at both starts."""
-    require(type(pair_count) is int and pair_count in (1, 2), 'unsupported interval count')
+    # An explicit number is required before reading the views. Six independent
+    # two-phase intervals bound the exhaustive endpoint search to 64 series.
+    require(type(pair_count) is int and 1 <= pair_count <= 6, 'unsupported interval count')
     rows = primary['observations']
     views = {key(v):v for v in rows}
     require(len(views) == len(rows), 'duplicate view')
@@ -86,7 +88,8 @@ def bound_groups(primary, channels, identity, *, pair_count=1):
             require(len(peers) == 2, 'ambiguous or conflicting ADC views')
             pairs.append((i,j))
     require(len(pairs) == pair_count, 'need exactly one isolated one-scan pair' if pair_count == 1
-            else 'need exactly two isolated one-scan pairs')
+            else 'need exactly two isolated one-scan pairs' if pair_count == 2
+            else f'need exactly {pair_count} isolated one-scan pairs')
     end = len(items)
     for lo, hi in reversed(pairs):
         require(hi == lo+1 and hi < end, 'interleaved candidate')
