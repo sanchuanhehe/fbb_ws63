@@ -4138,3 +4138,23 @@ plan 的逐字节相同副本必须同时为本阶段 setup/install-plan.json �
 监听 30 秒并全区回读。独立 `check --timing-bound` 不操作硬件。输出在
 `artifacts/ws63-audio/hi3372-bmic-timing-bound-{setup,install}-20261228/`。
 不重试，不改方格，不调用 SDR。
+
+### 回调内容与发送退休的交叉核对
+
+`query_rx_map.py` 与 `tx_flush_first.py` 是只读模块。输入为同一 309 实测启动
+边界后的原始 UART、由 `media_observe` 解出的同轮方格记录以及 `rx_edge` 的事件
+轨迹。读取 `query_rx_map.join(raw, body, mapped, classes)` 的 `unknown` 和每一级
+结果。仅当回调位图、内容斜坡、G 发生器、原生接收及事件组一致时才给出完整映射。
+缺失内容不会按相邻时刻填补。发送侧用
+`tx_flush_first.decode_first(raw, dict(scope=scope, rows=program))`，
+输入来自 `tx_retire_track.decode`。首个时钟观测按同票、同子链和同次退休绑定。
+保留未观测、超范围和跨事件的区别。既不测空口发射，也不把时钟观测解释成 ACK。
+
+在仓库根运行。需 Python 3.10+、CMake、C 编译器、主机测试源码及原始窗口证据。
+测试只在临时目录编译和执行主机程序，不触发硬件。
+
+```sh
+w=tools/ws63_audio
+PYTHONPATH="$w/hi3372_peer:$w" python3 -B -m unittest \
+  test_query_rx_map test_tx_flush_first test_tx_retire_track test_duplex_events
+```
