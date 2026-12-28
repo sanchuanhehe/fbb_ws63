@@ -12996,3 +12996,31 @@ revision-check.json 与两路独立复核逐窗吻合，246 个频点分层和 1
 62 项工具测试、8 项独立时间测试通过。复现见工具 README 的 --phase-check。
 没有新采样、重启或重测。后续实测优先保留首次窄窗异常前后相隔 40/41/42 组
 的原生执行证据，明确区分排程、实际接收和应答。当前未改变窗口、载荷或保护。
+
+### 2026-12-28 复用原生成员的第二次 START，主机边界
+
+接续 timing v9。方格 8e97f4678 在一次 STOP 后保留同一路径和接收 PSN
+水位。Clang 主机收发控制与接收绑定测试见 hi3372_peer/README.md。309 的
+`WS63_AUDIO_QUERY_RESTART` 只接收紧邻原通道 STOP 的下一代。必须是原
+父链、原成员和安装代次、同一回调所有者。首个 STOP 的方法回执等公开
+DRAIN 正常完成、尾帧无取消且收到新的本地 START token 后才允许发出，
+原时限不延长。第二次入站 START 后先验证本端 SSAP 空闲才可请求反向 START。
+第二个 STOP 只等公开 READY，随后 RELEASE。未开宏仍拒绝重用。
+SSAP 线上没有对应的跨事务编号，第二次请求实发后到达的同形回复仍不能
+靠本地 token 准确辨别。这里仅验证可见旧事件和已退休的请求。
+
+在仓库根执行下列主机测试，需 CMake、Ninja、Clang 或 GCC。无硬件访问。
+
+```sh
+t=$(mktemp -d)
+cmake -S src/application/ws63/ws63_audio -B "$t" -G Ninja -DCMAKE_C_COMPILER=clang -DAUDIO_SANITIZERS=ON
+cmake --build "$t" --target test_query_media test_query_restart test_query_rx_boundary test_query_rx_edge test_query_rx_guard test_query_endpoint test_query_rx_map -j4
+ctest --test-dir "$t" -R '^query_(media|restart)_' --output-on-failure
+```
+
+在本节提交版本上 Clang ASan/UBSan 和 GCC Release 各 48/48。
+前者首次受跟踪环境限制，LSan 初始化失败，退出该环境后原二进制通过。
+记录在 `artifacts/ws63-audio/hi3372-same-member-host-20261228/`
+的 control.log、qclang-lsan.log、qgcc-test.log，保留首次链接缺少发送符号
+及 LSan 失败记录。方格接收单元只链接其使用的区段。
+原生交互有夹具，模拟 TX 超时仅用于回收。尚未在 SDK 启用或验证两板。

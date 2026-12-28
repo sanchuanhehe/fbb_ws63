@@ -1484,25 +1484,31 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME configured_session_native_consumer COMMAND test_session_channel)
 
-add_executable(test_query_media tests/test_query_media.c app/audio_session_backend.c
-    platform/ws63_platform.c platform/ws63_parent_update.c platform/ws63_service_channel.c)
-target_include_directories(test_query_media PRIVATE include core platform app tests/native_stubs)
-if(AUDIO_SDK_HEADERS)
-    target_include_directories(test_query_media PRIVATE "${AUDIO_SDK_HEADERS}")
-else()
-    target_include_directories(test_query_media PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../include"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/middleware/services/bts/sle")
-endif()
-target_compile_definitions(test_query_media PRIVATE WS63_AUDIO_SERVICE_CHANNEL=1 WS63_AUDIO_SERVICE_CONFIG=1
-    WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PCM_SECURE=1 WS63_AUDIO_QUERY_SOURCE_CONFIG=1
-    WS63_AUDIO_QUERY_PEER_CONTROL=1 WS63_AUDIO_QUERY_MEDIA=1)
-target_link_libraries(test_query_media PRIVATE ws63_audio_core)
-target_compile_options(test_query_media PRIVATE -Wall -Wextra -Werror -UNDEBUG)
-if(AUDIO_SANITIZERS)
-    target_compile_options(test_query_media PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(test_query_media PRIVATE -fsanitize=address,undefined)
-endif()
-foreach(query_case normal first alternate late reject security stale missing cancel reservation fault_reports
+foreach(query_target test_query_media test_query_restart)
+    add_executable(${query_target} tests/test_query_media.c app/audio_session_backend.c
+        platform/ws63_platform.c platform/ws63_parent_update.c platform/ws63_service_channel.c)
+    target_include_directories(${query_target} PRIVATE include core platform app tests/native_stubs)
+    if(AUDIO_SDK_HEADERS)
+        target_include_directories(${query_target} PRIVATE "${AUDIO_SDK_HEADERS}")
+    else()
+        target_include_directories(${query_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../include"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/middleware/services/bts/sle")
+    endif()
+    target_compile_definitions(${query_target} PRIVATE WS63_AUDIO_SERVICE_CHANNEL=1 WS63_AUDIO_SERVICE_CONFIG=1
+        WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PCM_SECURE=1 WS63_AUDIO_QUERY_SOURCE_CONFIG=1
+        WS63_AUDIO_QUERY_PEER_CONTROL=1 WS63_AUDIO_QUERY_MEDIA=1)
+    target_link_libraries(${query_target} PRIVATE ws63_audio_core)
+    target_compile_options(${query_target} PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${query_target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${query_target} PRIVATE -fsanitize=address,undefined)
+    endif()
+endforeach()
+target_compile_definitions(test_query_restart PRIVATE WS63_AUDIO_QUERY_RESTART=1)
+foreach(restart_case normal release stale late security install replaced stuck replay expired third)
+    add_test(NAME query_restart_follower_${restart_case} COMMAND test_query_restart ${restart_case})
+endforeach()
+foreach(query_case normal first alternate late reject security stale missing cancel reservation fault_reports single_repeat
         release_wait release_fast release_expired release_security release_stale release_epoch release_reverse)
     add_test(NAME query_media_follower_${query_case} COMMAND test_query_media ${query_case})
 endforeach()

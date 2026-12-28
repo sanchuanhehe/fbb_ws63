@@ -435,14 +435,27 @@ static audio_result start(audio_session_backend *b,const audio_session_observati
      * channel has committed that real request and its deferred reply. Keep
      * the public START token/deadline while waiting; a STOP or RELEASE must
      * not reactivate the source via a late method result. */
-    if(s->generation!=b->parent_generation || s->stream_generation!=b->generation)
-        return AUDIO_E_STALE;
+    if(s->generation!=b->parent_generation)return AUDIO_E_STALE;
+#ifndef WS63_AUDIO_QUERY_RESTART
+    if(s->stream_generation!=b->generation)return AUDIO_E_STALE;
+#endif
     if(b->initiator || b->role!=1 || s->role!=1 || s->follow_epoch)
         return AUDIO_E_STATE;
     audio_start_snapshot pending;
     audio_result snapshot=audio_backend_start_snapshot(b->context,b->generation,b->token,&pending);
     if(snapshot!=AUDIO_OK)return snapshot;
     if(!now || now>=pending.deadline_us)return AUDIO_E_TIMEOUT;
+#ifdef WS63_AUDIO_QUERY_RESTART
+    if(s->stream_generation!=b->generation) {
+        /* A single, exact successor is admissible only behind the real
+         * retained STOP response. The service verifies that ownership. */
+        if(b->step || !s->stream_generation || b->generation!=s->stream_generation+1u ||
+           !s->ready || s->associated!=3 || s->streaming || s->pending_opcode || s->peer_release)
+            return AUDIO_E_STALE;
+        audio_result rebound=bind_media(b,s);
+        return rebound==AUDIO_OK?AUDIO_E_BUSY:rebound; /* refresh before accepting the reciprocal START */
+    }
+#endif
     /* While waiting for the first inbound START we own only a public
      * request. Do not rebind a closing channel or send a reverse method.
      * The existing passive RELEASE path still waits for real retirement. */
