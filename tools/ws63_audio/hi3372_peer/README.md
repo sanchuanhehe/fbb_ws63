@@ -4424,3 +4424,14 @@ has no inferred air outcome. Use the separately verified deployment,
 B0/B2 and group removal receipts before attributing the two windows.
 Run `python3 -B -m unittest test_same_member_result` in this directory.
 This module and its tests have no hardware or network access.
+
+For the failed **988a9d14** trial only, the standard normal-stop check
+rejected state 99. Run `python3 -I -B "$p/same_member_fault.py" check` from
+the repository root for offline replay of that exact failure, including
+the T park, callback and pool retirement records. `snapshot` is a one-use
+HSLink read of the same 48 G objects and application/BT identities after
+the paired window. It briefly pauses G and returns it to running. It never
+flashes or resets, changes no T state and cannot authorize reuse or report
+normal release. Run `verify` to replay the negative receipt. The original
+normal gate and the failed UART must remain present. For the tests use
+`PYTHONPATH="$p:tools/ws63_audio" python3 -B -m unittest test_same_member_fault`.
