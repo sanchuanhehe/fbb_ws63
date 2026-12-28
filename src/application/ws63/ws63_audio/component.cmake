@@ -763,6 +763,7 @@ if("$ENV{WS63_AUDIO_VENDOR_BMIC_INPUT}" STREQUAL "1")
     endif()
     set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_parent_crypto.c
                         ${WS63_AUDIO_DIR}/platform/ws63_native_crypto_tasks.c
+                        ${WS63_AUDIO_DIR}/app/audio_pcm_endpoint.c
                         ${WS63_AUDIO_DIR}/app/audio_control.c
                  APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_BMIC_INPUT=1)
 endif()

@@ -275,8 +275,7 @@ typedef struct {
     uint32_t after_calls,after_rearms,after_cancels,after_alignment_waits;
 #endif
 #endif
-    /* One RX and one consume record per endpoint lifetime, copied into the
-     * existing retired report. No pointers, heap, ISR work or live printing. */
+    /* One RX and one consume sample, frozen in the existing report. No borrowed buffers or live output. */
     uint32_t bad_rx,bad_consume;
     bad_pcm_sample bad_samples[2];
     uint32_t reject_credit,reject_full,reject_state,reject_busy,reject_expired;
@@ -284,8 +283,7 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
     struct { uint32_t checks,collected,restored,errors; } host_source_credit;
 #endif
-    /* Diagnostic endpoint: observed completion is separate from the absolute
-     * source schedule. Bounded metadata only, no wait/retry or PCM wire header. */
+    /* Absolute source schedule and observed completions are independent. No retry or PCM wire header. */
     uint64_t last_poll,poll_gap_max,phase_sum,phase_max;
     uint32_t source_polls,source_attempts,skip_events,skip_records;
 #ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
@@ -326,19 +324,22 @@ typedef struct {
     source_reject_sample source_rejects[8];
     struct { uint64_t generated,before,accepted,scheduled,deadline;uint32_t ticket,index; } source_samples[4];
     pcm_source_skip skip[8];
-    /* START callback opens the duplex capture window. TX source alignment may
-     * move origin into the future; valid peer RX does not wait for local TX. */
+    /* START opens duplex RX immediately, independently of the future local TX origin. */
     uint64_t trace_start,trace_end;
     uint32_t trace_generation,sample_count,sync_count,source_stop_gates;
     pcm_callback_sample samples[4];
     struct { audio_event event;uint64_t captured;uint32_t ordinal; } sync[8];
-    /* 64-frame rolling content window. Its repetition modulus comes from the
-     * actual compact sample width and scalar sample count;
-     * this is not a globally unique payload/session identifier. Core SDU sequence,
-     * deadline and generation checks remain independent. */
+    /* 64-frame content history uses the compact PCM modulus, independent of SDU sequence and generation. */
     uint64_t seen;
     uint32_t ramp_high;
     uint8_t ramp_valid;
+#if defined(WS63_AUDIO_VENDOR_BMIC_INPUT) && defined(WS63_AUDIO_QUERY_MEDIA) && defined(WS63_AUDIO_VENDOR_RX_GUARD) && \
+    defined(WS63_AUDIO_PCM_SECURE) && !WS63_AUDIO_PCM_MULTI_CYCLES && WS63_AUDIO_PCM_DURATION_MS == 3000
+#define PCM_QUERY_RX_MAP 1
+    struct pcm_query_rx_map { uint32_t bits[10],outside,duplicates,reordered,changes,first_at;
+        uint16_t high_plus_one,base,first_seq,first_frame;
+    } query_rx;
+#endif
 } pcm_endpoint_state;
 static pcm_endpoint_state endpoint;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
@@ -646,9 +647,8 @@ static struct {
     unsigned used,dropped;
 } retired_reports;
 #endif
-
+#include "pcm_query_rx_map.h"
 uint32_t audio_pcm_endpoint_duration_ms(void) { return WS63_AUDIO_PCM_DURATION_MS*(WS63_AUDIO_PCM_MULTI_CYCLES?PCM_CYCLE_LIMIT:1u); }
-
 #if WS63_AUDIO_PCM_MULTI_CYCLES
 /* Observation only. Baseline at the accepted START, delta at the completed
  * STOP. No lifetime maxima are relabelled as per-stream bounds. Reuse the
@@ -1535,6 +1535,7 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
     int seen=ramp_observe(frame);
     if(seen<0) { bad_pcm_record(0,BAD_HISTORY,h,info->sequence,(unsigned)info->status,p,info->length);return; }
     if(seen)++endpoint.duplicates;
+    query_rx_observe(info->sequence,frame);
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
     if(!seen)ws63_pcm_gpio_received(h.generation,frame,info->sequence,callback_at);
 #endif
@@ -1551,8 +1552,7 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
          || d->version==AUDIO_RX_LATE_COMPLETE_VERSION
 #endif
         ));
-    /* Preserve original generation on every observation; lifetime distribution
-     * above is unchanged. No new clock read, payload copy or application call. */
+    /* Preserve generation and lifetime distribution without another clock sample, copy or callback. */
 #if WS63_AUDIO_PCM_MULTI_CYCLES
     if(completed_cycles<PCM_CYCLE_LIMIT && cycles[completed_cycles].generation==h.generation)
         audio_delivery_distribution_observe(&cycles[completed_cycles].callback_deviation,h.generation,info->sequence,
@@ -2582,6 +2582,7 @@ static audio_result emit_retired_reports(void)
             AUDIO_WS63_RETIRED_REPORT_VERSION,e->session,e->parent_generation,(unsigned long long)retired_reports.slots[i].captured);
         report_full(e,&retired_reports.slots[i].stats,&retired_reports.slots[i].deadline,
             retired_reports.slots[i].state,retired_reports.slots[i].captured,e->fault?"AUDIOPCM_RETIRED":"AUDIOPCM");
+        query_rx_report(e,retired_reports.slots[i].source_emitted);
         if(!e->fault) {
             report_playout_samples();endpoint.report_emitted=1;
         }
@@ -2604,8 +2605,7 @@ audio_result audio_pcm_endpoint_reports_flush(void)
     r=ws63_native_deadline_quiescent();if(r!=AUDIO_OK)return r;
 #if defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC) || \
     defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
-    /* Keep the parent-retired gate. The control journal already emits at most
-     * one record per Host callback. Only the remaining bulk outlet is paced. */
+    /* The parent-retired gate still applies. Only bulk output after the journal needs pacing. */
     r=audio_service_session_reports_ready(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
     if(endpoint.journal_result!=AUDIO_OK)return endpoint.journal_result;
     r=ws63_control_journal_flush(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
@@ -2650,9 +2650,8 @@ audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_gener
             (unsigned long long)retired_reports.slots[i].captured,(unsigned long long)emitted,
             i,PCM_REPORT_CAPACITY,retired_reports.dropped);
 #ifdef WS63_AUDIO_QUERY_MEDIA
-        /* END can predate the last completion. The rearmed core keeps lifetime
-         * counters. Only the initial, single-session query can use them as totals.
-         * Keep the original slot immutable and identify its earlier capture. */
+        /* END can precede the last completion. Lifetime totals apply only to the initial single-session
+         * query. Keep the frozen slot and its capture time intact. */
         if(e->session==1 && endpoint.session==2 && retired_reports.used==1 && !retired_reports.dropped) {
             audio_get_stats(endpoint.context,&endpoint_stats);
             const audio_stats *final=&endpoint_stats;
@@ -2671,6 +2670,7 @@ audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_gener
 #ifdef WS63_AUDIO_PCM_FAULT_LIVE
         fault_live_report(e);
 #endif
+        query_rx_report(e,0);
         retired_reports.slots[i].source_emitted=1;
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
         /* The frozen callback metadata is owned by this retirement slot.

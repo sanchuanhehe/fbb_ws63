@@ -12707,3 +12707,36 @@ duplex_events.py 从原始输入两次重放结果一致。111 项主机回归�
 `artifacts/ws63-audio/hi3372-bmic-input-result-20261228/` 共 20 项，
 SHA256SUMS 摘要 `1ed11b6cd03091b98479ee0e5b2a430108171e28aaf7556d237e0fb3a778789a`。
 paired.json 与 events.csv 为正式输出，independent/ 为独立复核留存。
+
+### 2026-12-28 接收端正式内容位图，仅主机验证
+
+上次 253 个 T 回调只有四个源序号样本。本次限显式 BMIC_INPUT、QUERY_MEDIA、
+RX_GUARD、鉴权模式的 T 端 320 B、10 ms、3 s 单次诊断，沿用正式 PCM
+端点。收到不匹配的代次、状态、长度、样本内容或过旧历史时不登记。
+任务上下文校验结束后更新一个 68 B 记录，不读新时钟，不逐帧打印。
+报告使用原退休副本，正常和故障路径只输出一次 QUERY_RX_MAP。
+普通安全模式、原厂以外的 RX_GUARD 和非本配置不输出。
+
+map 为 75 位十六进制，最右位是内容帧 0。有效不同内容帧数、窗内重复数
+dup 和窗外数 outside 之和应等于通过既有检查的 rx。reorder 统计首次出现
+但落后当前最高序号的帧。首个窗内回调确定本地序号减内容序号的模 65536
+基准 base。空图无基准。changes 统计基准确定后相对偏离，at 从 1 开始，
+seq 和 frame 对应该次首例。基准本身不能证明首帧起点正确。不能把本地
+SDU 号、对端 DLI PSN、射频身份或消费状态视为相同。缺记录不得回填旧实验。
+
+使用独立目录，GCC 或 Clang 分别配置并运行以下主机测试。
+
+```sh
+d=$(mktemp -d)
+CC=clang cmake -S src/application/ws63/ws63_audio -B "$d" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DAUDIO_SANITIZERS=ON
+cmake --build "$d" --target test_query_rx_map test_pcm_endpoint test_query_endpoint test_query_rx_guard
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir "$d" -R '^query_media_callback_map_|^public_pcm_endpoint$|^query_media_endpoint_cancel$|^query_media_rx_native_guard$' --output-on-failure
+```
+
+GCC Debug 及 Clang ASan/UBSan 各 17/17。14 项使用真实周期识别、组装、
+公开核心与端点的生成内容用例，含模回绕、缺首中末、计数跳变、乱序、内容互换、
+重复、窗外、错误内容和两种故障。时钟、传输和硬件为夹具。
+七种非目标主机端点对象逐字节相同。记录
+`artifacts/ws63-audio/hi3372-callback-map-host-20261228`，清单
+`9f34033ead5dd1bba0db7a2eb1340ee737e600308db53eb0568fc30274289173`。
+本次未部署、无新源或 RF。SDK 链接、真实退场输出和运行内存另查。
