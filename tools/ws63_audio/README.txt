@@ -10979,3 +10979,25 @@ recorded(trial) 核查同一次四路扫描和恢复，结果不推断发端、�
 离线运行 PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
 python3 -B -m unittest test_boot_ab_iq test_passive_transition test_passive_fixed
 test_passive_rx2（合为一行）。原 RX2、旧双路自动增益入口均保持不变。
+
+固定增益窗口离线复核
+---------------------
+在仓库根目录使用 Python 3.11+、NumPy 和原 coupler_fixed_levels 依赖。
+需要封存的两组 IQ、plan、板端记录和原始 levels.json。B 另需保留原
+slots.log 和归档的 prefix.json。以下命令仅离线读文件，不访问或复位设备。
+输出是附加的条件投影和电平，不能替代原始结果或推断未发射。
+
+    export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+    export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    python3 -B -m unittest test_coupler_boot_slots test_coupler_boot_b_prefix
+    d=$(mktemp -d)
+    a=artifacts/ws63-audio/hi3372-boot-a-result-20261228
+    read -r t s p l < "$a/rf-inputs.txt"
+    python3 -B -m coupler_boot_slots --trial "$t" --seal "$s" --plan "$p" --initial-sha256 "$l" > "$d/a.json"
+    python3 -B -m coupler_boot_b_prefix > "$d/b.json"
+    python3 -B -m coupler_boot_b_prefix --bracket > "$d/interior.json"
+
+A 的全组合复算保留原始六处歧义上限失败。B 的原始 prefix binding
+失败需单列。B 补充入口保留各条未指派记录，以严格通过的两个前后锚点
+独立取中间时隙电平。--bracket 读取固定摘要的原始 prefix.json，不会读取
+临时输出。复现对照见 docs/ws63_audio/coupler-rf-evidence.md。
