@@ -4370,3 +4370,20 @@ application with the existing serial transport, observes its isolated boot
 and checks the complete image including the untouched following page.
 It does not start or reset FangGe. Keep the separate raw folders and
 the verified JSON. Stop at any failure. No automatic retry or restoration.
+
+### Same-member G transport
+
+Run `python3 -I -B tools/ws63_audio/hi3372_peer/same_member_g.py artifacts`
+from the root to verify both prepared packages. The `preflight`, `ram`,
+`complete` and `receipt` modes replay local records without opening hardware.
+Reproduce with `python3 -B -m unittest test_same_member_g test_loader_same_member`
+from this directory. Input dependencies include the signed SDK loader, P2
+receipts, previous sealed application and same-member candidate.
+
+Only `bash tools/ws63_audio/hi3372_peer/same_member_g.sh` operates G. It requires
+the frozen plan, approved device ownership and T installation. It starts P2
+before one HSLink reset request, loads RAM, compares the final page and
+whole previous span, writes the application once, compares all 296 sectors
+and requests normal boot with the same loader session. Do not rerun after
+the action marker. The verifier checks retained UART byte order and content.
+Byte streams alone cannot prove a sub-second quiet period.
