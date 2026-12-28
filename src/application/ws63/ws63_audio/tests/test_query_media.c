@@ -279,8 +279,14 @@ static void start_pair(const char *mode)
     }
     pump();
     assert(!deferred.active && owner.streaming==2 && channel.receiving && !channel.transmitting);
-    if(strcmp(mode,"first"))assert(query_start.count==2 && query_start.overflow==1 &&
-        query_start.row[0].result==12 && query_start.row[1].result==12);
+    if(strcmp(mode,"first")) {
+        assert(query_start.row[0].result==12 && query_start.row[1].result==12);
+#ifdef WS63_AUDIO_QUERY_RESTART
+        assert(query_start.count==3 && !query_start.overflow && query_start.row[2].queued);
+#else
+        assert(query_start.count==2 && query_start.overflow==1);
+#endif
+    }
     assert(final_length==4 && !memcmp(final_response,accepted,4));server_flush();
     assert(transport_calls==1 && transport_length==3 && !memcmp(transport,start,2) && transport[2]==remote_sink);
     assert(peer.pending && !started && audio_get_state(core)==AUDIO_READY);
@@ -431,7 +437,10 @@ static void retained_pair(const char *mode)
     const uint8_t start[]={AUDIO_AS_START,1,2},accepted[]={AUDIO_AS_START,1,2,0};
     const uint8_t stop[]={AUDIO_AS_STOP,2,1,2},done[]={AUDIO_AS_STOP,2,1,0,2,0};
     const uint8_t release[]={AUDIO_AS_RELEASE,2,1,1,2,1};
-    start_pair("normal");one_frame();
+    const int fresh=!strcmp(mode,"fresh");
+    if(fresh)start_pair("first");
+    else start_pair("normal");
+    one_frame();
     const uint32_t g=core->generation,install=channel.native.epoch,old_token=core->token;
     const uint32_t old_ticket=tx_ticket;
     audio_stream_handle old_tx,old_rx;
@@ -502,6 +511,13 @@ static void retained_pair(const char *mode)
         }
         server_request(start,sizeof(start));pump();
         assert(rx_epoch==2 && channel.receiving && !channel.transmitting && owner.streaming==2);
+        assert(query_start.count==3 && query_start.overflow==(unsigned)!fresh);
+        if(fresh) {
+            assert(query_start.row[0].result==12 && !query_start.row[0].queued &&
+                   query_start.row[0].operation==1 && query_start.row[1].operation==2 &&
+                   query_start.row[2].operation==4 && query_start.row[2].queued &&
+                   !query_start.row[2].result);
+        }
         assert(!deferred.active && final_length==4 && !memcmp(final_response,accepted,4));
         assert(!peer.pending && transport_calls==1); /* SSAP still owns the response */
         if(!strcmp(mode,"replay")) {
@@ -587,7 +603,7 @@ int main(int argc,char **argv)
     audio_callbacks cb={.event=event,.receive=received,.consume=sink,.sent=completed};
     assert(audio_ws63_init(&cb,&core)==AUDIO_OK);
     int no_slot=!strcmp(argv[1],"reservation");
-    configure_pair(no_slot,!strcmp(argv[1],"first"));
+    configure_pair(no_slot,!strcmp(argv[1],"first") || !strcmp(argv[1],"fresh"));
     if(no_slot)return 0;
 #ifdef WS63_AUDIO_QUERY_RESTART
     retained_pair(argv[1]);return 0;

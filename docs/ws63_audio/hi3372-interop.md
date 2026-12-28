@@ -13075,3 +13075,18 @@ credit 或缓存。正常与故障终态均保留可用记录。旧单窗回执�
 为 GCC 1946/1946，qgcc-retire-test.log 和 qclang-retire-test.log 各 64/64
 （后者 ASan/UBSan），query-args.log 为 17 项构建参数检查。主机夹具覆盖
 首窗无票据、跨代、错误归属、取消及复用，尚未验证两板同一成员再启。
+
+### 同成员的初次拒绝与双窗证据边界
+
+2cd2dbacc 的 SDK 构建 `build-fangge-media-309-same-member-20261228`
+成功，签名 c10a903f…，47 项链接检查通过。复核 G 的 start_source 发现
+首窗若在关联前收到 0x0c，可以发起一次全新方法调用。原两个决策槽会漏记
+下一窗，故该镜像仅留作构建记录，未烧录。仅双窗配置增加一条 16 B 记录，
+不重发第二窗请求。第一窗拒绝、第一窗成功、第二窗成功各自绑定实际操作号。
+保留 GCC 对测试夹具短字符串常量分支的编译拒绝，分开调用后通过。
+
+`hi3372-same-member-host-20261228` 的 host-fresh.log 为 1947/1947，
+qgcc-observe.log、qclang-observe.log 各 31/31，analyzer-fresh.log 为
+32/32。两组 C 夹具的每窗交付与消费各 300，第二窗额外旧序号单列。夹具
+额度 2，不能代替方格的 16 个真实额度。analyzer-legacy.json 复核两轮
+原单窗数据缺第一窗快照，复制单窗也不能满足双窗归属。未增加实板轮次。

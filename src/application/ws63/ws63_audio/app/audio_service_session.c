@@ -312,8 +312,8 @@ static struct {
     uint16_t length;
 } deferred;
 #ifdef WS63_AUDIO_QUERY_MEDIA
-/* One serialised query follower, one parent binding. Record only the two
- * START decisions allowed by the current peer. No logging in the method. */
+/* The first START may be rejected before association. Only that first
+ * window permits a fresh request. Keep space for the later START too. */
 typedef struct {
     uint64_t at;
     uint32_t operation;
@@ -327,13 +327,17 @@ static struct {
     uint16_t member;
 #endif
     unsigned count,overflow;
+#ifdef WS63_AUDIO_QUERY_RESTART
+    query_start_decision row[3];
+#else
     query_start_decision row[2];
+#endif
 } query_start;
 
 static void query_start_record(const uint8_t *reply,uint16_t length,int queued)
 {
     if(length!=4 || !reply || reply[0]!=AUDIO_AS_START || reply[1]!=1 || reply[2]!=2)return;
-    if(query_start.count>=2) {
+    if(query_start.count>=sizeof(query_start.row)/sizeof(query_start.row[0])) {
         if(query_start.overflow!=UINT32_MAX)++query_start.overflow;
         return;
     }

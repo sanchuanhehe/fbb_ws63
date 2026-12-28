@@ -4321,3 +4321,24 @@ candidate. Use `tx_handoff_restart.observe_restart` with a record reader, path
 identity and the two per-window source maps. The v2 reader rejects unaccounted
 bits and event counts that cannot split across a quiet STOP. It cannot apportion
 individual completion events to frames, prove RX, or authorize programming.
+
+### Two START receipts on one member (offline)
+
+Use Python 3 from this directory. Run `python3 -B -m unittest
+test_media_restart_evidence test_query_restart test_tx_handoff_restart`.
+No board access, reset or writes. For a sealed observation, pass a function
+reading `observed-3372/<key>.bin` from one boot to
+`media_restart_evidence.observe_restart(fetch)`. On the T side pass the raw
+UART slice starting at the verified reset boundary to `query_restart.read_t`.
+Neither routine grants a setup lease. The outer collector still verifies
+reset, peer, window and file identity. A caller checking normal T exit
+must require `quiet_t(raw) is True`.
+
+On G, `first-{media,media-methods,media-boundary,rx-lead}` are copied after
+the first STOP. The second ICB totals are cumulative. Use the per-window
+checks, the saved PSN watermark and the checked deltas. On T, the initial
+pre-association refusal may precede two distinct successful decisions.
+Only the first START can be reissued. TX retirement and callback bitmaps
+have independent completeness flags. Keep errors, missing samples and
+timeline uncertainty even when the owner has released all resources.
+A matched release does not establish the delivery rate or one-way delay.

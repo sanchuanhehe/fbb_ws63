@@ -1505,7 +1505,7 @@ foreach(query_target test_query_media test_query_restart)
     endif()
 endforeach()
 target_compile_definitions(test_query_restart PRIVATE WS63_AUDIO_QUERY_RESTART=1)
-foreach(restart_case normal release stale late security install replaced stuck replay expired third)
+foreach(restart_case normal fresh release stale late security install replaced stuck replay expired third)
     add_test(NAME query_restart_follower_${restart_case} COMMAND test_query_restart ${restart_case})
 endforeach()
 foreach(query_case normal first alternate late reject security stale missing cancel reservation fault_reports single_repeat
