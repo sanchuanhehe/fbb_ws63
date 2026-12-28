@@ -4528,3 +4528,32 @@ python3 -I -B "$p/boot_ab_quiet.py" check
 `draft` 仅核对旧故障。唯一带探针的入口 `read-parked` 已使用一次，固定方格 HSLink
 短暂停核读取、释放并检查恢复运行，不重置、不写 Flash，证据目录不能复用。
 `check` 对照原 48 个对象和末态计数。该读数不证明原厂组已删除。
+
+### 固定的 309 启动隔离 A/B 安装
+
+在仓库根目录运行。Python 3.10+、SDK RISC-V 工具、原版 OpenOCD、
+hisiflash、原厂签名 RAM 加载器及已有封存目录均须与绑定信息一致。
+`python3 -IB tools/ws63_audio/hi3372_peer/boot_ab.py plan` 仅离线重算。
+`freeze` 在 hi3372-boot-ab-20261228 下一次写入 pair.json 和 armed.sha256，
+限定 A 正常、B 仅去三项的顺序及写入内容。不能覆盖已有动作。
+
+以下命令只供已确认独占和故障隔离的首轮操作，不得用作重跑步骤。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+python3 -IB "$p/boot_ab.py" preimage-a
+python3 -IB "$p/boot_ab.py" install-a
+python3 -IB "$p/boot_ab.py" check-a
+bash "$p/boot_ab_restore.sh"
+python3 -IB "$p/boot_ab_restore.py" receipt
+```
+
+preimage 仅在 309 上通过 AP1 双读 0x19a000 字节。install 使用 nRESET
+和对应 UART，写入 309 的 [0x230000,0x3c7000)，等待独立测试启动的广播撤销，
+再完整读回含三个保护扇区的范围。check 只重放镜像、UART 和读回回执。
+boot_ab_restore.sh 仅将方格从已经隔离的双段故障状态切回 MEMBER_EVENTS，
+芯片复位进入 P2 RAM loader，确认当前完整前像，写入 [0x2d000,0x155000)，
+复读并在同一会话引导，receipt 离线核实记录。此处的 P2 B4 是下载工具的
+读回命令，与无线更新无关。用另一入口独立确认空闲状态后才可测媒体。
+B 的 preimage-b、install-b、check-b 额外要求 A 新链清退和仪器恢复。
+不重写引导器、校准区或安全存储，不操作其他探针。

@@ -4,6 +4,7 @@ Uses the existing AP1, nRESET, UART and package transports. Read the previous
 span plus two pages twice. Write one further page and check the guard page.
 """
 import argparse
+from dataclasses import dataclass
 import fcntl
 import json
 import os
@@ -110,11 +111,30 @@ def binding():
     return sha(data)
 
 
-def ap1_spec(step,bound,nonce):
+@dataclass(frozen=True)
+class Readback:
+    """One bounded 309 AP1 projection, including all trailing guard sectors."""
+    trial: Path
+    tag: str
+    span: int
+    before: str
+    after: str
+    previous_length: int
+    previous_sha: str
+
+
+def _target():
+    return Readback(TRIAL,'RETAIN',SPAN,BEFORE,WHOLE,old.TOTAL,old.TIMING.WHOLE)
+
+
+def ap1_spec(step,bound,nonce,*,target=None):
+    target = target or _target()
+    check(target.tag in ('RETAIN','BOOT_A','BOOT_B') and
+          target.span in (SPAN,old.SPAN),'unexpected AP1 target')
     check(step in STEPS and re.fullmatch('[a-f0-9]{64}',bound)
           and re.fullmatch('[a-f0-9]{32}',nonce),'invalid stage')
-    out = TRIAL/step
-    tag = f'RETAIN_{STEPS.index(step)}_AP1={bound}-{nonce}'
+    out = target.trial/step
+    tag = f'{target.tag}_{STEPS.index(step)}_AP1={bound}-{nonce}'
     ref = old.TIMING.TRIAL/'readback309'
     cfg = read(ref/'readback.cfg','da94749ca9d33beeb8255ca7702e030124bef86867c67f75f607f339caf8ce0b').decode()
     cfg = cfg.replace(str(ref/'application.bin'),str(out/'application.bin')).replace(' 0x198000',' 0x19a000')
@@ -124,42 +144,46 @@ def ap1_spec(step,bound,nonce):
     return tag,[str(d.t.HS/'openocd'),'-s',str(d.t.HS),'-f',str(out/'readback.cfg')],cfg.encode()
 
 
-def proof(step,bound,nonce,expected,data,log,rc):
-    tag = ap1_spec(step,bound,nonce)[0]
+def proof(step,bound,nonce,expected,data,log,rc,*,target=None):
+    target = target or _target()
+    tag = ap1_spec(step,bound,nonce,target=target)[0]
     lines = log.decode(errors='replace').splitlines()
     events = [l for l in lines if l.startswith(('CODE_BEGIN=','CODE_END=','READBACK_FAILED='))
               or re.match('[A-Z0-9_]+_AP1=',l)]
     before = step!=STEPS[-1]
-    check(len(expected)==TOTAL and sha(expected)==(BEFORE if before else WHOLE),'unbound witness')
-    return dict(step=step,serial=SERIAL,trial=TRIAL.name,nonce=nonce,plan_sha256=bound,
+    check(len(expected)==TOTAL and sha(expected)==(target.before if before else target.after),'unbound witness')
+    return dict(step=step,serial=SERIAL,trial=target.trial.name,nonce=nonce,plan_sha256=bound,
                 scope=READ_SCOPE,bytes_read=len(data),openocd_exit=rc,log_sha256=sha(log),
-                application_sha256=sha(data[:SPAN]),sha256_read=sha(data),whole_range_matches=data==expected,
-                previous_verified_prefix=sha(data[:old.TOTAL])==old.TIMING.WHOLE,
-                guard_page_matches=data[SPAN:]==expected[SPAN:],guard_page=sha(data[SPAN:]),
+                application_sha256=sha(data[:target.span]),sha256_read=sha(data),whole_range_matches=data==expected,
+                previous_verified_prefix=sha(data[:target.previous_length])==target.previous_sha,
+                guard_page_matches=data[target.span:]==expected[target.span:],guard_page=sha(data[target.span:]),
                 observed_running=type(rc) is int and rc==0 and
                 events==['CODE_BEGIN=running',tag,'CODE_END=running'] and
                 lines.count('Dump image success!')==1 and b'READBACK_FAILED' not in log)
 
 
-def command_check(step,bound,expected,*,live=False):
-    out = TRIAL/step
+def command_check(step,bound,expected,*,live=False,target=None):
+    target = target or _target()
+    out = target.trial/step
+    check(step in STEPS and len(expected)==TOTAL and
+          sha(expected)==(target.after if step==STEPS[-1] else target.before),'wrong readback reference')
     if live:
         d.owner_guard()
         out.mkdir(mode=0o700)
         nonce = secrets.token_hex(16)
-        tag,cmd,cfg = ap1_spec(step,bound,nonce)
+        tag,cmd,cfg = ap1_spec(step,bound,nonce,target=target)
         actual = d.t.ap1_read_command(SERIAL,{'application':(SCOPE[0],TOTAL)},out,read_commands=('echo '+tag,))
         check((cmd,cfg)==(actual,read(out/'readback.cfg')),'unapproved AP1 batch')
         d.t.receipt(out/'command.json',cmd)
         with (out/'openocd.log').open('xb') as log:
             rc = subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,timeout=240).returncode
         raw = read(out/'application.bin') if (out/'application.bin').is_file() else b''
-        d.t.receipt(out/'result.json',proof(step,bound,nonce,expected,raw,read(out/'openocd.log'),rc))
+        d.t.receipt(out/'result.json',proof(step,bound,nonce,expected,raw,read(out/'openocd.log'),rc,target=target))
         d.owner_guard()
     result = json.loads(read(out/'result.json'))
-    _,cmd,cfg = ap1_spec(step,bound,result['nonce'])
+    _,cmd,cfg = ap1_spec(step,bound,result['nonce'],target=target)
     check(cfg==read(out/'readback.cfg') and cmd==json.loads(read(out/'command.json')),'stale AP1 command')
-    actual = proof(step,bound,result['nonce'],expected,read(out/'application.bin'),read(out/'openocd.log'),0)
+    actual = proof(step,bound,result['nonce'],expected,read(out/'application.bin'),read(out/'openocd.log'),0,target=target)
     check(canonical(result)==canonical(actual),'changed AP1 receipt')
     d.match(actual,bytes_read=TOTAL,whole_range_matches=True,guard_page_matches=True,
             observed_running=True,previous_verified_prefix=step!=STEPS[-1])
@@ -194,23 +218,27 @@ def transfer(bound,port):
 
 def check_flash(bound):
     out = TRIAL/'flash309'
+    flash_evidence(out,LENGTH,lambda port:transfer(bound,port))
+    boot = old.verify_boot(bound,t=PROFILE_MODULE)
+    check(read(TRIAL/'boot309'/f'{SERIAL}.uart.bin').count(
+        b'[AUDIOPCM] QUERY_RESTART version=1 node=2 windows=2 frames=300 step=4 parent_reuse=1 ')==1,
+        'wrong startup profile')
+    return boot
+
+
+def flash_evidence(out,length,expected):
     meta = json.loads(read(out/'metadata.json'))
-    d.match(meta,**transfer(bound,meta['flash'][2]),phase='finished',terminal=True,reset_exit=0,flash_exit=0)
+    d.match(meta,**expected(meta['flash'][2]),phase='finished',terminal=True,reset_exit=0,flash_exit=0)
     check(json.loads(read(out/'devices.json'))==d.rf.mapping(),'mapping')
     check([s for s in read(out/'reset.log').splitlines() if s.startswith(b'RESET_')]==
           [b'RESET_ASSERTED',b'RESET_RELEASED'],'wrong reset sequence')
     log = read(out/'flash.log')
     markers = (b'CRC verification passed',b'Found 2 partition(s)',
                b'loaderboot.bin @ 0x00000000 (31808 bytes) (LoaderBoot)',
-               f'ws63-audio-sign.bin @ 0x00230000 ({LENGTH} bytes)'.encode(),
+               f'ws63-audio-sign.bin @ 0x00230000 ({length} bytes)'.encode(),
                b'Flashing completed successfully!')
     check(log.count(b' @ 0x')==2 and all(log.count(m)==1 for m in markers) and
           sorted(markers,key=log.index)==list(markers),'flash receipt')
-    boot = old.verify_boot(bound,t=PROFILE_MODULE)
-    check(read(TRIAL/'boot309'/f'{SERIAL}.uart.bin').count(
-        b'[AUDIOPCM] QUERY_RESTART version=1 node=2 windows=2 frames=300 step=4 parent_reuse=1 ')==1,
-        'wrong startup profile')
-    return boot
 
 
 def finish(bound,before,after):
