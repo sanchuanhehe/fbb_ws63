@@ -26,3 +26,17 @@ python3 -B tools/ws63_audio/relay_idle/solo.py preview --sdk-sha "$REVIEWED_SDK_
 python3 -B tools/ws63_audio/relay_idle/solo.py review --sdk-sha "$REVIEWED_SDK_SHA"
 python3 -B tools/ws63_audio/relay_idle/solo.py evidence --sdk-sha "$REVIEWED_SDK_SHA"
 ```
+
+## G305 旧 DUE 的只读发现状态
+
+`discovery.py` 限 23121305，依赖固定 DUE 镜像、历史所有权归档、Python 3。
+从根目录用 `python3 -I -B tools/ws63_audio/relay_idle/discovery.py history`
+核历史，用 plan 生成读前计划。测试使用主机 Tcl，运行
+`python3 -B -m unittest discover -s tools/ws63_audio/relay_idle -p test_discovery.py`。
+
+capture-before 后跟独立核准的计划摘要，只用原 OpenOCD 经 AP1 读取
+固定项目，需探针独占和 running 首尾。结果在
+`artifacts/ws63-audio/relay-due-g305-discovery-before-20261228`，
+verify-before 可离线复核。仅在前置一致且另有真实停扫记录时才考虑
+plan-after、capture-after 和 verify-after。冲突返回 3 并保留现场。
+不发 UART、不复位、不停核、不烧录。观察成功不授予写入许可。
