@@ -4669,3 +4669,10 @@ A/B 实板入口保持封存。历史操作如需重放请取 ce34df6b4 的原�
 `failed_window=true, media_pass=false, reusable=false`，不代替正常清退证明。
 各子命令依赖原 RQ01 目录和上列工具环境，未准备实板时只跑
 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_retained_fault`。
+
+`python3 -IB tools/ws63_audio/hi3372_peer/rq01_ledger.py` 从相同故障回读的 49 个
+对象和 309 复位切片输出 JSON。分别审查四点排程、两向实际源和退休、组删除
+与尾部归还。不访问设备。保留原 `rq01_fault.py review` 的失败。
+前者与后者应分别复现 `hi3372-restart-queue-result-20261228/` 中 ledger.json 和
+joint.json。需要原开发树中的冻结原件。测试使用
+`PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_rq01_ledger test_retained_fault test_retained_schedule test_restart_queue test_rq01_result`。
