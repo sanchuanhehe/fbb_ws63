@@ -118,6 +118,19 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
             (uint16_t)(d?p->budget.wire.second_pdu:p->budget.wire.first_pdu),request.layout[d],&p->frame_extent[d]);
         if(r!=AUDIO_OK){error.stage=AUDIO_BUSINESS_BUDGET_STORAGE;error.direction=(uint8_t)d;}
     }
+#ifdef WS63_AUDIO_PCM_PSK4M
+    /* SERVICE reached both checked fragment layouts. A missing timing
+     * bound or missed deadline still leaves the local BODY size known.
+     * Use only this normalized TX request and its clamped DATA ceiling.
+     * Failed budget outputs and unmeasured leases remain unavailable. */
+    if(error.stage==AUDIO_BUSINESS_BUDGET_SERVICE && (r==AUDIO_E_BUSY || r==AUDIO_E_TIMEOUT) &&
+       mode->kind==AUDIO_WS63_RADIO_PSK4M_MCS10 && in->tx_body_input) {
+        uint32_t bytes=q->business->direction[0].period[q->period_index[0]].sdu_bytes;
+        uint16_t limit=p->fragment_data_limit[in->first_direction];
+        if((bytes<limit?bytes:limit)+AUDIO_IOB_PERIODIC_BODY_HEAD>in->tx_maximum_sdu)
+            p->current->decisions[index].reasons|=1u<<AUDIO_ADMIT_RESOURCE;
+    }
+#endif
     audio_admit_reason decision=rejected(r,error.stage);
     audio_result lease_result=AUDIO_E_STATE;
     audio_iob_tx_lease_budget lease={.submit_result=AUDIO_E_STATE};

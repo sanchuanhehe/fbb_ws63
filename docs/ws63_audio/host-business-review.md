@@ -235,3 +235,23 @@ done
 `artifacts/ws63-audio/relay-idle-auto-budget-20261228/` 清单
 `953ddca0ae3b5ec775220813eac814085e96b878ebdf1558914ae413604eb045`，
 independent/ 保留原评审输入与独立复算脚本。未刷写、未证实动态安装或高格式实测。
+
+### 2026-12-28 服务时限和本地输入上限同时失败
+
+接续 f589823b5 的成功测算分支。165b8ab68 上即使两个分片布局已通过校验，
+出现时限未知或超期时仍会先从 SERVICE 返回，遗漏已知的本地输入短缺。
+4 MHz MCS10 的显式周期 BODY 评审现在同时保留 RESOURCE。用逻辑方向 0
+的本地 SDU 字节数和该端对应的无线方向 DATA 上限取小值，再加周期 BODY 头。
+640 B 分成两个 320 B 数据段时，逐次输入上限按 323 B 核对。
+对端更大的输入不算本地短缺。未通过布局、时隙或存储校验的早退不引用计算结果。
+
+原 SERVICE 原因和主决定保持不变。没测得的租约仍未知，不推断实际池已满。
+此改动只补拒绝原因，不选中候选，不切换、不授予执行权限。未改方格 G／309 T。
+
+GCC Debug 全部 1924 项、Clang 开启 AUDIO_SANITIZERS 的上述
+`^host_owned_radio_(review|frame_layout)_` 5 项通过。Clang 首个过滤式未命中，
+该次不计。原 planner 跑新增断言会失败。独立 C 和 Python 对照 64 项中，
+32 项仅增加 RESOURCE，其余 32 项保持相同。未开 PSK4M 的预处理结果相同。
+`artifacts/ws63-audio/4mhz-service-input-20261228/` 的 README.md 含重放命令，
+SHA256SUMS 摘要 `eb7663aa81c4847192995fe21bd8fe3b7d1a48c06e995a6e56467a284b731ede`。
+本节只验证主机，不改写已封存 DUE 的四行评审，未验证高格式空口、SDK 或运行切换。

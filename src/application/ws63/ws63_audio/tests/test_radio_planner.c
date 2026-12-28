@@ -159,6 +159,64 @@ static void rejected_service(audio_iob_service_reason reason,unsigned sdu)
         !r->quote.proofs && !record->selected && !record->execution_authorized);
     ++input.snapshot.configuration_epoch;
 }
+/* Check a known local input shortage even when SERVICE cannot finish.
+ * A 640 B SDU in two fragments still needs only 323 B per local input. */
+static void service_input_limit(unsigned role)
+{
+    for(unsigned profile=0;profile<3;profile++) {
+        stereo_request(role);
+        input.limits.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;
+        business.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+        if(profile) {
+            input.accepted.first_sdu=input.accepted.second_sdu=320;
+            input.accepted.first_pdu=input.accepted.second_pdu=327;
+            input.accepted.first_max_time=input.accepted.second_max_time=4;
+            input.accepted.event_interval=8;
+        }
+        for(unsigned d=0;d<2;d++) {
+            input.frame_layout[d]=(audio_iob_periodic_layout){1,1,1,4};
+            audio_business_direction *b=&business.direction[d];
+            b->playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+            if(profile) {
+                b->channels=1;b->valid_bits=16;b->period_us[0]=b->preferred_period_us=10000;
+                b->sample_rate_hz=profile==2 && !d?32000u:16000u;
+            }
+        }
+        unsigned needed=profile?323u:1443u;
+        for(unsigned i=0;i<3;i++) {
+            input.tx_body_input=(uint8_t)(i!=2);
+            input.tx_maximum_sdu=(uint16_t)(needed-(i!=1));
+            run();++input.snapshot.configuration_epoch;
+            const ws63_radio_review_record *r=&state.records[i];
+            const ws63_radio_review_row *v=&r->rows[1];
+            assert(!v->feasible && v->error.stage==AUDIO_BUSINESS_BUDGET_SERVICE &&
+                v->error.service.reason==AUDIO_SERVICE_TIMING_UNKNOWN && v->decision==AUDIO_ADMIT_UNKNOWN);
+            assert(v->lease_result==AUDIO_E_STATE && v->rx_lease_result==AUDIO_E_STATE &&
+                !v->quote.proofs && !r->execution_authorized && !r->selected);
+            assert(!!(r->decisions[1].reasons&(1u<<AUDIO_ADMIT_RESOURCE))==(i==0));
+            assert(!(r->decisions[0].reasons&(1u<<AUDIO_ADMIT_RESOURCE)));
+        }
+        input.tx_body_input=1;
+        if(!profile) {
+            input.tx_maximum_sdu=1440;
+            for(unsigned d=0;d<2;d++) {
+                input.source[d].timing_specified=AUDIO_SERVICE_RX_ALL;
+                input.source[d].delivery_response_us=AUDIO_WS63_PERIODIC_RESPONSE_US;
+                input.source[d].consume_response_us=AUDIO_WS63_PERIODIC_CONSUME_US;
+                input.source[d].clock_error_us=AUDIO_WS63_PERIODIC_CLOCK_US;
+            }
+            rejected_service(AUDIO_SERVICE_PLAYOUT,0);
+            assert(state.records[3].decisions[1].reasons&(1u<<AUDIO_ADMIT_RESOURCE));
+        } else if(profile==1) {
+            /* The other direction needs 323 B. This local 160 B SDU fits. */
+            business.direction[0].sample_rate_hz=8000;
+            input.tx_maximum_sdu=163;
+            run();
+            assert(state.records[3].rows[1].error.stage==AUDIO_BUSINESS_BUDGET_SERVICE &&
+                !(state.records[3].decisions[1].reasons&(1u<<AUDIO_ADMIT_RESOURCE)));
+        }
+    }
+}
 static void native_batch_scope(unsigned role)
 {
     /* Synthetic post-reservation input. Preserve both opportunities for
@@ -746,6 +804,7 @@ int main(int argc,char **argv)
     for(unsigned role=0;role<2;role++) {
         strict_receiver(role);stereo_receive_budget(role);native_batch_scope(role);native_body_alternatives(role);
         native_ceiling(role);native_input_limit(role);native_slot_ceiling(role);native_batch_resources(role);
+        service_input_limit(role);
     }
     setup(1);business.required_bandwidth_mhz=4;
     business.direction[0].sample_rate_hz=16000;business.direction[0].valid_bits=16;
