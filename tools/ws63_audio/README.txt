@@ -10952,3 +10952,13 @@ boot-tasks-link-audit.json 校验 ELF 中实际 g_app_tasks 和共享初始化�
 B 的后台任务实现仍须可链接，但从启动表删除。仅凭 ELF 或 API 返回不能判
 运行隔离。回归使用 PYTHONPATH=tools/ws63_audio python3 -B -m unittest
 test_device_server_evidence test_startup。
+
+309 启动隔离 ELF 和 Host 身份
+-----------------------------
+boot_task_309.py 依赖 build_audio.py 同版 SDK 的 nm、GDB 与 readelf。
+在仓库根目录用 PYTHONPATH=tools/ws63_audio python3 -B -m unittest
+test_boot_task_309 test_startup 复测。linked(构建目录) 复算启动表、IRQ
+分派槽和 TaskCB 布局，pair_table(a,b) 对比两个产物。review(profile,uart,words)
+接收单次复位后的 UART 切片和同一时刻的 88 个 32 位公开字，逐个按
+函数入口、运行任务号及优先级核对。三项返回独立证据，不操作板或采集 IQ。
+两个头指针相同不保证快照一致。实装和暂停期间的读数由运行工具单独验证。

@@ -13366,3 +13366,24 @@ ICB 额度 16。能确认任务侧已隔离。未获 G 原生调度删除回执�
 79 个文件，清单 SHA-256 3a5065e30f04f7389ce974c06fda0896975a1369b4f28b7ef5664a704a84f981。
 `isolation.json` SHA-256 c5ac4a54cc74ba44f762858c33a4e04122cd261371f3a8df78c2229c2b07b50a。
 按 hi3372_peer/README.md 离线复验。未启动 PCM、未采 IQ。
+
+### 309 启动隔离的静态门槛
+
+按 execution-plan.txt 的 2026-12-28 修订，复核四套 309 旧产物
+（bmic-input、bmic-timing、same-member、retained-start）。四套均含三项启动
+入口。前三轮出现初始化记录，未由此推知 Wi-Fi 业务、雷达发射或射频抢占。
+
+A 和 B 均从 bfb0a6b8444950409d0af03375136db0a8437dd4 构建，复用
+BMIC_TIMING 的单 START 参数，B 仅多 --sle-only-boot。原构建拒绝记录保留在
+`artifacts/ws63-audio/hi3372-boot-ab-20261228/build-b.log`。同目录
+paired-source、paired-{a,b}.log、prior-boot.json、elf-comparison.json 可复核。
+生成物目录 `build-fangge-media-309-paired-boot-{a,b}-20261228`。
+A 签名 73f3d35454904ba5d8bc02736a8da4a7ebee23415c4ab7e325c03a47c40f484c，
+B 签名 d94dc970fa16c7c607cee5aae222bf6cdc7f4bbcdbbd91f4e61a67d01351d3d4。
+
+两组 SDK 构建成功，分别核对 47 项响应端链接检查。10 项与 7 项启动表按
+符号、栈和优先级核对。B 去掉 wifi_host_task、radar_driver_task、
+radar_feature_task 三项，保留共用初始化、GLE 中断入口与分派槽。
+schedule_loop 和 gle_isr 的实际入口均移动了 80 B，不能复用 A 的地址或
+301/305 的任务编号。工具 13 项主机测试通过。此处仅记录静态结果。
+烧录、实际任务与 IRQ、空口、媒体及清退各自独立判定。
