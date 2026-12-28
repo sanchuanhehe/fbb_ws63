@@ -177,6 +177,19 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
                 !rx_lease->periodic.fits || !rx_lease->public_rx.fits))decision=AUDIO_ADMIT_RESOURCE;
             else if(rx_lease_result!=AUDIO_OK && rx_lease_result!=AUDIO_E_BUSY)decision=AUDIO_ADMIT_MALFORMED;
         }
+#ifdef WS63_AUDIO_PCM_PSK4M
+        /* Multi-SDU 4 MHz BODY reviews still have an exact local input
+         * requirement and may have complete lease measurements. Preserve
+         * known shortages in the per-PHY mask without replacing NATIVE or
+         * interpreting missing lease evidence as an exhausted pool. */
+        if(decision==AUDIO_ADMIT_NATIVE && mode->kind==AUDIO_WS63_RADIO_PSK4M_MCS10 &&
+           in->tx_body_input && (input_bytes>in->tx_maximum_sdu ||
+            (lease_result==AUDIO_OK && (!lease.native.fits || !lease.public_tx.fits ||
+                lease.submit_result==AUDIO_E_RESOURCE)) ||
+            (rx_lease_result==AUDIO_OK && (!rx_lease->native.fits ||
+                !rx_lease->periodic.fits || !rx_lease->public_rx.fits))))
+            p->current->decisions[index].reasons|=1u<<AUDIO_ADMIT_RESOURCE;
+#endif
         /* Existing accepted PHY/configuration is the ONLY known peer scope. */
         if(decision==AUDIO_ADMIT_UNKNOWN && (!peer_phy(a,mode) ||
            b->wire.first_sdu!=a->first_sdu || b->wire.second_sdu!=a->second_sdu ||

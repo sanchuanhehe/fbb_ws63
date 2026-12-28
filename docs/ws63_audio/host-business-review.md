@@ -203,3 +203,35 @@ A8/R6、10 ms 组及父占用作为对照条件。原实板使用单声道，以
 host.sh、两份完整日志与 *-selected。Clang ASan/UBSan 主机 1822/1822、
 1823/1823，通过包括公共示例 f17a476ac 和本次预算断言。
 没有新板测、参数安装、自动切换或高格式能力发布。
+
+## 2026-12-28 4 MHz 双 SDU 模式的独立资源拒因
+
+基点 b305a60fc。ws63_radio_candidate_query 对业务预算成立、原生执行尚不支持的
+MCS10 软件 BODY 组合，保留 NATIVE 为首拒因。同时累计本地 TX 实际输入超限、
+已知的 TX 队列／额度或 RX 持有容量不足，复用 RESOURCE 位 0x100。
+未知持有时间不会被当作池已耗尽。位图是同一 PHY 所审查的候选集合，
+不能推出这一 PHY 所有配置均有相同短缺。没有增加资源、放宽准入或授权切换。
+
+主机条件模型为每方向 48 kHz、24 bit、双声道，5 ms 生成，
+10 ms 组各两份。按这个候选的明确字段配置，DATA 1440、BODY 1443、
+含 MIC 的 PDU 1447、PHY 数据 1451 B。这里的 BODY 归属不外推至方格单播。
+本地 1440 B 上限不足，不能只按 PCM 长度判定。理想 TX 退休测试的原生资源峰值
+4/2，60 ms 公开持有模型的接收峰值 13/12。另测反向和非对称、恰好等于上限、
+租约未知、较短持有及 PHY 提前拒绝。数值为输入假设及计算值，尚无实板上界。
+
+从仓库根目录用独立临时目录复现正式 C 测试。
+
+```sh
+for pool in OFF ON; do
+  d=$(mktemp -d)
+  cmake -S src/application/ws63/ws63_audio -B "$d" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DAUDIO_POOL_1440="$pool"
+  cmake --build "$d" --target test_radio_planner_base test_radio_planner_psk test_radio_planner_vendor
+  ctest --test-dir "$d" -R '^host_owned_radio_(review|frame_layout)_' --output-on-failure
+done
+```
+
+两种池各 5/5 通过。独立 Clang ASan/UBSan 复算 312 组，104 组只多 RESOURCE，
+其余 208 组不变，旧程序在新增断言上会失败。两端 DUE 原始 4 行重放一致。
+`artifacts/ws63-audio/relay-idle-auto-budget-20261228/` 清单
+`953ddca0ae3b5ec775220813eac814085e96b878ebdf1558914ae413604eb045`，
+independent/ 保留原评审输入与独立复算脚本。未刷写、未证实动态安装或高格式实测。

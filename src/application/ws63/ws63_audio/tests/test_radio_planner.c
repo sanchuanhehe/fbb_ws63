@@ -84,6 +84,60 @@ static void stereo_request(unsigned role)
         business.direction[d].playout_target_us=10000;
     }
 }
+/* A 4 MHz two-SDU BODY quote keeps the native refusal and the
+ * independent local resource findings for this same review. */
+static void native_batch_resources(unsigned role)
+{
+    const unsigned resource=1u<<AUDIO_ADMIT_RESOURCE;
+    for(unsigned large=0;large<3;large++) {
+        stereo_request(role);
+        input.accepted.anchor_delay_us=5500;input.accepted.reference_delay_us=6500;
+        input.limits.buffer_bytes=1451;input.limits.max_sdu=1440;input.limits.max_pdu=1447;
+        input.limits.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;
+        input.tx_body_input=1;business.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+        for(unsigned d=0;d<2;d++) {
+            input.frame_layout[d]=(audio_iob_periodic_layout){1,1,1,4};
+            business.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+            if(d!=large && large<2) {
+                business.direction[d].channels=1;
+                if(role==d)input.accepted.first_sdu=720;else input.accepted.second_sdu=720;
+            }
+            input.source[d]=(audio_iob_business_source){
+                .ready_phase_us=AUDIO_WS63_PERIODIC_READY_PHASE_US,.jitter_us=AUDIO_WS63_PERIODIC_READY_JITTER_US,
+                .submit_us=500,.host_us=2000,.clock_error_us=250,.producer_cutoff_us=-1000,
+                .delivery_response_us=2000,.consume_response_us=1000,.timing_specified=AUDIO_SERVICE_RX_ALL,
+                .complete_before_delivery=1};
+        }
+        for(unsigned i=0;i<4;i++,++input.snapshot.configuration_epoch) {
+            input.tx_maximum_sdu=(uint16_t)(i?1443:1442);
+            if(i==2) {
+                input.tx_lease.known=AUDIO_TX_LEASE_ALL; /* declared ideal retirement */
+                input.tx_lease.submit=(audio_submit_credit){17,2,0};
+            } else if(i==3) {
+                input.tx_lease.known=0;
+                input.rx_lease=(audio_iob_rx_lease_policy){.records_per_event=1,.native_hold_us=500,
+                    .periodic_release_us=2000,.public_hold_us=60000,.native_capacity=12,
+                    .periodic_capacity=12,.public_capacity=12,.known=AUDIO_RX_LEASE_ALL};
+            }
+            run();
+            const ws63_radio_review_record *record=&state.records[i];
+            const ws63_radio_review_row *v=&record->rows[1];
+            assert(v->feasible==1 && v->events==2 && v->decision==AUDIO_ADMIT_NATIVE &&
+                (record->decisions[1].reasons&(1u<<AUDIO_ADMIT_NATIVE)) &&
+                v->frame_extent[role].body_bytes==(large==1?723u:1443u) &&
+                v->frame_extent[1u-role].body_bytes==(large==0?723u:1443u));
+            if(i==2)assert(v->lease_result==AUDIO_OK && v->lease.native.peak_units==4 &&
+                !v->lease.native.fits && v->lease.public_tx.fits && v->lease.submit_result==AUDIO_E_RESOURCE);
+            else assert(v->lease_result==AUDIO_E_BUSY);
+            if(i==3)assert(v->rx_lease_result==AUDIO_OK && v->rx_lease.public_rx.peak_units==13 &&
+                v->rx_lease.native.fits && v->rx_lease.periodic.fits && !v->rx_lease.public_rx.fits);
+            else assert(v->rx_lease_result==AUDIO_E_BUSY);
+            assert(!!(record->decisions[1].reasons&resource)==(i>1 || (!i && large!=1)));
+            assert(!(record->decisions[0].reasons&resource) && !record->selected &&
+                   !record->execution_authorized && !v->quote.proofs);
+        }
+    }
+}
 static void rejected_service(audio_iob_service_reason reason,unsigned sdu)
 {
     assert(state.used<WS63_RADIO_REVIEWS);
@@ -691,7 +745,7 @@ int main(int argc,char **argv)
         r->decision==AUDIO_ADMIT_NATIVE && !state.records[1].selected && !state.records[1].execution_authorized);
     for(unsigned role=0;role<2;role++) {
         strict_receiver(role);stereo_receive_budget(role);native_batch_scope(role);native_body_alternatives(role);
-        native_ceiling(role);native_input_limit(role);native_slot_ceiling(role);
+        native_ceiling(role);native_input_limit(role);native_slot_ceiling(role);native_batch_resources(role);
     }
     setup(1);business.required_bandwidth_mhz=4;
     business.direction[0].sample_rate_hz=16000;business.direction[0].valid_bits=16;
