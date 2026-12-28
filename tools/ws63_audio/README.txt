@@ -11017,3 +11017,14 @@ A 的全组合复算保留原始六处歧义上限失败。B 的原始 prefix bi
     ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir "$tmp" -R 'vendor_turn|vendor_first_flush|query_restart_retire|vendor_tx_(pd|retire)' --output-on-failure
   RX_TURN and RX_TURN_BLOCK are retirement-only UART evidence. See hi3372-interop.md
   for fields, scope and limits. No RF measurement or new media acceptance is implied.
+
+309 原厂互通的 FT2 P0 隔离构建
+  使用与 --vendor-turn 相同的完整受保护 T 端命令，追加
+  --pcm-retired-output-pacing --vendor-ft2-p0。依赖现有 SDK Python、交叉工具链
+  和匹配库。只构建、签名及检查 ELF，不连接或写入设备。候选名必须未使用。
+  输入限定 309 T 且对端为方格 G 的两段重启配置。保留 FT1 父链，FT2 子链
+  使用双向 2 MHz QPSK MCS6、Polar 3/4、导频 4:1、单次机会，禁止混用
+  4 MHz BODY 开关。manifest.json 中 vendor_ft2_profile 记录完整预约条件。
+  在工具目录运行 python3 -B -m unittest test_tx_mcs_evidence test_periodic_body_psk4m。
+  tx_mcs_evidence.linked(build) 只核原厂写入钩子和最终 ELF。
+  TX_PHY 与独立 PD 记录均须匹配。没有完整 envelope 时不得据此判空口生效。

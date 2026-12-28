@@ -345,8 +345,24 @@ def body_restart_policy(build):
     return v
 
 
+VENDOR_FT2_P0=dict(version=1,frame=1,bandwidth=1,pilot=0,mcs=6,pdu=327,mic=4,flush=1,
+                   bn=1,slots=[11,11],residual_us=223)
+
+
 def tx_mcs_policy(build):
     v=build.get('pcm_tx_mcs_version',0)
+    if 'vendor_ft2_p0' in build or 'vendor_ft2_profile' in build:
+        import json
+        row=build.get('vendor_ft2_profile')
+        if (json.dumps(row,sort_keys=True)!=json.dumps(VENDOR_FT2_P0,sort_keys=True) or
+            any(build.get(k) is not True for k in ('vendor_ft2_p0','pcm_secure_experiment','query_vendor_install',
+                'query_native_auth','query_media','query_native_open')) or
+            any(type(build.get(k)) is not int or build[k]!=n for k,n in dict(
+                vendor_turn_version=1,vendor_bmic_input_version=1,pcm_tx_mcs_version=1,control_node=2,
+                query_restart_version=1,pcm_retired_output_pacing_version=1,radio_review_catalog_version=3,
+                pcm_body_transport_version=0,pcm_body_psk4m_version=0,pcm_body_restart_version=0).items())):
+            raise ValueError('invalid paired stock FT2 P0 PHY receipt')
+        return v
     if type(v) is not int or v not in (0,1) or v and (
         build.get('pcm_body_psk4m_version')!=1 or build.get('pcm_secure_experiment') is not True or
         build.get('pcm_body_restart_version')!=1 or build.get('pcm_tx_envelope_version')!=1):

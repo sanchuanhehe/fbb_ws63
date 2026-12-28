@@ -35,20 +35,23 @@ def linked(build):
 
 def observation(data,manifest,envelope):
     revision=tx_mcs_policy(manifest)
+    stock=manifest.get('vendor_ft2_p0') is True
+    expected=10 if stock else 11 if revision else 2
+    mask=63 if stock else 15
     phy=_row(data,'TX_PHY','version generation checked applied faults before after irq','PCM')
     ledger=_row(data,'TX_LEDGER','generation programmed','PCM')
     checks={'envelope_complete':envelope.get('observation_pass') is True,
             'ledger':ledger is not None,'record':False,'descriptor':False}
     captures=envelope.get('captures',{})
     try:
-        pd=bytes.fromhex(captures['5']);assert len(pd)==28
-        checks['descriptor']=(pd[18]&15)==(11 if revision else 2)
+        pd=bytes.fromhex(captures['5'])
+        checks['descriptor']=len(pd)==28 and (pd[18]&mask)==expected
     except (KeyError,TypeError,ValueError,AssertionError):pass
     if revision:
         checks['record']=bool(phy and ledger and phy['version']==1 and phy['generation']==ledger['generation'] and
             phy['checked']>0 and phy['applied']>=ledger['programmed']>0 and phy['faults']==phy['irq']==0 and
             0<=phy['before']<=255 and 0<=phy['after']<=255 and
-            phy.get('scope')=='owned-construction-not-RF' and (phy['before']&15)==2 and (phy['after']&15)==11 and
+            phy.get('scope')=='owned-construction-not-RF' and (phy['before']&mask)==2 and (phy['after']&mask)==expected and
             (phy['before']&240)==(phy['after']&240))
     else:
         checks['record']=phy is None and b'[AUDIOPCM] TX_PHY ' not in data

@@ -21,7 +21,7 @@ from startup import linked_boot_tasks,linked_startup
 from audit_timer import owned_timer_edges
 from rx_event_evidence import native_event_fence_link,linked_rx_events,linked_rx_copy
 from tx_drain_evidence import linked as linked_tx_drain
-from pcm_profile import BODY_SUSTAINED_DURATION_MS,EVENT_PROFILES,service_timing_policy,service_duration_ms
+from pcm_profile import BODY_SUSTAINED_DURATION_MS,EVENT_PROFILES,VENDOR_FT2_P0,service_timing_policy,service_duration_ms
 from pcm_profile import RX_RESERVE_IRQ_VERSION,RX_ENTRY_IRQ_VERSION,check_rx_reserve_irq_image
 
 
@@ -1342,6 +1342,8 @@ def validate_vendor_install(parser, args):
                         profile['vendor_turn'] = True
                         if getattr(args, 'pcm_retired_output_pacing', False):
                             profile['pcm_retired_output_pacing'] = True
+                            if getattr(args, 'vendor_ft2_p0', False):
+                                profile['vendor_ft2_p0'] = True
                 elif getattr(args, 'vendor_flush_first', False):
                     profile['vendor_flush_first'] = True
                     # One bounded encrypted 309 T profile. This cannot enable
@@ -1501,6 +1503,8 @@ def main():
                    help='one retained member, two 300-frame windows on the protected 309 follower')
     p.add_argument('--vendor-turn',action='store_true',
                    help='observe RX/end and first TX flush on the retained protected 309 follower only')
+    p.add_argument('--vendor-ft2-p0',action='store_true',
+                   help='protected TURN follower only: FT2 2 MHz MCS6 pilot 4:1, one opportunity and flush period 1')
     p.add_argument('--vendor-rx-guard',action='store_true',
                    help='observe public T gate fields around retained native RX edges on protected AC2')
     p.add_argument('--parent-protection-probe',action='store_true',
@@ -1707,6 +1711,9 @@ def main():
     if a.vendor_turn and not (a.query_restart and a.vendor_rxpd_window and a.vendor_rx_guard
                               and not a.sle_only_boot and not a.pcm_1440_session):
         p.error('--vendor-turn needs the normal protected --query-restart RXPD and TX observations')
+    if a.vendor_ft2_p0 and not (a.query_vendor_install and a.vendor_turn and a.vendor_bmic_input and
+                               a.pcm_retired_output_pacing and not a.pcm_tx_mcs):
+        p.error('--vendor-ft2-p0 requires the paced protected TURN follower and its own per-PDU check')
     if a.vendor_flush_first and not (a.vendor_bmic_input and a.vendor_tx_pd and a.vendor_tx_retire):
         p.error('--vendor-flush-first requires the protected --vendor-bmic-input TX retirement trace')
     if a.vendor_bmic_input and not (a.vendor_rx_guard and a.vendor_ac2 and a.pcm_secure and
@@ -2264,7 +2271,7 @@ def main():
     if a.service_properties and not a.service_db: p.error('--service-properties requires --service-db')
     native_config=not a.repair_probe or a.native_config_audit
     overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config,
-                    parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source,tx_mcs=a.pcm_tx_mcs,period_cost=a.native_period_cost,acb_timeout=a.native_acb_timeout,
+                    parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source,tx_mcs=a.pcm_tx_mcs or a.vendor_ft2_p0,period_cost=a.native_period_cost,acb_timeout=a.native_acb_timeout,
                     vendor_b0_tx_length=a.vendor_b0_tx_length,query_media=a.query_media,vendor_turn=a.vendor_turn)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
     if a.vendor_ac1 or a.vendor_ac2 or a.pcm_gfsk2m_ac1:
@@ -2326,7 +2333,8 @@ def main():
     env['WS63_AUDIO_PCM_RX_CHECKED_COPY']=str(int(a.pcm_rx_checked_copy))
     env['WS63_AUDIO_PCM_RX_HANDOFF_COPY']=str(int(a.pcm_rx_handoff_copy))
     env['WS63_AUDIO_PCM_TX_CHECKED_COPY']=str(int(a.pcm_tx_checked_copy))
-    env['WS63_AUDIO_PCM_TX_MCS_FROM_SED']=str(int(a.pcm_tx_mcs))
+    env['WS63_AUDIO_VENDOR_FT2_P0']=str(int(a.vendor_ft2_p0))
+    env['WS63_AUDIO_PCM_TX_MCS_FROM_SED']=str(int(a.pcm_tx_mcs or a.vendor_ft2_p0))
     env['WS63_AUDIO_PCM_FAULT_LIVE']=str(int(a.pcm_fault_live))
     env['WS63_AUDIO_NATIVE_EVENT_SOURCE']=str(int(a.native_event_source))
     env['WS63_AUDIO_NATIVE_PREP_SRAM']=str(int(a.native_prepare_sram))
@@ -2928,6 +2936,7 @@ def main():
     if a.service_channel:
         linked_open_lead(raw.read_bytes(),a.iob_open_lead_events or 40)
         expected_profile=((b'ws63-pcm-psk4m-body-periodic-v1-secure-experimental' if a.pcm_body_psk4m else b'ws63-pcm-gfsk1m-body-periodic-v1-secure-experimental' if a.pcm_secure else b'ws63-pcm-gfsk1m-body-periodic-v1-plain-experimental') if a.pcm_body_periodic else EVENT_PROFILES[a.pcm_1440_event_margin][0].encode() if a.pcm_1440_session else
+            b'ws63-pcm-ft2-2m-mcs6-p0-v1-secure-experimental' if a.vendor_ft2_p0 else
             b'ws63-pcm-gfsk2m-v1-secure-diagnostic' if a.pcm_gfsk2m else
             b'ws63-pcm-psk4m-mcs10-v5-experimental' if a.pcm_psk4m else b'ws63-pcm-gfsk1m-v4-secure-experimental' if a.pcm_secure else b'ws63-pcm-gfsk1m-v3-switch-experimental' if a.pcm_period_switch else
             b'ws63-pcm-gfsk1m-v2-experimental' if a.pcm_20ms_experiment else b'ws63-pcm-gfsk1m-v1')
@@ -3434,7 +3443,7 @@ def main():
             vendor_turn=a.vendor_turn),indent=2)+'\n')
         plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
         if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
-        required_airtime='audio_iob_psk2_airtime' if a.pcm_psk4m else 'audio_iob_gfsk_airtime'
+        required_airtime='audio_iob_psk2_airtime' if a.pcm_psk4m or a.vendor_ft2_p0 else 'audio_iob_gfsk_airtime'
         if not any(line.endswith(' '+required_airtime) and ' T ' in line for line in nm.splitlines()):
             raise RuntimeError('selected standard airtime calculator not linked: '+required_airtime)
         (out/'iob-plan-link.json').write_text(json.dumps({
@@ -3585,7 +3594,7 @@ def main():
         'native_rx_custody_version':int(a.pcm_session and a.service_channel),
         'acquisition_normalization_version':2 if a.service_channel else 0,
         'radio_business_review_version':review_version if a.service_channel else 0,
-        'radio_review_catalog_version':2 if a.query_vendor_context or a.pcm_gfsk2m else 1,
+        'radio_review_catalog_version':3 if a.vendor_ft2_p0 else 2 if a.query_vendor_context or a.pcm_gfsk2m else 1,
         'radio_native_review_version':(2 if a.pcm_body_periodic else 1) if a.service_channel else 0,
         **({'pcm_gfsk2m_version':1} if a.pcm_gfsk2m else {}),
         **({'pcm_gfsk2m_ac1_version':1} if a.pcm_gfsk2m_ac1 else {}),
@@ -3646,6 +3655,7 @@ def main():
         **({'vendor_query_rx_map_version':1} if a.vendor_bmic_input else {}),
         **({'vendor_flush_first_version':1} if a.vendor_flush_first else {}),
         **({'vendor_turn_version':1} if a.vendor_turn else {}),
+        **({'vendor_ft2_p0':True,'vendor_ft2_profile':VENDOR_FT2_P0} if a.vendor_ft2_p0 else {}),
         **({'vendor_ccm_selector_version':2, 'vendor_slot_trace_version':1} if a.vendor_ccm_selector else {}),
         **({'vendor_rx_guard_version':1,'vendor_rx_label_version':1} if a.vendor_rx_guard else {}),
         **({'vendor_receipt_version':1,'vendor_receipt_long_version':1,
@@ -3755,7 +3765,7 @@ def main():
         'pcm_tx_acceptance_audit':media_session,
         'native_tx_window_counter_version':1 if media_session else 0,
         'pcm_tx_checked_copy_experiment':a.pcm_tx_checked_copy,
-        'pcm_tx_mcs_version':int(a.pcm_tx_mcs),
+        'pcm_tx_mcs_version':int(a.pcm_tx_mcs or a.vendor_ft2_p0),
         'pcm_fault_live_version':int(a.pcm_fault_live),
         'pcm_service_timing_experiment':a.pcm_service_timing,
         'pcm_source_budget_experiment':a.pcm_source_budget,

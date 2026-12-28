@@ -2,6 +2,7 @@
 import copy
 import unittest
 from tx_mcs_evidence import observation
+from pcm_profile import VENDOR_FT2_P0
 
 
 class TXMCS(unittest.TestCase):
@@ -23,6 +24,24 @@ class TXMCS(unittest.TestCase):
         bad=copy.deepcopy(e);pd=bytearray.fromhex(e['captures']['5']);pd[18]=130;bad['captures']['5']=pd.hex()
         self.assertFalse(observation(data,m,bad)['observation_pass'])
         self.assertFalse(observation(data+data.splitlines()[0]+b'\n',m,e)['observation_pass'])
+
+    def test_paced_stock_p0_is_a_separate_constructor(self):
+        data,_,e=self.fixture()
+        m=dict(vendor_ft2_profile=VENDOR_FT2_P0,vendor_ft2_p0=True,pcm_secure_experiment=True,
+            query_vendor_install=True,query_native_auth=True,query_media=True,query_native_open=True,
+            vendor_turn_version=1,vendor_bmic_input_version=1,pcm_tx_mcs_version=1,control_node=2,
+            query_restart_version=1,pcm_retired_output_pacing_version=1,radio_review_catalog_version=3,
+            pcm_body_transport_version=0,pcm_body_psk4m_version=0,pcm_body_restart_version=0)
+        self.assertFalse(observation(data,m,e)['observation_pass'])
+        data=data.replace(b'after=139',b'after=138')
+        pd=bytearray(28);pd[18]=138;e['captures']['5']=pd.hex()
+        self.assertTrue(observation(data,m,e)['observation_pass'])
+        for changed in (dict(m,query_native_auth=1),dict(m,pcm_body_transport_version=1),
+                        dict(m,vendor_ft2_profile=dict(VENDOR_FT2_P0,flush=2)),
+                        dict(m,vendor_ft2_profile=dict(VENDOR_FT2_P0,pilot=False))):
+            with self.assertRaises(ValueError):observation(data,changed,e)
+        pd[18]|=16;e['captures']['5']=pd.hex()
+        self.assertFalse(observation(data,m,e)['observation_pass'])
 
     def test_original_profile_never_inherits_selected_evidence(self):
         data,m,e=self.fixture();m['pcm_tx_mcs_version']=0
