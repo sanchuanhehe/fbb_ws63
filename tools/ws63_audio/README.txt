@@ -10705,6 +10705,10 @@ CDC1 允许丢样的时隙复核。在仓库根目录使用上述依赖、固定
   结果按原工具重放，当前工具会拒绝漏报，不会改变原记录和主拒绝原因。
   评审在安装之后，不能据此判定已执行切换。离线测试不接触设备。
     PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_business_review_evidence test_pcm_profile
+  v5 MCS10 另核本地两份 TX 额度、BODY 容量、提交截止及失败位置。
+  test_business_review_evidence.DueRadioReplay 需要 artifacts/ws63-audio/ 中
+  control-relay-due-g305-20261217-r1 及对应两套清单。无原始目录则跳过。
+  只读回放不连接设备、不启动更新。结果和重现见 docs/ws63_audio/host-business-review.md。
   输入、输出和单声道容量对照见 docs/ws63_audio/cross-group-resource-budget.md。
 
 CDC1 带边补充复核（单次旧采样，离线）

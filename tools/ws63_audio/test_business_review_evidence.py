@@ -1,4 +1,8 @@
-"""Synthetic counterexamples; these fixtures are not hardware evidence."""
+"""Synthetic counterexamples and one optional, pinned DUE UART regression."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
 import unittest
 from wake_budget_evidence import logical_tail_sites
 from business_review_evidence import (business_review_observation, calculate, decode_wire, frame_us,
@@ -117,7 +121,10 @@ class BusinessReview(unittest.TestCase):
             self.assertFalse(result['execution_authorized'])
             self.assertEqual(result['samples'][1]['timing']['poll_result'],-4)
             self.assertEqual(result['samples'][0]['rejection']['reason'],'completion')
-            for old,new in (('poll_limit_us=2000','poll_limit_us=2001'),('poll_result=-4','poll_result=0'),
+            for old,new in (('reasons=1040','reasons=1296'),('model=0 stage=0','model=0 stage=7'),
+                            ('valid=1 reason=0 direction=0 sdu=0','valid=1 reason=0 direction=1 sdu=1'),
+                            (f'sdus{role}=2',f'sdus{role}=1'),('tx_max=323','tx_max=2044'),
+                            ('poll_limit_us=2000','poll_limit_us=2001'),('poll_result=-4','poll_result=0'),
                             ('poll_result=-3',''),('host_bound_us=2000','host_bound_us=3000'),
                             ('delivery_response_us=2000','delivery_response_us=1999'),
                             ('reason=8 direction=0','reason=8 direction=1'),('version=5 parent','version=4 parent')):
@@ -126,6 +133,41 @@ class BusinessReview(unittest.TestCase):
             for bad in (None,dict(b,pcm_body_host_budget_us=2125),dict(b,pcm_late_complete_version=1),
                         dict(b,pcm_service_timing_policy=dict(b['pcm_service_timing_policy'],physical_bound_verified=0))):
                 self.assertFalse(observe(s,bad)['observation_pass'])
+            # Move only the accepted anchor. Both candidates now miss
+            # completion. Never synthesize a quote, frame or lease from failure.
+            early=wire[:15]+(2000).to_bytes(3,'little')+wire[18:]
+            failed=[]
+            for v in s.splitlines():
+                if v.startswith('[AUDIOCTRL] RADIO_FRAME_EXTENT '):continue
+                if v.startswith('[AUDIOCTRL] RADIO_REVIEW_ROW '):
+                    if 'candidate=1 ' in v:row=v
+                    else:v=row.replace('candidate=1 ','candidate=2 ').replace('reasons=152 ','reasons=144 ')
+                if v.startswith('[AUDIOCTRL] RADIO_TIMING_RESULT '):
+                    if 'candidate=1 ' in v:timing=v
+                    else:v=timing.replace('candidate=1 ','candidate=2 ')
+                failed.append(v.replace('candidate=2 result=-4','candidate=2 result=-3'))
+            failed=('\n'.join(failed)+'\n').replace(wire.hex(),early.hex()).replace('anchor_us=3125','anchor_us=2000')
+            for rate,limit in ((16000,323),(8000,163)):
+                # The peer still needs 323 B. It cannot cause a local overflow.
+                for gap in (0,1):
+                    for flag in (0,1):
+                        text=failed.replace('direction=0 enabled=1 rate=16000',f'direction=0 enabled=1 rate={rate}')
+                        text=text.replace('tx_max=323',f'tx_max={limit-gap}').replace('reasons=144 ',f'reasons={144+256*flag} ')
+                        result=business_review_observation(text.encode(),7,role,early,version=5,
+                            buffer_version=1,frame_version=1,native_version=2,periodic_build=b)
+                        self.assertEqual(result['observation_pass'],gap==flag,(role,rate,gap,flag,result['errors']))
+                        self.assertFalse(result['execution_authorized'])
+            # Last-source setup takes precedence over a simultaneous
+            # completion timeout. False SDU locations must not survive.
+            both=early[:18]+(6000).to_bytes(3,'little')+early[21:]
+            text=failed.replace(early.hex(),both.hex()).replace('reference_us=6500','reference_us=6000')
+            text=text.replace('valid=0 reason=8','valid=0 reason=7')
+            for i in (0,1):
+                altered=text.replace('candidate=2 valid=0 reason=7 direction=0 sdu=0',
+                                     f'candidate=2 valid=0 reason=7 direction=0 sdu={i}')
+                result=business_review_observation(altered.encode(),7,role,both,version=5,
+                    buffer_version=1,frame_version=1,native_version=2,periodic_build=b)
+                self.assertEqual(result['observation_pass'],i==0,result['errors'])
             # In both roles the second opportunity leaves 2025 us to completion.
             args=(decode_wire(wire.hex()),dict(r,host_bound_us=2025),
                 [dict(v,rate=16000,bits=16,origin=1,specified=15,delivery_response_us=2000,
@@ -135,6 +177,35 @@ class BusinessReview(unittest.TestCase):
             why={}
             self.assertIsNone(calculate(*args,frame_layouts=layout,strict=True,rejection=why))
             self.assertEqual(why,dict(reason='completion',direction=1,sdu=0,complete_us=3125,delivery_us=3125))
+
+    def test_strict_psk_input_before_first_service_rejection(self):
+        layouts=[dict(version=1,linked=1,type_index=1,mic=4)]*2
+        for role in (0,1):
+            _,wire,r,b,_=fixture(role)
+            w=decode_wire(wire.hex())
+            r.update(source_bound_us=500,host_bound_us=2000,clock_error_us=250,ready_phase_us=2625,jitter_us=2375)
+            for v in b:v.update(channels=2,p0=5000,deadline_us=30000,sink_us=10000,origin=1,
+                                specified=15,delivery_response_us=2000,consume_response_us=1000)
+            checked={};why={}
+            def rejected():
+                self.assertIsNone(calculate(w,r,b,2,frame_layouts=layouts,strict=True,
+                                            rejection=why,checked_input=checked))
+            rejected()
+            self.assertEqual(checked,dict(tx_body=1443))
+            self.assertEqual(why,dict(reason='source_setup',direction=0,sdu=1,latest_submit_us=-500,cutoff_us=-1000))
+            r.update(buffer=1450)
+            rejected()
+            self.assertEqual(checked,{})  # earlier storage failure cannot borrow the preceding result
+            for d,prefix in enumerate(('first_','second_')):
+                w[prefix+'pdu']=327 if d==role else 167
+                w[prefix+'sdu']=320 if d==role else 160
+                w[prefix+'max_time']=4
+                b[d^role].update(rate=32000 if d==role else 8000,bits=16,channels=1,p0=10000)
+            w.update(event_interval=8,anchor_delay_us=2000,reference_delay_us=6500)
+            r.update(max_sdu=640,max_pdu=647,tx_max=322,anchor_us=2000,reference_us=6500,buffer=1528)
+            why.clear();rejected()
+            self.assertEqual(why['reason'],'completion')
+            self.assertEqual(checked,dict(tx_body=323))  # 640 B in two fragments, not 643 or peer's 163
 
     def test_sparse_vendor_catalog_and_source_cutoff(self):
         # Only the internal translated wire is from 309. Rows below are test
@@ -595,6 +666,58 @@ class BusinessReview(unittest.TestCase):
         self.assertTrue(all(linked_business_review(assembly,version=4)['checks'].values()))
         for version in (True,1,5):
             with self.assertRaises(ValueError):linked_business_review(assembly,version=version)
+
+
+class DueRadioReplay(unittest.TestCase):
+    """Only the RADIO rows from a completed capture. No DUT operations."""
+
+    def test_frozen_v5(self):
+        base=Path(__file__).resolve().parents[2]/'artifacts/ws63-audio'
+        trial=base/'control-relay-due-g305-20261217-r1'
+        if not trial.exists():
+            self.skipTest('archived DUE pair unavailable')
+        def pinned(path,digest):
+            raw=path.read_bytes()
+            self.assertEqual(sha256(raw).hexdigest(),digest)
+            return raw
+        profiles=(
+            ('23121305','ad7bcf6983a534d8292142c3058a3d82d7f8d0a4f9de6eef8dafacc027d5b20e',
+             'd0c8f288c77de1aabca9118886735a5bcdf7f4cac9a95be9c95b0bef9ea5972e',
+             'ea670c63630440ef2b31299be9e5871816b1374221b78e5e2abde4d4d2ba2586'),
+            ('23121301','328562c5374d2db4253891bde8a9dfb9bc7e499e44c4d1ffa1bd8d9a265165f6',
+             'f85a7e3c0261b902c88892d5759778f77f713444edc06ca0cf3e75492df12849',
+             'a0ce48583bd0cb39cacd3d03ee662ec8902590c06e5f88e246bcf2eb03d67a4d'))
+        peers=[]
+        for role,(sn,uart_sha,manifest_sha,out_sha) in enumerate(profiles):
+            data=pinned(trial/(sn+'.uart.bin'),uart_sha)
+            manifest=json.loads(pinned(base/f'build-host-relay-due-node{role+1}-20261217/manifest.json',
+                                       manifest_sha))
+            # Anchor to the accepted transaction, never the candidate's own quote.
+            ready,=re.findall(rb'(?m)^\[AUDIOCTRL\] SERVICE_CHANNEL_READY generation=1 epoch=1 role=([01]) '
+                rb'handle=1 associated=3 tx=1 rx=1 observed_generation=1 status=\d+ irq=0 '
+                rb'wire=([0-9a-f]{112}) map=([0-9a-f]{20})\r?$',data)
+            plan,=re.findall(rb'(?m)^\[AUDIOCTRL\] PLAN_MAP version=1 parent=1 child=1 role=([01]) '
+                rb'handle=1 installation=1 anchor=\d+ group=80 reservation=\d+ map=([0-9a-f]{20}) '
+                rb'wire=([0-9a-f]{112}) irq=0\r?$',data)
+            self.assertEqual(ready,(plan[0],plan[2],plan[1]))
+            self.assertEqual(int(ready[0]),role)
+            peers.append(ready[1:])
+            radio=b''.join(line for line in data.splitlines(True) if line.startswith(b'[AUDIOCTRL] RADIO_'))
+            self.assertEqual(len(radio.splitlines()),27)
+            def audit(raw):
+                result=business_review_observation(raw,1,role,bytes.fromhex(ready[1].decode()),
+                    version=5,buffer_version=1,frame_version=1,native_version=2,periodic_build=manifest)
+                self.assertFalse(result['execution_authorized'])
+                return result
+            result=audit(radio)
+            self.assertTrue(result['observation_pass'])
+            self.assertEqual(sha256(json.dumps(result,sort_keys=True).encode()).hexdigest(),out_sha)
+            for old,new in ((f'sdus{role}=2',f'sdus{role}=1'),('reasons=1040','reasons=1296'),
+                            ('model=0 stage=0','model=0 stage=7'),
+                            ('valid=1 reason=0 direction=0 sdu=0','valid=1 reason=0 direction=1 sdu=1')):
+                self.assertEqual(radio.count(old.encode()),1)
+                self.assertFalse(audit(radio.replace(old.encode(),new.encode()))['observation_pass'])
+        self.assertEqual(peers[0],peers[1])
 
 
 if __name__=='__main__':unittest.main()

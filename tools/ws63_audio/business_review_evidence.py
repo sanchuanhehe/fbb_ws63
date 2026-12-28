@@ -177,12 +177,13 @@ def single_body_possible(wire, resource, business, layouts):
     return True
 
 
-def calculate(wire, resource, business, candidate,buffer_layout=0,frame_layouts=None,*,rejection=None,strict=False):
+def calculate(wire, resource, business, candidate,buffer_layout=0,frame_layouts=None,*,rejection=None,strict=False,checked_input=None):
     """Conditional arithmetic only; cannot attest bounds, leases or peer support.
 
     v1 runtime observation supports the owner's one requested period/direction.
     No table of old13/23/46 slot constants is used in candidate calculations.
     """
+    if checked_input is not None:checked_input.clear()
     try:
         if type(buffer_layout) is not int or buffer_layout not in (0,1):raise ValueError('buffer layout')
         if frame_layouts is not None and (len(frame_layouts)!=2 or frame_layouts[0]!=frame_layouts[1] or
@@ -236,6 +237,10 @@ def calculate(wire, resource, business, candidate,buffer_layout=0,frame_layouts=
             phase < resource['parent_busy']*125+advance+resource['guard_before'] or
             phase+occupied+resource['guard_after']>parent):
             raise ValueError('slot/parent phase/guard capacity')
+        # The service model can still time out. Preserve the checked local
+        # fragment size separately from any unissued feasibility quote.
+        if checked_input is not None and extents:
+            checked_input['tx_body']=extents[first]['body']
         for d in range(2):
             b=business[d ^ first]
             if b.get('origin',0)==1 and b.get('specified',0)!=15:
@@ -244,6 +249,16 @@ def calculate(wire, resource, business, candidate,buffer_layout=0,frame_layouts=
         for d,prefix in enumerate(('first_','second_')):
             b=business[d ^ first]; period=periods[d]; count=counts[d]; fragment=fragments[d]
             source_span=(count-1)*period+resource['reference_us']
+            # v5 MCS10 checks the LAST producer deadline before evaluating
+            # any receive-side SDU. A playout failure may coexist with it.
+            if strict and candidate==2:
+                last_submit=(resource['ready_phase_us']+resource['jitter_us']+
+                             resource['source_bound_us']-resource['reference_us'])
+                if last_submit>resource['cutoff_us']:
+                    if rejection is not None:
+                        rejection.update(reason='source_setup',direction=d,sdu=count-1,
+                            latest_submit_us=last_submit,cutoff_us=resource['cutoff_us'])
+                    raise ValueError('last source setup misses cutoff')
             phase_lo=phase_hi=0
             if b.get('origin',0)==1:
                 starts=[((s+1)*fragment-1)*event*125+(ticks[0]*125 if d else 0) for s in range(count)]
@@ -500,9 +515,27 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                     continue
                 if (native_missing or ceiling_missing) and not c['reasons']&(1<<2):
                     raise ValueError('missing independent native batch or complete-PDU rejection')
-                rejection={}
+                rejection={};checked={}
                 expected=calculate(review_wire,resource,b,c['candidate'],1 if buffer_version and not frame_layouts else 0,
-                                   frame_layouts,rejection=rejection,strict=strict)
+                                   frame_layouts,rejection=rejection,strict=strict,checked_input=checked)
+                if strict and c['candidate']==2:
+                    # v5 MCS10 makes one query. review_business snapshots both
+                    # local counts from the same two credits. RX is independent.
+                    if (not 0<=resource['pdus'+str(role)]==resource['sdus'+str(role)]<=2 or
+                        not 0<resource['tx_max']<=min(2047,resource['buffer'])-resource['mic']):
+                        raise ValueError('inconsistent local TX snapshot')
+                    if expected and (c['stage'] or timing['direction'] or timing['sdu']):
+                        raise ValueError('feasible MCS10 row retains a failure location')
+                    if rejection.get('reason')=='source_setup' and (
+                        timing['reason'],timing['direction'],timing['sdu'])!=(7,rejection['direction'],rejection['sdu']):
+                        raise ValueError('MCS10 source cutoff lacks its direction or last SDU')
+                    # Both observed leases above are unknown or unevaluated.
+                    # Only a real local BODY overflow can add RESOURCE on
+                    # success or a service timeout. Earlier errors stand alone.
+                    if expected or (c['stage']==7 and c['model']==-8):
+                        if ('tx_body' not in checked or
+                            bool(c['reasons']&(1<<8))!=(checked['tx_body']>resource['tx_max'])):
+                            raise ValueError('MCS10 local BODY resource rejection mismatch')
                 if rejection and (c['model'],c['stage'],c['decision'])!=(-8,7,7):
                     raise ValueError('completion must retain its service timeout' if rejection['reason']=='completion'
                                      else 'source setup must retain its service timeout')

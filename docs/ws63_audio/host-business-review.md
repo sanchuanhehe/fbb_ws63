@@ -284,3 +284,33 @@ python3 -I -B "$s/verify.py" | cmp - "$s/check.json"
 `47acb1e0585bbc08c247472164caa4c951f9aec6be5811a0afeca76b97cfa189`、
 `a201b24eed8bedb95b15e505ca232d52efd9c452ebaaf7e74c75f386deaf4a99`。
 余量不能保证下一版能装下。没有烧录或验证 AUTO、实际 4 MHz、时延及安全恢复。
+
+### 2026-12-28 补核 v5 4 MHz MCS10 的资源与时限记录
+
+仅限 `business_review_evidence.py` 的 v5 严格评审候选 2。实装固件未变。
+按 ws63_service_channel.c 的同一 TX 快照核对两个本地计数及 TX 上限，
+RX 的独立槽位分开判断。按 ws63_radio_planner.c 的本地方向比较单片
+BODY 与 TX 可用容量，不把对端长度、PHY 长度或未知资源租约算作本地
+超限。按 audio_iob_service.c 的检查顺序，先检查该方向最后一个 SDU
+的提交上界，再检查接收和播放。未产出可行预算时保留具体失败阶段。
+
+`artifacts/ws63-audio/relay-radio-v5-crosscheck-20261228/` 中 tests.log
+为 23 项主机用例。base.log 与 current.txt 复核 control-relay-due-g305-20261217-r1
+原始两端 RADIO 各 27 条，输出摘要仍为 ea670c63… 与 a0ce4858…。
+e2608d4df 基线每端额外接受了 4 条人为矛盾的记录，修订后均拒绝。
+基线辅助脚本首次误用绝对路径触发了脚本自身的模式断言，原片段保留为
+previous.txt。恢复命令行的字面参数 base 后得到完整基线。
+
+正式回归 DueRadioReplay 直接校验双方实板 UART 和构建清单摘要，使用同一代
+SERVICE_CHANNEL_READY 与 PLAN_MAP 的 wire 和信道图作为输入。与合成测试、
+PCM 参数回归共 98 项通过，见 full-tests.log。只有前两个辅助脚本回放按
+RADIO 自带的 wire 计算，不能单独作为配置来源。运行下列只读回放时，若本机
+缺整个 DUE 历史目录，正式测试会注明跳过。
+```sh
+p=artifacts/ws63-audio/relay-radio-v5-crosscheck-20261228
+PYTHONPATH=tools/ws63_audio python3 -B -m unittest -v test_business_review_evidence test_pcm_profile
+python3 -IB "$p/replay.py" base
+python3 -IB "$p/replay.py" "$PWD"
+```
+这是原 RADIO 子集的条件算术结果。未证明 G305 故障退出、实际调度余量、
+高格式 4 MHz 安装或无线切换，`execution_authorized` 仍为 false。
