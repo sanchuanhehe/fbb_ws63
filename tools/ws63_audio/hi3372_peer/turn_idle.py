@@ -32,8 +32,10 @@ import runtime_image as rt
 from watchdog_window import watch
 from boot_ab_roster import _need as need,_sha as sha,_json as js,_read as read,_put as put
 
-OUT=r.ART/'hi3372-turn-idle-309-20261228'
-LAYOUT='2f7ff0cadd73d48283a7ca2c40cef6d63388de80e478e4f382eeefe592c119ae'
+PRIOR=r.ART/'hi3372-turn-idle-309-20261228'
+OUT=r.ART/'hi3372-turn-init-309-20261228'
+LAYOUT='96a178ff957c315cd1ea8e2cce7ac12a3c8f5aa6704968f5ad54b5dfde8066bb'
+INITIAL='audio_pcm_endpoint.endpoint.session'
 ORDER='3a579fac7636548aaa9b8363201482d1f699fc31b1cca4ffb74ebdd2025fd29e'
 SETUP='e01f0b852fe7afb6d9e48ced1b2b40c98edd65c57a0826c1c7bbfd60fffd7caf'
 OWN='55d92f5f6afa8eca74f643d21825f088a4f92b3fd150a5b50ee8b907be688bf8'
@@ -62,13 +64,29 @@ def inputs():
          g['g_parent_down'] is True and g['g_phase']=='disconnected' and g['plan_sha256']==sha(read(f.run/'plan.json')),'prior exit')
     for log in ('owners-before.log','owners-after.log'):r._owners_valid(read(f.run/log,OWN))
     facts,q=f.public()
+    # The first projection was based on BSS. This firmware calls init_format
+    # before advertising, even when it never accepts a parent. Preserve the
+    # guard failure, and prove the new comparison from this exact binary.
+    prior=json.loads(read(PRIOR/'result.json','eed90a706849140fa5940bcc4d500406cfc98d943eabced0d4f72b208bde37ae'))
+    read(PRIOR/'openocd.log',prior['receipt']['log_sha256'])
+    need(prior['observations']==1 and prior['points'][0][INITIAL] is False and
+         prior['disposition']=='needs_review','unexpected first inspection')
+    code=read(f.b/'linked.asm','12e3498ef2cee099f47ac46c1b15152ab07bcbadc22c2cca3f1c6a865bda44b1')
+    need(all(re.search(pattern,code,re.M) for pattern in (
+         rb'^002654dc <audio_pcm_endpoint_init_format>:$',
+         rb'^ +26550e:.*l\.li\s+s1,0xa15ce0$',
+         rb'^ +265544:.*li\s+a5,1$',
+         rb'^ +265554:.*sw\s+a5,36\(s1\)$')) and
+         q[INITIAL]['address']==0xa15ce0+36 and q[INITIAL]['condition']==0,'init session store')
+    q[INITIAL]['condition']=1
     need(sha(js(q))==LAYOUT and sha(js(list(q)))==ORDER and len(q)==260,'changed field set')
     m=json.loads(read(f.run/'installed.json'))
     app=read(f.b/'ws63-audio-sign.bin',m['signed'])
     full=read(f.run/'readback309/application.bin',m['expected_readback'])
     need(len(full)==0x19b000 and full[:0x19a000]==app.ljust(0x19a000,b'\xff') and
          sha(full[-4096:])==m['guard_sha256'],'installed prefix and guard')
-    spec=dict(**FLAGS,version=1,serial=SERIAL,root=str(OUT),original_plan=g['plan_sha256'],setup=SETUP,
+    spec=dict(**FLAGS,version=2,serial=SERIAL,root=str(OUT),original_plan=g['plan_sha256'],setup=SETUP,
+              previous_guard=prior['plan_sha256'],init_session=1,
               uart_sha256=sha(read(f.run/'observe'/f'{SERIAL}.uart.bin')),signed=m['signed'],elf=m['elf'],
               whole=m['expected_readback'],static=facts,points=2,interval_ms=1000,commands=1,retries=0,
               observer=sha(read(SELF)),field_source=TOOLS[SELF.with_name('turn_idle_fields.py')],
@@ -80,12 +98,22 @@ def emit(q):
     """Literal addresses only. List heads, owner pointers and array contents never leave Tcl."""
     need(sha(js(q))==LAYOUT and sha(js(list(q)))==ORDER,'projection')
     lines=['set line ""','set ok 1']
+    # Earlier posted/executed/publication were three separate AP requests.
+    # Read only the four adjacent public counters in one request. Keep exact
+    # equality checks; even this short transfer is not an atomic snapshot.
+    progress={W+k:i for i,k in enumerate(('publication','stats.posted','stats.executed','stats.cancelled'))}
     for index,(name,v) in enumerate(q.items()):
         a,n,w,c=v['address'],v['size'],v['width_bits'],v['condition']
         count=8*n//w
         need(w in (8,16,32) and 0<count<=32 and n==w*count//8 and 0xa00000<=a<a+n<=0xa60000,'bounded')
         if n==8:lines.append(f'set high [lindex [ti_read {a+4:#x} 32 1] 0]')
-        lines.append(f'set v [ti_read {a:#x} {w} {count}]')
+        if name in progress:
+            need(w==32 and n==4 and a==0xa33c24+4*progress[name],'counter layout')
+            if name==W+'stats.posted':
+                lines.append('set counters [ti_read 0xa33c24 32 4]')
+            lines.append(f'set v [lindex $counters {progress[name]}]')
+        else:
+            lines.append(f'set v [ti_read {a:#x} {w} {count}]')
         if n==8:lines.append('if {$high != [lindex $v 1]} {error "TI_TORN"}')
         if c in ('ordered','progress','watch_class'):
             if c=='watch_class':lines.append('if {[lindex $v 0] > 1} {error "TI_NONBIT"}')

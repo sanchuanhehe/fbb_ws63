@@ -4862,3 +4862,8 @@ clock_errors、最终 END 和第二次启动。旧 TURN 指令及周期 BODY 选
 `check` 离线复核 `artifacts/ws63-audio/hi3372-turn-idle-309-20261228/`。
 这里不授权启动或复用，跨时点观测没有 SRAM 原子性保证。合成测试用同目录
 `test_turn_idle.py`，依赖 tclsh，无硬件操作。
+
+原 `26fb2e394` 核对保留于 `hi3372-turn-idle-309-20261228`，第一个读点遇到
+端点 session 非零，未取得第二点。用该提交的 `check` 重放。后续同工具固定
+`hi3372-turn-init-309-20261228`，独立核对 ELF 初始化写 1 和相邻四个 Host
+计数的同次请求，不从旧布尔值推算 session，不回填或放松计数相等条件。

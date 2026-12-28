@@ -75,7 +75,14 @@ class Review(unittest.TestCase):
         self.assertEqual(self.cfg.count(b'adapter serial 23121309\n'),1)
         self.assertEqual(self.cfg.count(b'read_memory '),1)
         self.assertEqual(self.cfg.count(b'foreach i {0 1}'),1)
+        self.assertEqual(self.cfg.count(b'ti_read 0xa33c24 32 4'),1)
         self.assertNotRegex(self.cfg,rb'\b(?:halt|resume|reset|program|dump_image|load_image|write_memory|mww|exec|ws63_ap1_sync_dcache)\b')
+    def test_init_session_before_parent(self):
+        self.assertEqual(self.q[t.INITIAL]['condition'],1)
+        for value in (0,2):
+            raw=simulated(self.mark,self.q,self.app,({t.INITIAL:value},{}))
+            self.assertIn(b'TURN_GUARD 0',raw)
+            self.assertEqual(t.decode(self.q,self.mark,raw)['observations'],1)
     def test_layout_shift(self):
         for key,new in [('address',0xa5fffc),('size',48),('condition',1)]:
             q=copy.deepcopy(self.q);q['audio_control.pcm_watch'][key]=new
