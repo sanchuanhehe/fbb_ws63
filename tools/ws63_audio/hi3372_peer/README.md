@@ -4512,3 +4512,19 @@ events.csv、fault-joint.json 和 hi3372-32-plus-4-20261228/scope.json。
 标准库和当前仓库工具即可。JSON 包含旧报告相位、仅 E0–40 训练的独立
 后段计分、平手范围、逐事件物理信道预测和退休去向。只读，不接触设备。
 无法定位的后段保留空值，RF 和正式接收不从状态位推断。
+
+### 309 启动对照前的方格故障隔离
+
+在仓库根目录用 GDB 从 d414dda1… 的 DWARF 提取 22 个公开状态字段。
+下面的命令只读 ELF 和既有证据。需要 GDB、Python 3.10+ 和本地封存的原始记录。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio/hi3372-boot-ab-20261228/preflight
+LC_ALL=C DEBUGINFOD_URLS= gdb -nx -q -batch -iex 'set auto-load off' -iex 'set debuginfod enabled off' -x "$p/boot_ab_owner.gdb" | cmp - "$a/g-layout.txt"
+python3 -I -B "$p/boot_ab_quiet.py" check
+```
+
+`draft` 仅核对旧故障。唯一带探针的入口 `read-parked` 已使用一次，固定方格 HSLink
+短暂停核读取、释放并检查恢复运行，不重置、不写 Flash，证据目录不能复用。
+`check` 对照原 48 个对象和末态计数。该读数不证明原厂组已删除。

@@ -13348,3 +13348,21 @@ diagnostic 另设 -DWS63_AUDIO_VENDOR_TX_PD=1 和
 -DWS63_AUDIO_VENDOR_TX_RETIRE=1，query_media / query_restart
 共 31/31。含四种取值、无原生字、满容量及两段边界。
 三轮旧原始字的独立复算见 d5566a398。新增汇总尚未实测。
+
+## 2026-12-28 旧双段失败的隔离读数
+
+SAME_MEMBER 辅助复查沿用 7c4fa1474 操作身份、d414dda1… 的 G ELF、
+d7d52052… 签名及 3a3d29ed1 的历史回放。T 已报告原生退休、父链断开、
+队列全空和 2 份额度，T 仍为故障态。G 断链且路径取消，最后一笔额度归还。
+旧第二段 STOP 未收齐，phase=7、删除请求 0，保留 RELEASE 失败。
+
+实板只读一次，G 短暂停核前后均在运行。两段代码见证和 48 个对象未变。
+按 DWARF 另读 68 B，G owner 第 1 代 queued/inflight/dispatching 均 0，
+RX 第 1 代成员 0x00a2 stopping=1，in_flight/offering 均 0，12 个播放槽全空，
+ICB 额度 16。能确认任务侧已隔离。未获 G 原生调度删除回执，禁止在旧启动
+内复用、强退成员或将此轮改判成功。先核对独立恢复路径，再建全新连接代次。
+
+证据位于 `artifacts/ws63-audio/hi3372-same-member-quarantine-20261228/`。
+79 个文件，清单 SHA-256 3a5065e30f04f7389ce974c06fda0896975a1369b4f28b7ef5664a704a84f981。
+`isolation.json` SHA-256 c5ac4a54cc74ba44f762858c33a4e04122cd261371f3a8df78c2229c2b07b50a。
+按 hi3372_peer/README.md 离线复验。未启动 PCM、未采 IQ。
