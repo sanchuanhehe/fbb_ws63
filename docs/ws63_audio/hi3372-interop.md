@@ -13261,3 +13261,29 @@ check_host_paths.log 110 条 PASS。第一套含原请求号回绕、丢失、
 check-chain.log 条件回放用保留对象和推导的尝试号、发起时刻，
 旧版未达本地静止门，新版到达。该门缺运行时槽证据，夹具返回假。
 复现以工具 README 的两个主机测试为准。未在原失败轮实板补发删除。
+
+### 2026-12-28 同成员再次 START 的目标事件取证
+
+沿用原失效记录 d0554c685。e8badfac8 只修复故障退场检查。
+原两轮同方向 32/34 个跨组退休与第二次 START 后方格下行 0/90
+分别核对。前者不能单独解释第一次 START 的 209 个正常空描述符。
+
+签名 bmic 79ff4ed4… 的 0x3d990 清零统计，0x3d9c2 计入当前 END。
+在新统计段内，首个 END 未必有同段 START。实读 BMIC_INPUT 事件
+197→205 对应 +198 计数 197→5。BMIC_TIMING 也有 +196 比 +198
+少 1 的稳定点。由 +148 与本次 instant 独立定位统计起源，按 80 tick
+回验 +92/+124。两轮留存原始快照共 70 个稳定点符合，2 个跨沿点排除。
+禁止以清零后的计数重置无线事件或重建 PSN。
+
+`artifacts/ws63-audio/hi3372-restart-queue-host-20261228/` 中
+check-clocks.py、clocks.log、control-bounded.log、queue.log 分别留存
+独立回读复核、155 项 C PASS、四点和 26 个拒绝场景、33 项 Python 测试。
+`artifacts/ws63-audio/hi3372-restart-queue-sdk-20261228/` 中 build.sh
+从 cfcb22153 的冻结基底覆盖列明的文件。复现时复制到新输出目录并改
+脚本中的 a，运行 bash build.sh bounded。仅 bounded 为本次候选。
+ELF 84bdf3a3e268abe991bf6a8b88300fae09de9d0fe91ca4145abc577f013ea9ec，
+签名 f0982e6bb30392d8ee506b364e1e6f8477dc73ffdd4ce7e7176d326d690a4fab，
+1212128 B，296 扇区内留 288 B。verify.py 核对 28 项覆盖、5 项 SDK、
+13 项核心和签名内偏移 768 的二进制。二次链接检查与原清单逐字节一致。
+linked、audited 和 window 是未安装的草稿。取证逻辑独立开关，
+不改 PSN、时隙、安全参数及 PCM 内容。此项仅为主机和构建结果。

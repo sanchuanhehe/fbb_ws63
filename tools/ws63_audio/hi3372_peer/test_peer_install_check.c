@@ -65,11 +65,28 @@ static uint64_t hi3372_media_now_us(void) { return ++clock_us; }
 #define HI3372_NATIVE_MEDIA 1
 #define HI3372_RX_LEAD 1
 #define HI3372_INSTALL_FIXTURE 1
-#ifdef HI3372_MEMBER_QUEUE
+#ifdef HI3372_RESTART_QUEUE
+static uint32_t first_stop_epoch;
+#endif
+#if defined(HI3372_MEMBER_QUEUE) || defined(HI3372_RESTART_QUEUE)
 static unsigned total_reads,extra_reads,head_reads;
 static uint32_t observed(unsigned a,unsigned width)
 {
     ++total_reads;
+#ifdef HI3372_RESTART_QUEUE
+    if(fault==14 && a==GROUP+108 && owners==2)clock_us+=1999;
+    if(first_stop_epoch && stats.accepted && fault!=5) {
+        if(a==MEMBER+196 && fault!=20 && fault!=21) {
+            if(fault==25)return 0x170018;
+            if(fault==26)return 0x170015;
+            return stats.accepted==1 ? 0x170016 : 0x170017;
+        }
+        if(a==MEMBER+92)return fault==22 ? 22 : 423;
+        if(a==MEMBER+124)return 48000+423*80;
+        if(a==MEMBER+148)return 48000+400*80+(fault==23?80:fault==24?-1:29);
+    }
+    if(a==MEMBER+196 && stats.accepted && fault!=20)return fault==21?0x170019:0x170018;
+#endif
     switch(a) {
         case MEMBER+178: assert(width==2); ++head_reads; ++extra_reads; return fault==13?head_reads:0;
         case MEMBER+369: assert(width==1); ++extra_reads; return stats.accepted?1:0;
@@ -217,6 +234,71 @@ static void test_queue(void)
 }
 #endif
 
+#ifdef HI3372_RESTART_QUEUE
+static void test_restart_queue(void)
+{
+    reset(0);
+    for(unsigned j=0;j<4;j++) {
+        stats.accepted=j<2?0:j==2?1:32;
+        sample_install(9,1,j);
+    }
+    __typeof__(install_check) original=install_check;
+    unsigned char members[sizeof(member_samples)];
+    memcpy(members,member_samples,sizeof(members));
+    assert(original.attempts==4);
+    for(unsigned w=0;w<2;w++)for(unsigned k=0;k<2;k++) {
+        first_stop_epoch=w?3:0;
+        stats.accepted=k?9:1;
+        restart_point *p=&restart_queue.window[w][k];
+        clock_us=99999;
+        owners=extra_reads=0;
+        restart_idle(9,1,100000,102000);
+        assert(restart_queue.magic==0x31305152 && restart_queue.size==648);
+        assert(p->valid && p->generation==9 && p->stop_epoch==first_stop_epoch &&
+               p->accepted==stats.accepted && p->begin==100000 && p->end==100001 &&
+               p->due==102000 && p->first.event==(w?423u:23u) && p->first.queue.target==52 &&
+               p->first.queue.stage==3 && owners==3 && extra_reads==20);
+        unsigned used=total_reads;
+        restart_idle(9,1,100010,103000);
+        assert(total_reads==used && p->begin==100000);
+    }
+    assert(!memcmp(&original,&install_check,sizeof(original)) &&
+           !memcmp(members,member_samples,sizeof(members)));
+    for(unsigned i=1;i<=26;i++) {
+        reset(i);
+        memset(&restart_queue,0,sizeof(restart_queue));
+        install_check.generation=9;
+        install_check.conn=1;
+        install_check.member=0xa2;
+        first_stop_epoch=3;
+        restart_point *p=&restart_queue.window[1][0];
+        stats.accepted=i==15?2:1;
+        if(i==16)proof.slot=1;
+        if(i==17)install_check.generation=10;
+        clock_us=i==19?100000:99999;
+        first_counter=extra_reads=total_reads=head_reads=0;
+        restart_idle(9,1,100000,i==18?101999:102000);
+        assert(!p->valid && !restart_queue.window[0][0].accepted);
+        if(i==7 || i==15)assert(!p->accepted && !total_reads && clock_us==99999);
+        else {
+            unsigned used=total_reads;
+            if(i>=16 && i<=19)assert(!total_reads);
+            if(i==4)assert(p->first.queue.stage==3 && !p->last.queue.stage);
+            if(i==5)assert(p->first.event!=p->last.event);
+            if(i==8)assert(p->first.counts.rx[0]!=p->last.counts.rx[0]);
+            if(i==9 || i==12)assert(extra_reads==8 && p->first.queue.stage==1);
+            if(i==10 || i==11)assert(extra_reads==12 && p->first.queue.stage==2);
+            if(i==13)assert(p->first.queue.heads!=p->last.queue.heads);
+            if(i==14)assert(p->end==p->due);
+            fault=0;
+            restart_idle(9,1,100010,105000);
+            assert(total_reads==used && p->accepted==1 && !p->valid);
+        }
+    }
+    puts("RQ01 four double reads and 26 rejection cases passed");
+}
+#endif
+
 int main(void)
 {
     reset(0);
@@ -307,6 +389,9 @@ int main(void)
     assert(!history.auth.first_queue && install_check.samples[2].reason==6);
 #endif
 #endif
+#endif
+#ifdef HI3372_RESTART_QUEUE
+    test_restart_queue();
 #endif
     puts("Local installation guard and bounded relation fixture passed");
 }

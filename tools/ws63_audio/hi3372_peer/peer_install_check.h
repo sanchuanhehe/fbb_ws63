@@ -317,7 +317,14 @@ typedef struct {
     uint32_t accepted,valid;
     history_read first,last;
 } history_point;
-#ifdef HI3372_MEMBER_QUEUE
+#endif
+
+#if defined(HI3372_RESTART_QUEUE) && (HI3372_RESTART_QUEUE != 1 || HI3372_MEDIA_RESTART != 1 || \
+    HI3372_CHECK_GROUP_INSTALL != 1 || HI3372_MEMBER_CLOCK != 1 || defined(HI3372_MEMBER_HISTORY))
+#error "RQ01 requires the retained clock profile without single-window history"
+#endif
+
+#if defined(HI3372_MEMBER_QUEUE) || defined(HI3372_RESTART_QUEUE)
 /* MQ01 extends the same parked record. Never follow a queue pointer,
  * touch a PD, or interpret +178 as publication or acknowledgement. */
 enum { QUEUE_POINTS=8, QUEUE_TAG=0x3130514d };
@@ -346,6 +353,70 @@ static __attribute__((noinline)) void queue_fields(uint32_t m,uint32_t g,uint32_
     r->stage=3;
 }
 #endif
+
+#ifdef HI3372_RESTART_QUEUE
+/* RQ01 is independent of the four installation points. The AS task takes
+ * one bounded idle opportunity per position, even if it cannot use it. */
+typedef struct {
+    uint32_t event;
+    member_counters counts;
+    queue_read queue;
+} restart_read;
+typedef struct {
+    uint64_t begin,end,due;
+    uint32_t generation,stop_epoch,accepted,valid;
+    restart_read first,last;
+} restart_point;
+static struct {
+    uint32_t magic,size;
+    restart_point window[2][2];
+} restart_queue __asm__("hi3372_restart_queue") __attribute__((used));
+_Static_assert(sizeof(restart_read)==60 && sizeof(restart_queue)==648,"RQ01 ABI");
+
+static __attribute__((noinline)) void restart_idle(uint32_t gen,uint16_t conn,uint64_t now,uint64_t due)
+{
+    uint32_t n=stats.accepted;
+    if(n!=1 && n!=9)return;
+    restart_point *p=&restart_queue.window[first_stop_epoch!=0][n==9];
+    if(p->accepted || osal_in_interrupt())return;
+    restart_queue.magic=0x31305152;
+    restart_queue.size=sizeof(restart_queue);
+    p->accepted=n;
+    p->generation=gen;
+    p->stop_epoch=first_stop_epoch;
+    p->due=due;
+    if(!now || due<2000 || now>due-2000)return;
+    p->begin=hi3372_media_now_us();
+    if(p->begin<now || p->begin>due-2000 || !current(gen,conn) ||
+       !gen || install_check.generation!=gen || conn!=1 || install_check.conn!=conn ||
+       install_check.member!=0xa2 || proof.set!=8 || proof.slot ||
+       proof.member!=0xa2 || stats.member!=0xa2 || stats.streaming!=BOTH)return;
+    uint32_t m=BMIC_U32(0xfe74),g=BMIC_U32(0x10314);
+    if(!install_owner(m,g))return;
+    p->first.event=BMIC_U32(m+92);
+    queue_fields(m,g,n,&p->first.queue);
+    member_read(m,&p->first.counts);
+    if(!install_owner(m,g))return;
+    member_read(m,&p->last.counts);
+    queue_fields(m,g,n,&p->last.queue);
+    p->last.event=BMIC_U32(m+92);
+    if(!install_owner(m,g) || !current(gen,conn))return;
+    /* +196/+198 reset at +148. +92 remains absolute. Both use the 80-tick
+     * event grid. Keep the first-window origin, never guess the reset group. */
+    const member_counters *c=&p->first.counts;
+    const uint16_t *e=c->events;
+    uint32_t phase=(c->window+80u*e[1]-c->scheduled)&0x3fffffffu;
+    /* 0x3d990 clears the old START before 0x3d9c2 counts that END. */
+    uint32_t reset=e[1]<p->first.event;
+    bool stable=p->first.queue.stage==3 && !memcmp(&p->first,&p->last,sizeof(p->first)) &&
+        (e[1]==p->first.event || (p->stop_epoch && reset && e[1])) &&
+        phase<80 && e[0]+reset-e[1]<=1 && p->first.queue.heads<=e[0];
+    p->end=hi3372_media_now_us();
+    p->valid=stable && p->end>p->begin && p->end-p->begin<2000 && p->end<due;
+}
+#endif
+
+#ifdef HI3372_MEMBER_HISTORY
 #ifdef HI3372_MEMBER_AUTH
 /* Only the fixed conn=1 profile is eligible. The CM owner writes the
  * generation and three indication fields. AS alone writes first_queue. */

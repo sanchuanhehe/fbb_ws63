@@ -4470,3 +4470,22 @@ bash tools/ws63_audio/hi3372_peer/check_host_paths.sh "$d/paths"
 The `restart-late-return` case uses simulated C callbacks for a 300+90
 source with one late credit. Its one accepted removal ends in the
 fault-specific state. Neither suite touches hardware or proves a real removal.
+
+### 方格两次 START 的发送时刻取证
+
+`--media-restart --restart-queue` 仅供指定的加密 G 候选使用。SDK 输入沿用
+`--media-restart`，增加 648 B 的 `hi3372_restart_queue`。每次 START
+接受第 1 和第 9 笔后各试读一次。AS 任务距下次提交不足 2 ms 时放弃该点。
+不补读、不停核、不更改发送或回收策略。构建和以下检查均不操作设备。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+bash "$p/check_peer_control.sh" "$(mktemp -d)/control"
+PYTHONPATH="$p:tools/ws63_audio" python3 -B -m unittest test_restart_queue test_member_history test_member_queue
+```
+
+以同次启动、同一成员的原始二进制和联合账本调用
+`restart_queue.decode_restart_queue(raw, joint)`。保留两个本地读点、统计
+起点、绝对事件和推算目标。跨沿、无有效来源、超过采样期限或额外计数
+不能配对时输出 unknown。只有目标在该 SDU **最早可能提交前**已过去，
+才判 past_before_earliest_supply。该分类不能证明实际发射、空口结果或正式交付。

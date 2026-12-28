@@ -631,6 +631,9 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
         }
 #ifdef HI3372_MEMBER_HISTORY
         else history_poll(gen,conn,now,base+i*PERIOD_US);
+#elif defined(HI3372_RESTART_QUEUE)
+        else if((i==1 || i==9) && stats.accepted==i)
+            restart_idle(gen,conn,now,base+i*PERIOD_US);
 #endif
         osal_msleep(1);
     }

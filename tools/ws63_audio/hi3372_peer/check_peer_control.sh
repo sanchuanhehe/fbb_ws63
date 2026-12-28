@@ -17,6 +17,9 @@ export ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}
 "$out/install-check"
 "${CC:-clang}" "${flags[@]}" "${clock_flags[@]}" "$p/test_peer_install_check.c" -o "$out/member-check"
 "$out/member-check"
+"${CC:-clang}" "${flags[@]}" "${clock_flags[@]}" -DHI3372_CHECK_GROUP_INSTALL \
+    -DHI3372_MEDIA_RESTART -DHI3372_RESTART_QUEUE "$p/test_peer_install_check.c" -o "$out/restart-queue"
+"$out/restart-queue"
 "${CC:-clang}" "${flags[@]}" "${clock_flags[@]}" -DHI3372_PEER_CONTROL -DHI3372_CHECK_GROUP_INSTALL \
     -DHI3372_MEMBER_HISTORY -DHI3372_MEMBER_QUEUE -DHI3372_MEMBER_AUTH -DHI3372_CCM_SELECTOR \
     "$p/test_ccm_selector.c" -o "$out/ccm-check"

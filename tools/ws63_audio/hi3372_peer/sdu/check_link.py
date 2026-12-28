@@ -117,7 +117,10 @@ def checked_owner_route(read, symbols):
 
 
 def check(elf, tools, paths=False, media=False, start_response=False, native_media=False, first_tx=False,
-          fault_group=False, tx_handoff=False, tx_dispatch=False, retire_host_drop=False, media_restart=False):
+          fault_group=False, tx_handoff=False, tx_dispatch=False, retire_host_drop=False, media_restart=False,
+          restart_queue=False):
+    if restart_queue and not media_restart:
+        raise ValueError("queue observations require the retained member audit")
     if media_restart and not retire_host_drop:
         raise ValueError("restart requires the full Host retirement and dispatch audit")
     if retire_host_drop and not (fault_group and tx_dispatch):
@@ -233,6 +236,12 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                     edges["hi3372_local_duplex"] += ("hi3372_pcm_media_sink_restart",)
                     edges["hi3372_pcm_media_sink_restart"] = ("hi3372_pcm_sdu_restart",)
                     edges["channel_method"] = ("hi3372_control_media_restart_locked",)
+                    if restart_queue:
+                        expected_records.append(("hi3372_restart_queue",648))
+                        edges["hi3372_local_duplex"] += ("restart_idle",)
+                        edges["restart_idle"] = ("queue_fields",)
+                        edges["hi3372_control_media_restart_locked"] = ("reverse_reply_locked",)
+                        edges["hi3372_control_media_fault_closed_locked"] = ("reverse_reply_locked",)
                 if first_tx:
                     expected_records.append(("hi3372_first_tx_icb",400))
                     edges[send] += ("hi3372_control_authorized_locked",)
@@ -317,10 +326,11 @@ if __name__ == "__main__":
     parser.add_argument("--tx-handoff", action="store_true", help="check the single A4 transport and PSN ledger")
     parser.add_argument("--tx-dispatch", action="store_true", help="verify both pre-A4 FSM callbacks")
     parser.add_argument("--media-restart", action="store_true", help="check the retained-member edges and v2 ledgers")
+    parser.add_argument("--restart-queue", action="store_true", help="verify the RQ01 task sampler and second reverse reply gate")
     parser.add_argument("--retire-host-drop", action="store_true", help="check local cancellation owner and credit fence")
     parser.add_argument("--fault-group", action="store_true", help="require the fault retirement owner and guard calls")
     parser.add_argument("--start-response", action="store_true", help="also require the SSF START response path")
     args = parser.parse_args()
     print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response,
                            args.native_media, args.first_tx, args.fault_group, args.tx_handoff,
-                           args.tx_dispatch, args.retire_host_drop, args.media_restart), indent=2))
+                           args.tx_dispatch, args.retire_host_drop, args.media_restart, args.restart_queue), indent=2))
