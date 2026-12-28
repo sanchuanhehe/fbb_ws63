@@ -12032,3 +12032,15 @@ SDK 调用由固定公开响应替身提供。外部 AESCCM 独立复算与原�
 及 ctest -R isolated_rf_receipt_public_vectors。见 artifacts/ws63-audio/
 hi3372-public-long-host-20261228、hi3372-public-long-setup-20261228 下的
 test-gcc.log、test-clang.log、vector-input-check.log。309 实板结果另记。
+
+#### 单板公开自检冻结
+
+b96078bb6 固件，build-fangge-media-309-public-long-20261228 的 driver-command.json
+重放原 RECEIPT 命令。SDK 成功，ELF 内 ws63_rf_proof_boot 两次调用 rf_measure，
+crypto_dump_data 为 ret。已核验 13 个部署工具用例、旧应用全区和方格故障隔离。
+在 artifacts/ws63-audio/hi3372-public-long-309-20261228/ 内冻结 plan.json，
+SHA256 c4a983ab65b908ab72b6b72ef508cb9d04c69c27028b3e3af6f04fb313fad246。
+单次烧录 [0x230000,0x3c8000)，签名 1668800 B，余 2368 B 要求全 FF。
+镜像、FWPKG、链接检查及预期整区身份见同级 hi3372-public-long-setup-20261228/
+candidate.json。只读前像必须等于上轮回读。主核前后运行，核对唯一一次短与
+长自检结果、停止公告、解除公告及未连接的超时回调。零重试，不开 G 或 RF 窗口。

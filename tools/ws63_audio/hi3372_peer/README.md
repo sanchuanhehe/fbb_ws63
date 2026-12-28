@@ -3822,3 +3822,25 @@ export PYTHONPATH=$PWD/tools/ws63_audio:$PWD/$p
 python3 -B "$p/media_stages_exit.py" verify --receipt
 python3 -B -m unittest test_media_stages_exit test_retired_compare test_constant_map_witness
 ```
+
+#### 309 的 320 B 公开向量单板窗口
+
+deploy_309_public.py 复用 deploy_309 的设备映射、前驱核对、独占锁和首启监听。
+依赖 Python 3、项目串口库、原先的 AP1 OpenOCD 和固定 hisiflash。
+在仓库根目录设置 p=tools/ws63_audio/hi3372_peer。以下核查不操作设备。
+
+```sh
+export PYTHONPATH=$PWD/tools/ws63_audio:$PWD/$p
+python3 -B -m unittest test_deploy_309_public
+python3 -B "$p/deploy_309_public.py" identity
+python3 -B "$p/deploy_309_public.py" plan
+```
+
+固定输入是 build-fangge-media-309-public-long-20261228 及 RECEIPT 的旧整区和故障
+隔离证据。plan 的原始输出只保存一次到 artifacts/ws63-audio/hi3372-public-long-309-20261228/plan.json。
+参数 preimage 读取 23121309 的 AP1 应用区，核对旧整区。install 只允许一次，
+会拉 nRESET 并通过固定串口写入应用，监听 30 秒，未连父链且已停止公告后
+再整区读回。公开自检明确失败且已清零、在控制初始化前返回时允许留存读回，
+仍判失败。无响应、意外连接或异常启动禁止继续。窗口结束后只用 check 离线复核。
+输出目录内保留 preimage309、flash309、boot309、readback309。方格及 E310
+无操作。该窗口不包含音频互通、实包 MIC 和原厂算法行为验收。
