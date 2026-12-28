@@ -61,6 +61,7 @@ sha, once = iq._sha, iq._once
 AC2=stock.TRIAL
 GUARD=stock.GUARD
 RECEIPT=stock.RECEIPT
+RX_LABEL=stock.RX_LABEL
 LEGACY_PLAN='2f3b9be085eb035aad603f2d00f39c1e7314492d58f0347317e4905621551a29'
 LEGACY_CODE=ART/'hi3372-media-stages-setup-20261217/work'
 LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
@@ -70,6 +71,8 @@ LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
 
 
 def profile(trial):
+    if trial==RX_LABEL:
+        stock.label_bound()
     if trial in stock.PROFILES:
         return stock.PROFILES[trial]
     need(trial.name==TRIAL.name,'wrong media profile')
@@ -86,6 +89,9 @@ def g_entry(trial):
     if trial==GUARD:
         need(sha(trial/'plan.json')==stock.GUARD_PLAN,'unexpected archived GUARD plan')
         return stock.GUARD_SETUP/'work/hi3372_peer/media_observe.py'
+    if trial==RECEIPT:
+        need(sha(trial/'plan.json')==stock.RECEIPT_PLAN,'unexpected archived RECEIPT plan')
+        return stock.RECEIPT_SETUP/'work/hi3372_peer/media_observe.py'
     return SELF
 
 
@@ -143,7 +149,7 @@ def layout():
 
 
 def static_check(trial):
-    need(trial in (TRIAL,AC2,GUARD,RECEIPT) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
          Path(iq.__file__).resolve()==TOOLS/'passive_transition.py','unexpected observer tree')
     spec=profile(trial)
     if trial in stock.PROFILES:
@@ -192,25 +198,41 @@ def plan(trial):
         fields(row,vendor_slot_trace_version=1,hi3372_original_deployment=TRIAL.name,
                g_entry_sha256=sha(g_entry(trial)),tcl_sha256=sha(spec.tcl),ws63_preimage_sha256=spec.before,
                same_boot_reuse=False)
-        if trial==RECEIPT:
-            fields(row,ac2_entry_sha256=sha(Path(stock.__file__)),prior_window=GUARD.name,
+        if trial==RX_LABEL:
+            fields(row,ac2_entry_sha256=sha(Path(stock.__file__)),prior_window=RECEIPT.name,
+                   ws63_source_revision=stock.RX_LABEL_SOURCE,prior_ack=stock.RECEIPT_PARKED,
+                   prior_t_window=stock.PUBLIC_LONG.name,prior_t_verified=stock.PUBLIC_VERIFIED,
+                   ws63_extension_backup=stock.ORIGINAL,operator=sha(stock.RX_LABEL_SETUP/'receiver-once.py'),
+                   observer_sha256=sha(stock.RX_LABEL_SETUP/'observe.sh'),guard_decoder_sha256=sha(PEER/'rx_edge.py'),
+                   rf_gate='Single passive dual observation. No comparison command or inferred MIC.',
+                   t_entry_sha256=sha(PEER/'observe_309.py'),media_t_deploy_sha256=sha(PEER/'deploy_309.py'),
+                   iq_entry_sha256=sha(TOOLS/'passive_transition.py'))
+            need('rf_selection_sha256' not in row,'expired comparison profile')
+            iq.check_auxiliary(row,required=True)
+        elif trial==RECEIPT:
+            archived=stock.RECEIPT_SETUP/'work/hi3372_peer/media_ac2.py'
+            need(sha(archived)==stock.RECEIPT_SETUP_ENTRY,'wrong RECEIPT operator archive')
+            fields(row,ac2_entry_sha256=sha(archived),prior_window=GUARD.name,
                    ws63_source_revision=stock.RECEIPT_SOURCE,prior_ack=stock.GUARD_PARKED,
                    ws63_extension_backup=stock.ORIGINAL,operator=sha(stock.RECEIPT_SETUP/'receiver-once.py'),
-                   observer_sha256=sha(stock.RECEIPT_SETUP/'observe.sh'),guard_decoder_sha256=sha(PEER/'rx_edge.py'),
-                   rf_selection_sha256=sha(TOOLS/'coupler_ft1_receipt.py'))
+                   observer_sha256=sha(stock.RECEIPT_SETUP/'observe.sh'),
+                   guard_decoder_sha256=sha(spec.build/'tools/hi3372_peer/rx_edge.py'),
+                   rf_selection_sha256=sha(spec.build/'tools/coupler_ft1_receipt.py'))
         elif trial==GUARD:
             fields(row,ac2_entry_sha256=stock.GUARD_SETUP_ENTRY,prior_window=AC2.name,
                    ws63_source_revision=stock.GUARD_SOURCE,prior_ack=stock.AC2_PARKED,
                    operator=sha(stock.GUARD_SETUP/'receiver-once.py'),observer_sha256=sha(stock.GUARD_SETUP/'observe.sh'),
-                   guard_decoder_sha256=sha(PEER/'rx_edge.py'))
+                   guard_decoder_sha256=sha(spec.build/'tools/hi3372_peer/rx_edge.py'))
         else:
             fields(row,ac2_entry_sha256=stock.AC2_ENTRY,prior_ack=stock.PARKED)
         need('vendor_ac1_version' not in row and 'vendor_parent_iv_version' not in row and
              read(spec.tcl)==stock.program(sys.modules[__name__],trial),'mixed AC2 observer')
     else:
         need('vendor_ac2_version' not in row,'mixed AC1 observer')
-    need(trial==RECEIPT or 'vendor_receipt_version' not in row,'unexpected receipt')
-    need(trial in (GUARD,RECEIPT) or 'vendor_rx_guard_version' not in row,'unexpected guard')
+    need(trial==RX_LABEL or not any(k in row for k in ('vendor_receipt_long_version','vendor_rx_label_version')),
+         'unexpected RX label or public KAT')
+    need(trial in (RECEIPT,RX_LABEL) or 'vendor_receipt_version' not in row,'unexpected receipt')
+    need(trial in (GUARD,RECEIPT,RX_LABEL) or 'vendor_rx_guard_version' not in row,'unexpected guard')
     fields(row,ws63_trial=trial.name,ws63_deployment=trial.name,hi3372_trial=trial.name,
            role_order='FangGe G / WS63 23121309 T',media_stages_version=spec.version,tx_first_order=1,
            vendor_ccm_selector_version=2,ws63_signed=spec.signed,ws63_package=spec.package,ws63_elf=spec.elf,
@@ -427,6 +449,8 @@ def marker_info(trial,armed,gate):
     g.accept_marker(mark,armed,seen)
     uart=read(trial/'observe/23121309.uart.bin')
     pos=mark['uart_offset']
+    if trial==RX_LABEL:
+        t.public_kats(uart)
     import ac2_evidence
     expected=(ac2_evidence.READY if trial in stock.PROFILES else
               b'[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0')
@@ -551,6 +575,8 @@ def window_witness(trial,info,uart,offset):
            window=trial.name,tcl_sha256=sha(profile(trial).tcl),plan_sha256=info['plan_sha256'])
     row=get(og/'window.json')
     marker=get(ot/'announce-request.json')
+    if trial==RX_LABEL:
+        t.public_kats(uart[offset:])
     fields(row,**info,stage='boot',confirmed=True,boot_exit=0,marker=marker,
            vendor_install_boot_sha256=log_proof(og,'boot'),uart_sha256=sha(og/'uart.bin'))
     begin=get(og/'mode-g-start.json')
@@ -748,6 +774,19 @@ def analyse(fetch,active,*,ac2=False):
     return out
 
 
+def bind_labels(uart, offset, plan, tx):
+    """Read only labels owned by the same T boot and installed member."""
+    import rx_edge
+    need(type(offset) is int and 0 <= offset < len(uart) and
+         not any(token in uart[:offset] for token in (b'RX_EDGE',b'RX_LABEL',b'RX_GUARD')),
+         'RX observations before selected boot')
+    mapped=rx_edge.replay_window(uart[offset:],plan)
+    owner=mapped['identity']
+    need(tx and (owner['parent'],owner['child'],owner['handle'])==
+         (tx['scope']['parent'],tx['epoch'],tx['handle']),'different RX and TX installation')
+    return mapped['rx_labels']
+
+
 def decode(trial,info):
     og=outdir(trial,'retired')
     uart,offset,quiet=t_window(trial)
@@ -764,6 +803,13 @@ def decode(trial,info):
     need(not any(token in uart[:offset] for token in
              (b'CCM_SELECTOR_RETIRED',b'CCM_PD ',b'CCM_BLOCK ',b'QUERY_SUITE_')),'T metadata before reset')
     result=analyse(lambda name:read(og/(name+'.bin')),uart[offset:],ac2=trial in stock.PROFILES)
+    if trial==RX_LABEL and verified:
+        try:
+            need('record_decode_error' not in receipt,'incomplete retired G snapshot')
+            result['rx_labels']=bind_labels(uart,offset,get(trial/'plan.json'),result.get('tx_selection'))
+            need(result['rx_labels']['complete'],'incomplete RX label samples')
+        except (ValueError,KeyError,IndexError,TypeError) as exc:
+            result['errors']['rx_labels']=str(exc)
     result.update(trial=trial.name,window_verified=verified,plan_sha256=info['plan_sha256'],
                   g_receipt_sha256=sha(og/'result.json'),t_receipt_sha256=sha(trial/'observe/result.json'))
     if not verified:
@@ -772,14 +818,14 @@ def decode(trial,info):
 
 
 def operation(trial,stage):
-    need(trial==RECEIPT or stage in ('check','decode'),'closed hardware window')
+    need(trial==RX_LABEL or stage in ('check','decode'),'closed hardware window')
     proof=static_check(trial)
     if stage=='check':
         if (trial/'plan.json').exists():
             proof.update(plan(trial))
         return proof
     if stage=='isolate':
-        need(trial==RECEIPT,'isolated boot only for verified G reuse')
+        need(trial==RX_LABEL,'isolated boot only for verified G reuse')
         return stock.isolation_boot(sys.modules[__name__])
     base=plan(trial)|prior(trial)|g_install(trial)
     if stage=='idle':
@@ -803,8 +849,8 @@ def main():
     cli.add_argument('trial',type=Path)
     args=cli.parse_args()
     trial=args.trial.absolute()
-    need(trial in (TRIAL,AC2,GUARD,RECEIPT) and trial.resolve()==trial,'wrong media trial')
-    need(trial==RECEIPT or args.stage in ('check','decode'),'archived windows are read only')
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL) and trial.resolve()==trial,'wrong media trial')
+    need(trial==RX_LABEL or args.stage in ('check','decode'),'archived windows are read only')
     if args.stage in ('check','decode'):
         result=operation(trial,args.stage)
     else:

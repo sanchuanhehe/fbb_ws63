@@ -526,16 +526,21 @@ def _mode_window(trial, receiver, iq, frozen_sha):
 
 
 MEDIA_TRIAL = 'hi3372-media-stages-20261217'
-MEDIA_TRIALS = (MEDIA_TRIAL, 'hi3372-media-ac2-20261217', 'hi3372-media-guard-20261217', 'hi3372-media-receipt-20261217')
+MEDIA_TRIALS = (MEDIA_TRIAL, 'hi3372-media-ac2-20261217', 'hi3372-media-guard-20261217',
+                'hi3372-media-receipt-20261217', 'hi3372-rx-label-20261228')
 
 
 def _media_plan(plan):
     from hi3372_peer import media_observe as media
-    trial = next((t for t in (media.TRIAL, media.AC2, media.GUARD, media.RECEIPT) if t.name == plan.get('ws63_trial')), None)
+    trial = next((t for t in (media.TRIAL, media.AC2, media.GUARD, media.RECEIPT, media.RX_LABEL)
+                  if t.name == plan.get('ws63_trial')), None)
     if trial is None:
         raise ValueError('unknown protected media profile')
     if (plan.get('ws63_trial') != trial.name or plan != json.loads((trial/'plan.json').read_bytes())):
         raise ValueError('unexpected encrypted media plan')
+    if trial == media.RX_LABEL and (type(plan.get('media_stages_version')) is not int or
+                                    plan['media_stages_version'] != 5 or 'rf_selection_sha256' in plan):
+        raise ValueError('RX label requires stage 5 without a comparison selection')
     media.plan(trial)
     check_auxiliary(plan, required=True)
 
@@ -684,7 +689,7 @@ def main():
             gate = _mode_preflight(trial)
     elif trial.name in MEDIA_TRIALS:
         from hi3372_peer import media_observe as media
-        if trial!=media.RECEIPT:
+        if trial != media.RX_LABEL:
             raise ValueError('sealed media run is replay only')
         media.prior(trial)
         media.no_abort(trial)

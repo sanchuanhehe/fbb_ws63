@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""One fixed protected 309 startup. No G operations, IQ, connecting peer, or serial commands."""
+"""Read-only verification of the closed 309 public startup. Live operator archived in 920bd1237."""
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -18,6 +17,8 @@ ROOT=next(p for p in SELF.parents if (p/'tools/ws63_audio/hi3372_peer/deploy_309
 PEER=ROOT/'tools/ws63_audio/hi3372_peer'
 ART=ROOT/'artifacts/ws63-audio'
 TRIAL=ART/'hi3372-public-long-309-20261228'
+SEALED=TRIAL
+SEALED_OPERATOR='2b184034c497dd3f2e4bf1fc178930df941289156ba50e51fcb4e4416c54d772'
 BUILD=ART/'build-fangge-media-309-public-long-20261228'
 SERIAL='23121309'
 SCOPE=[0x230000,0x3c8000]
@@ -31,9 +32,9 @@ FROZEN='c941153b599bf41d7b171bb912708b570ca029c974c8cc825e05fc156ae1361d'
 KAT=b'[AUDIOCTRL] RF_KAT version=1 status=3855 passed=1 scope=public-Annex-F-AES irq=0'
 LONG=b'[AUDIOCTRL] RF_MEDIA_KAT version=1 status=0 body=1 tag=1 body_sha=1 frame_sha=1 cleared=1 passed=1 irq=0'
 PINS={
-    'deploy_309.py':'76269eb7f8a3ba53cfe406f556b241a10f1d248de5b1fc4ac91fdd56c4c63376',
-    'media_ac2.py':'4c1d8f17105b8defd342f81a659fff35312ca0241a99b66cf99811c6727e86ad',
-    'media_observe.py':'86b4f6b60d941e9d11aa210bcff32b24643c526984ee2fca6e8f0d68ad1b714e',
+    'deploy_309.py':'c274f48e0334b1a7a194dbd7b49da7f1e36e482f69c6fed2789fbcd8ea41ea83',
+    'media_ac2.py':'3a5fb9eb078ff55c4e09d934ad481957f17ab5dcf477a2add2ad1ae396f905e7',
+    'media_observe.py':'db71c90ef87c39a33423d9ee157720b572a31cc263c346bcde149f385ed2ac06',
     'media_stages_exit.py':'ddc5d34f3f5004f92031a1576bc7cbf6d2c5ac79a4cc83031129e297df7cb492'}
 HS_PINS={
     'openocd':'ae5b8790166dee65b170d6e9eed78f062ed97532cfe6b6082ff66ac4494f7228',
@@ -155,7 +156,8 @@ def frozen():
 def plan(info):
     check(isinstance(FROZEN,str) and sha(canonical(info))==FROZEN,'unreviewed identity')
     return dict(trial=TRIAL.name,serial=SERIAL,profile='public-long-309-only-v1',candidate=info,
-                candidate_sha256=FROZEN,operator_sha256=sha(read(SELF)),previous_trial=OLD.name,
+                candidate_sha256=FROZEN,operator_sha256=SEALED_OPERATOR if TRIAL==SEALED else sha(read(SELF)),
+                previous_trial=OLD.name,
                 previous_t_readback=PRIOR_AP1,previous_g_isolation=PRIOR_EXIT,before=BEFORE,
                 original_backup=d.stock.ORIGINAL,scope=SCOPE,installs=1,retries=0,listen_seconds=30,
                 fangge_actions=0,iq_captures=0,parent_requested=False,media_session=False,
@@ -174,6 +176,7 @@ def binding(info):
 
 def physical_gate(info,bound):
     check(SELF==PEER/'deploy_309_public.py' and Path.cwd()==ROOT,'reviewed installation only')
+    check(TRIAL!=SEALED,'closed public hardware window')
     pin_tools()
     for path,pin in d.PINS.items():
         d.read(path,pin)
@@ -420,6 +423,7 @@ def execute(step):
     if step=='plan':
         return plan(info)
     if step in ('preimage','install'):
+        check(TRIAL!=SEALED,'closed public hardware window')
         check(SELF==PEER/'deploy_309_public.py' and Path.cwd()==ROOT,'no draft hardware access')
         d.absent(TRIAL/'flash309',TRIAL/'boot309',apdir(False))
     bound=binding(info)
@@ -434,13 +438,10 @@ def execute(step):
 
 def main():
     cli=argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('step',choices=('identity','plan','preimage','install','check'))
+    cli.add_argument('step',choices=('identity','plan','check'))
     step=cli.parse_args().step
     os.umask(0o077)
-    with (PEER/'deploy_309.py').open('rb') as lock:
-        if step in ('preimage','install'):
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        sys.stdout.buffer.write(canonical(execute(step)))
+    sys.stdout.buffer.write(canonical(execute(step)))
 
 
 if __name__=='__main__':

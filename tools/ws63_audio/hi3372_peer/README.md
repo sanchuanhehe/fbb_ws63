@@ -3854,3 +3854,28 @@ vendor_rx_label_version=1，返回 rx_labels。无新字段的历史窗口仍按
 RX_LABEL 紧跟 RX_CUSTODY，在原 RX_GUARD 读点观察释放前的三个控制半字。
 另列最先出现的两个拒收类别，各至多一项。空控制、不可用、两读不一致及
 标签不等均保留各自状态。不能据此决定进入回调或推断完整性失败。
+
+### 2026-12-28 · 只运行一次的 RX_LABEL
+
+使用原 RECEIPT 的设备、系统 Python、OpenOCD、被动 IIO 采集和隔离读点。
+在仓库根设置 `export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer`。
+`p=tools/ws63_audio/hi3372_peer`，`a=artifacts/ws63-audio`，
+`t=$a/hi3372-rx-label-20261228`，`s=$a/hi3372-rx-label-setup-20261228`。
+
+* `python3 -B "$p/deploy_309_public.py" check` 重放已封存的 23 项自检资料。
+  原版实装程序保留于 920bd1237。该实装与旧媒体窗口均禁止再次启动。
+* `python3 -B -c 'import media_observe as o; print(o.stock.freeze(o))'`
+  一次性生成计划、Tcl 和两个操作文件。仅写主机文件，不启动设备。
+  先用 `python3 -B "$p/media_observe.py" check "$t"` 重放计划，再核实占用。
+* `python3 -B "$s/receiver-once.py" "$t" --operator-login --inventory-only`
+  经原管理入口只读核实当前仪器、启动和双通道。所有阶段均须检查退出和原始回执。
+  `deploy_309.py rx-label-preimage` 仅 AP1 读取 309 全应用范围，
+  `media_observe.py isolate "$t"` 对旧故障隔离的方格做一次独立芯片重启，
+  `media_observe.py idle "$t"` 短暂停核读固定记录后恢复。确认静止后，
+  `deploy_309.py rx-label-install` 烧录 309、复位、监听孤板公开向量并做 AP1 整区回读，
+  `deploy_309.py rx-label-check` 离线核对回读及镜像。不改方格 Flash。
+* 复核两端和仪器空闲、冻结 `$s/armed.sha256` 及只读工具副本后，
+  `bash "$s/observe.sh"` 会复位两板并触发一次正常通信和一次被动采样。
+  `media_observe.py retired "$t"` 仅在 T 静止证据完整后做受限退场读取，
+  `media_observe.py decode "$t"` 离线关联。故障态不可复用，不在缺失读点时自动重跑。
+  TX、RX、公开向量与正式应用分别判断。保留原始文件，不发送比较命令。

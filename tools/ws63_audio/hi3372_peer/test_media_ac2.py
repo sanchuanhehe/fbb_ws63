@@ -1,6 +1,7 @@
 """Offline checks only. Never open a serial port or execute OpenOCD."""
 import subprocess
 import unittest
+from unittest.mock import patch
 
 import deploy_309 as dep
 import media_observe as o
@@ -8,6 +9,46 @@ import media_ac2 as stock
 
 
 class MediaAc2(unittest.TestCase):
+    def test_single_label_window_over_sealed_public_image(self):
+        trial=stock.RX_LABEL
+        before,after=dep.images(trial)
+        self.assertEqual(before,o.read(stock.PUBLIC_LONG/'readback309/application.bin'))
+        self.assertEqual(len(before),len(after))
+        self.assertEqual(after[stock.RX_LABELLED.length:],b'\xff'*1408)
+        self.assertEqual(dep.scope(trial),[0x230000,0x3c8000])
+        self.assertEqual(stock.prior(o,trial)['prior_ack'],stock.RECEIPT_PARKED)
+        launch=stock.observer(o,stock.RECEIPT_SETUP,stock.RX_LABEL_SETUP)
+        self.assertIn(b'deploy_309.py" rx-label-check',launch)
+        self.assertNotIn(stock.RECEIPT.name.encode(),launch)
+        self.assertEqual(launch.count(b'--operator-login'),1)
+        subprocess.run(['bash','-n'],input=launch,timeout=5,check=True)
+        with patch.object(stock,'PUBLIC_SEAL','0'*64):
+            with self.assertRaises(ValueError):
+                stock.predecessor(dep.read,trial)
+        with patch.object(stock.RX_LABELLED,'length',0x198001):
+            with self.assertRaises(ValueError):
+                stock.label_bound()
+
+    def test_both_public_verdicts_precede_boot(self):
+        raw=o.read(stock.PUBLIC_LONG/'boot309/23121309.uart.bin')
+        o.t.public_kats(raw)
+        for invalid in (raw.replace(b' RF_KAT ',b' KAT '),raw.replace(b'tag=1',b'tag=0'),
+                        raw.replace(b'cleared=1',b'cleared=0'),raw+raw,raw+b'PCMRF',
+                        o.t.BOOT+raw,raw+b'RF_COMPARE'):
+            with self.assertRaises(ValueError):
+                o.t.public_kats(invalid)
+
+    def test_label_boot_and_member_boundary(self):
+        from test_rx_edge import labelled, RXLabel
+        raw,_=labelled()
+        tx=dict(scope=dict(parent=1),epoch=1,handle=3)
+        self.assertTrue(o.bind_labels(b'x'+raw,1,RXLabel.plan,tx)['complete'])
+        for wrong in (dict(tx,epoch=2),dict(tx,handle=1),dict(tx,scope=dict(parent=2)),None):
+            with self.assertRaises(ValueError):
+                o.bind_labels(raw,0,RXLabel.plan,wrong)
+        with self.assertRaises(ValueError):
+            o.bind_labels(b'RX_LABEL'+raw,8,RXLabel.plan,tx)
+
     def test_protected_receipt_predecessor_and_extent(self):
         trial=stock.RECEIPT
         before,after=dep.images(trial)
@@ -50,7 +91,7 @@ class MediaAc2(unittest.TestCase):
 
     def test_no_rearm_after_ac2(self):
         self.assertEqual(dep.plan(stock.TRIAL),stock.AC2_PLAN)
-        for trial in (stock.TRIAL,stock.OLD):
+        for trial in (stock.TRIAL,stock.OLD,stock.GUARD,stock.RECEIPT):
             with self.assertRaisesRegex(ValueError,'closed hardware window'):
                 dep.ready(trial)
             with self.assertRaisesRegex(ValueError,'closed hardware window'):

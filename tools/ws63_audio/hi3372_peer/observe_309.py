@@ -1563,11 +1563,23 @@ def require_peer_gate(trial):
         raise ValueError("missing or stale FangGe pre-init proof")
 
 
+def public_kats(data):
+    """Exactly one cold self-test pair before this observer's first T control boot."""
+    short=b'[AUDIOCTRL] RF_KAT version=1 status=3855 passed=1 scope=public-Annex-F-AES irq=0'
+    long=b'[AUDIOCTRL] RF_MEDIA_KAT version=1 status=0 body=1 tag=1 body_sha=1 frame_sha=1 cleared=1 passed=1 irq=0'
+    lines=data.splitlines()
+    if not (lines.count(short)==lines.count(long)==data.count(b' RF_KAT ')==data.count(b' RF_MEDIA_KAT ')==1
+            and data.count(BOOT)==1 and data.index(short)<data.index(long)<data.index(BOOT)
+            and b'RF_COMPARE' not in data and b'PCMRF' not in data):
+        raise ValueError('missing or crossed public KAT or unexpected comparison')
+
+
 def media_ready(trial, output, live):
     """Arm just one encrypted READY/START after both application spans and peer owner verify."""
     import deploy_309 as dep
     import media_observe as g
-    if trial not in dep.MEDIA_TRIALS or output != trial/'observe' or not live:
+    if (trial!=g.RX_LABEL or trial not in dep.MEDIA_TRIALS or trial.resolve()!=trial
+            or output!=trial/'observe' or output.resolve()!=output or not live):
         raise ValueError("wrong staging capture or scope")
     verified = dep.media_receipt(trial)
     g.no_abort(trial)
@@ -1584,10 +1596,11 @@ def media_ready(trial, output, live):
 
 
 def capture(trial, output, label_status_parent_window=False):
-    from passive_transition import MEDIA_TRIAL, MEDIA_TRIALS
+    from passive_transition import MEDIA_TRIALS
     media = trial.name in MEDIA_TRIALS
-    if trial.name == MEDIA_TRIAL:
-        raise ValueError('archived AC1 capture cannot be repeated')
+    if media or trial.name=='hi3372-rx-label-20261228':
+        if not media or trial!=ROOT/'artifacts/ws63-audio/hi3372-rx-label-20261228':
+            raise ValueError('archived or unregistered media capture cannot be repeated')
     if trial.name in (TX_WIRE_TRIAL, CCM_DUAL_TRIAL, *MEDIA_TRIALS):
         from passive_transition import require_armed
         require_armed(trial)
@@ -1613,6 +1626,9 @@ def capture(trial, output, label_status_parent_window=False):
     try:
         with session, (output / "reset.log").open("xb") as log:
             if media:
+                # Recheck the same plan and G preflight after acquiring the T session.
+                if media_ready(trial,output,label_status_parent_window)!=verified:
+                    raise ValueError('changed media installation')
                 require_armed(trial)
                 if (trial/'media-abort.json').exists():
                     raise RuntimeError("cancelled before reset")
@@ -1638,9 +1654,15 @@ def capture(trial, output, label_status_parent_window=False):
                 if not state["start_seen"] and boot >= 0:
                     started = data.find(ANNOUNCE, boot)
                     if started >= 0:
-                        state["start_seen"] = True
                         if media:
+                            try:
+                                public_kats(data[offset:started])
+                            except ValueError:
+                                # Keep draining for the original duration. No launch marker on failure.
+                                state['public_kat_failed']=True
+                                continue
                             session.logs[SERIAL].flush()
+                        state["start_seen"] = True
                         receipt(output / "announce-request.json", dict(
                             serial=SERIAL, receipt_monotonic_ns=time.monotonic_ns(),
                             uart_offset=started, text=ANNOUNCE.decode(),

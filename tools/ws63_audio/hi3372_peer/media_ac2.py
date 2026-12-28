@@ -3,6 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import hashlib
 import json
+import re
 import subprocess
 import time
 
@@ -68,11 +69,75 @@ RECEIPTED = SimpleNamespace(
     tcl=RECEIPT/'operator.tcl',length=1668032,end=0x3c8000,version=4,
     name='media-receipt-4',marker='MEDIA_RECEIPT',
     setting={'vendor_ac2_version':1,'vendor_rx_guard_version':1,'vendor_receipt_version':1})
-PROFILES = {TRIAL:STOCK, GUARD:GUARDED, RECEIPT:RECEIPTED}
+RECEIPT_PLAN='e980801043e8b650675c870ae0d3cd36c3d18c0357e2cc43ea1b57ccba6f6e1e'
+RECEIPT_SETUP_ENTRY='4c1d8f17105b8defd342f81a659fff35312ca0241a99b66cf99811c6727e86ad'
+RECEIPT_PARKED='9c0cd0af34b14d495fed2be4a6b8f41812239c143a1573bd2c3d19eb8f0731ed'
+RECEIPT_G_EVENT='b87254275e7aaf745c86495fcb8d88b2777b7422093f824c1939cce89ebc4308'
+RECEIPT_EXIT=ART/'hi3372-media-receipt-isolation-20261217'
+PUBLIC_BUILD=ART/'build-fangge-media-309-public-long-20261228'
+PUBLIC_MANIFEST='a0ad0ac7ba2a42854fe94c0cff9e55bc3915938cf7e5683b3032d395e3153bde'
+PUBLIC_LONG=ART/'hi3372-public-long-309-20261228'
+PUBLIC_SEAL='867c301aca61bb0306d4a28f3a8469059faa35124afc81b6f84e4a375e832868'
+PUBLIC_FULL='8e3e851db190735275bf62b52317ec7c99928d812fe4ede9ff1f4525d2fafa20'
+PUBLIC_VERIFIED='fc1c2677d3d2ac71b396d1f9bcb14928ec033cb688df4eeb4b6b21db948b4347'
+RX_LABEL=ART/'hi3372-rx-label-20261228'
+RX_LABEL_SETUP=ART/'hi3372-rx-label-setup-20261228'
+RX_LABEL_SOURCE='14a585d89b5ffaaab9abea95d70f79676d5ea52b'
+RX_LABELLED=SimpleNamespace(
+    build=ART/'build-fangge-media-309-rx-label-20261228',
+    signed='c2709b641a6308ddd8675052962ec984d4c2c76feb264a17a2f59f1dfc16ba36',
+    full='04ac8b4c196bc87b07326076fab0b32d1d19cc2db6cd9ec6f56e2ae560b80093',
+    length=1669760,
+    elf='66d34fe53776de848cc81dcf458175a6cd71e731800ecd4bc55cc52bcc954517',
+    package='3df94c052f455ae806a58e3f96e8f3b05d681f5819e755c36da8abf77b29945a',
+    manifest='426b182732360f1a3e6dfbb7748717d8c57720c7967700471d9f3675a9e2f88f',
+    driver='8b65272884e4c13e4da355a9af657013873fcc59c578d5f1ed1b03803522b8a5',
+    link='18d55a99b7fc3a273db399b2e08141f52a356c1015958b13099f06997a106619',
+    before=PUBLIC_FULL,tcl=RX_LABEL/'operator.tcl',end=0x3c8000,version=5,
+    name='media-rx-label-5',marker='MEDIA_RX_LABEL',
+    setting=dict(RECEIPTED.setting,vendor_receipt_long_version=1,vendor_rx_label_version=1))
+PROFILES = {TRIAL:STOCK, GUARD:GUARDED, RECEIPT:RECEIPTED, RX_LABEL:RX_LABELLED}
+
+
+def label_bound():
+    p=RX_LABELLED
+    if not (isinstance(RX_LABEL_SOURCE,str) and re.fullmatch('[0-9a-f]{40}',RX_LABEL_SOURCE)
+            and all(isinstance(x,str) and re.fullmatch('[0-9a-f]{64}',x)
+                    for x in (p.signed,p.elf,p.package,p.manifest,p.driver,p.link,p.full))
+            and type(p.length) is int and 0x197000<p.length<=0x198000 and p.end==0x3c8000
+            and p.before==PUBLIC_FULL and p.full not in (p.before,RECEIPTED.full)
+            and p.signed!=RECEIPTED.signed and p.elf!=RECEIPTED.elf and p.package!=RECEIPTED.package):
+        raise ValueError('RX label identity or extent not frozen')
+
+
+def public_predecessor(read_checked):
+    """Pin the completed single-board deployment without importing its original live operator."""
+    seal=read_checked(PUBLIC_LONG/'SHA256SUMS',PUBLIC_SEAL)
+    items={PUBLIC_LONG/n.removeprefix('./'):h for h,n in
+           (line.split('  ',1) for line in seal.decode().splitlines())}
+    if (len(items)!=23 or len(seal.splitlines())!=23 or PUBLIC_LONG.resolve()!=PUBLIC_LONG or
+            set(items)!={p for p in PUBLIC_LONG.rglob('*') if p!=PUBLIC_LONG/'SHA256SUMS' and
+                         (p.is_symlink() or not p.is_dir())}):
+        raise ValueError('changed public KAT archive')
+    for path,h in items.items():
+        if path.stat().st_nlink!=1 or path.resolve()!=path:
+            raise ValueError('shared or redirected public KAT record')
+        read_checked(path,h)
+    verified=json.loads(read_checked(PUBLIC_LONG/'verified.json',PUBLIC_VERIFIED))
+    if (verified['trial']!=PUBLIC_LONG.name or verified['serial']!='23121309' or
+            verified['complete_readback'] is not True or verified['readback_sha256']!=PUBLIC_FULL or
+            verified['prior_g_quarantine'] is not True or verified['media_assessed'] is not False or
+            not all(verified['public_vectors'][k] is True for k in
+                    ('annex_f_passed','public_320_passed','cleared','stop_and_removal'))):
+        raise ValueError('unconfirmed public KAT result')
+    return read_checked(PUBLIC_LONG/'readback309/application.bin',PUBLIC_FULL)
 
 
 def predecessor(read_checked, trial=TRIAL):
     """Before any erase, require the extra sector to match both full previous backups."""
+    if trial==RX_LABEL:
+        label_bound()
+        return public_predecessor(read_checked)
     if trial==RECEIPT:
         head=read_checked(GUARD/'readback309/application.bin',GUARDED.full)
         a,b=(read_checked(ART/f'hi3372-peer-309-readback-20261205-r{i}/application.bin',ORIGINAL) for i in (1,2))
@@ -114,7 +179,9 @@ def observer(o,old_setup,setup):
         (AC2_SETUP,GUARD_SETUP):
             ('78312547611739094232d362b6220e5ac197173c25d4b081b95286ac819dc9e6',TRIAL,GUARD,'ac2','guard'),
         (GUARD_SETUP,RECEIPT_SETUP):
-            ('096d288c0eba9a27264fa357fa7830686767d29cf5f555be3e593e6e4eeed5bc',GUARD,RECEIPT,'guard','receipt')}
+            ('096d288c0eba9a27264fa357fa7830686767d29cf5f555be3e593e6e4eeed5bc',GUARD,RECEIPT,'guard','receipt'),
+        (RECEIPT_SETUP,RX_LABEL_SETUP):
+            ('0b45c1e74f7e0940005f7490161a0fb82da7de23cf6b45ab8c6e29abbde77c0e',RECEIPT,RX_LABEL,'receipt','rx-label')}
     o.need(pair in transitions,'wrong launcher binding')
     digest,source,target,old,new=transitions[pair]
     return _bind(old_setup/'observe.sh',digest,((old_setup.name,setup.name),(source.name,target.name),
@@ -122,54 +189,62 @@ def observer(o,old_setup,setup):
 
 
 def freeze(o):
-    """Seal one new receive-only IQ window. The prior GUARD is replay-only."""
+    """Seal one new receive-only IQ window. The prior RECEIPT is replay-only."""
     import deploy_309 as dep
     import media_stages_exit as closed
-    before,after=dep.images(RECEIPT)
-    o.need(len(before)==len(after)==0x198000 and closed.verify(closed.GUARD)['snapshot_verified'],
+    label_bound()
+    before,after=dep.images(RX_LABEL)
+    o.need(len(before)==len(after)==0x198000 and closed.verify(closed.RECEIPT)['snapshot_verified'],
            'unverified predecessor')
-    o.need(o.sha(GUARD/'plan.json')==GUARD_PLAN and RECEIPT.resolve()==RECEIPT,'wrong predecessor')
-    prior(o,RECEIPT)
-    setup=RECEIPT_SETUP
+    o.need(o.sha(RECEIPT/'plan.json')==RECEIPT_PLAN and RX_LABEL.resolve()==RX_LABEL,'wrong predecessor')
+    prior(o,RX_LABEL)
+    setup=RX_LABEL_SETUP
     o.need(setup.resolve()==setup,'different setup')
-    scope=((GUARD_SETUP.name,setup.name),(GUARD.name,RECEIPT.name))
-    data=_bind(GUARD_SETUP/'receiver-once.py',
-               'dce4318e99c4c212dbbe27338fcc8794c157c3631203d63ff8410153f3ac1324',scope,o)
-    launch=observer(o,GUARD_SETUP,setup)
-    o.absent(ART,RECEIPT.name)
+    scope=((RECEIPT_SETUP.name,setup.name),(RECEIPT.name,RX_LABEL.name))
+    data=_bind(RECEIPT_SETUP/'receiver-once.py',
+               'c4d255c673ce4b2b8b8148e77ff17f87e2b632406b935a4f6ca5723687e4d9f1',scope,o)
+    launch=observer(o,RECEIPT_SETUP,setup)
+    o.absent(ART,RX_LABEL.name)
     setup.mkdir(mode=0o700,exist_ok=True)
     o.absent(setup,'receiver-once.py','observe.sh')
     with (setup/'receiver-once.py').open('xb') as f:
         f.write(data)
     with (setup/'observe.sh').open('xb') as f:
         f.write(launch)
-    RECEIPT.mkdir(mode=0o700)
-    with RECEIPTED.tcl.open('xb') as f:
-        f.write(program(o,RECEIPT))
-    row=o.get(GUARD/'plan.json')
-    row.update(ws63_trial=RECEIPT.name,hi3372_trial=RECEIPT.name,ws63_deployment=RECEIPT.name,
-               ws63_source_revision=RECEIPT_SOURCE,prior_window=GUARD.name,prior_ack=GUARD_PARKED,
-               ws63_preimage_sha256=RECEIPTED.before,ws63_flash_range=dep.scope(RECEIPT),
-               ws63_extension_backup=ORIGINAL,ws63_signed=RECEIPTED.signed,
-               ws63_package=RECEIPTED.package,ws63_elf=RECEIPTED.elf,
-               readback_309_expected=RECEIPTED.full,media_stages_version=RECEIPTED.version,
-               vendor_receipt_version=1,media_t_deploy_sha256=o.sha(o.PEER/'deploy_309.py'),
-               g_entry_sha256=o.sha(o.SELF),tcl_sha256=o.sha(RECEIPTED.tcl),
+    RX_LABEL.mkdir(mode=0o700)
+    with RX_LABELLED.tcl.open('xb') as f:
+        f.write(program(o,RX_LABEL))
+    row=o.get(RECEIPT/'plan.json')
+    # Historical one-shot comparison is closed. No new command or RF-selection grant.
+    del row['rf_selection_sha256']
+    row['passive_iq_auxiliary'].update(boot=o.iq.BOOT,serial=o.iq.DEVICE)
+    o.iq.check_auxiliary(row,required=True)
+    row.update(ws63_trial=RX_LABEL.name,hi3372_trial=RX_LABEL.name,ws63_deployment=RX_LABEL.name,
+               ws63_source_revision=RX_LABEL_SOURCE,prior_window=RECEIPT.name,prior_ack=RECEIPT_PARKED,
+               ws63_preimage_sha256=RX_LABELLED.before,ws63_flash_range=dep.scope(RX_LABEL),
+               ws63_extension_backup=ORIGINAL,ws63_signed=RX_LABELLED.signed,
+               ws63_package=RX_LABELLED.package,ws63_elf=RX_LABELLED.elf,
+               readback_309_expected=RX_LABELLED.full,media_stages_version=RX_LABELLED.version,
+               prior_t_window=PUBLIC_LONG.name,prior_t_verified=PUBLIC_VERIFIED,
+               vendor_receipt_long_version=1,vendor_rx_label_version=1,media_t_deploy_sha256=o.sha(o.PEER/'deploy_309.py'),
+               g_entry_sha256=o.sha(o.SELF),tcl_sha256=o.sha(RX_LABELLED.tcl),
                t_entry_sha256=o.sha(o.PEER/'observe_309.py'),iq_entry_sha256=o.sha(o.TOOLS/'passive_transition.py'),
                operator=o.sha(setup/'receiver-once.py'),observer_sha256=o.sha(setup/'observe.sh'),
                ac2_entry_sha256=o.sha(Path(__file__)),guard_decoder_sha256=o.sha(o.PEER/'rx_edge.py'),
-               rf_selection_sha256=o.sha(o.TOOLS/'coupler_ft1_receipt.py'),
-               rf_gate='First dual common 324B CRC24 view only. One retired T comparison. No G MIC verdict.')
-    with (RECEIPT/'plan.json').open('x') as f:
+               rf_gate='Single passive dual observation. No comparison command or inferred MIC.')
+    with (RX_LABEL/'plan.json').open('x') as f:
         json.dump(row,f,indent=2)
         f.write(chr(10))
-    o.static_check(RECEIPT)
-    return dict(plan=dep.plan(RECEIPT),previous=prior(o,RECEIPT),start=hex(dep.SCOPE[0]),end=hex(RECEIPTED.end))
+    o.static_check(RX_LABEL)
+    return dict(plan=dep.plan(RX_LABEL),previous=prior(o,RX_LABEL),start=hex(dep.SCOPE[0]),end=hex(RX_LABELLED.end))
 
 
 def prior(o,trial=TRIAL):
     o.need(trial in PROFILES,'wrong prior')
+    if trial==RX_LABEL:
+        label_bound()
     isolation,parked,previous,digest=(
+        (RECEIPT_EXIT,RECEIPT_PARKED,RECEIPT,RECEIPT_G_EVENT) if trial==RX_LABEL else
         (GUARD_EXIT,GUARD_PARKED,GUARD,GUARD_G_EVENT) if trial==RECEIPT else
         (AC2_EXIT,AC2_PARKED,TRIAL,'e9cb2ebad82fd83adf3aa1323d5dd8a88e19367df0541a660cb0b9cc443538d8')
         if trial==GUARD else
@@ -205,35 +280,36 @@ def isolation_boot(o):
     """Separate reset of the quarantined G; T has not been flashed or announced yet."""
     import media_stages_exit as old_exit
     import deploy_309 as dep
-    o.no_abort(RECEIPT)
-    o.absent(RECEIPT,'g-isolate','observe','observed-3372','flash3372','flash309',
+    label_bound()
+    o.no_abort(RX_LABEL)
+    o.absent(RX_LABEL,'g-isolate','observe','observed-3372','flash3372','flash309',
              'boot309','readback309','hi3372-boot-records','passive-transition')
-    o.static_check(RECEIPT)
-    prior(o,RECEIPT)
-    o.need(old_exit.verify(old_exit.GUARD)['snapshot_verified'],'unverified original isolation')
-    dep.verify_ap1(RECEIPT,True)
+    o.static_check(RX_LABEL)
+    prior(o,RX_LABEL)
+    o.need(old_exit.verify(old_exit.RECEIPT)['snapshot_verified'],'unverified original isolation')
+    dep.verify_ap1(RX_LABEL,True)
     o.g_install(OLD)
-    binding=dep.plan(RECEIPT)
-    o.fields(o.get(RECEIPT/'passive-inventory/inventory.json'),
+    binding=dep.plan(RX_LABEL)
+    o.fields(o.get(RX_LABEL/'passive-inventory/inventory.json'),
              boot=o.iq.BOOT,serial=o.iq.DEVICE,idle=True)
-    d=RECEIPT/'g-isolate'
-    script=isolate_program(o,RECEIPT)
+    d=RX_LABEL/'g-isolate'
+    script=isolate_program(o,RX_LABEL)
     dep.owner_guard()
     o.g.require_free_retired_probe()
     d.mkdir(mode=0o700)
     with (d/'restart.tcl').open('xb') as f:
         f.write(script)
     start=time.monotonic_ns()
-    o.once(d/'operation.json',dict(plan_sha256=binding,previous=GUARD_PARKED,
+    o.once(d/'operation.json',dict(plan_sha256=binding,previous=RECEIPT_PARKED,
                                    start_ns=start,script_sha256=o.sha(d/'restart.tcl')))
-    o.need(o.read(d/'restart.tcl')==script and dep.plan(RECEIPT)==binding,'changed reset')
+    o.need(o.read(d/'restart.tcl')==script and dep.plan(RX_LABEL)==binding,'changed reset')
     with o.g.p2_port() as fd,(d/'console.log').open('xb') as log:
         raw=bytearray()
         o.g.collect(fd,raw,.3)
         o.need(not raw,'G no longer quiet')
         args=o.g.probe_command(d/'normal-restart.log',d/'restart.tcl')
         with subprocess.Popen(args,stdout=log,stderr=subprocess.STDOUT,
-                              env=o.environment(RECEIPT,'boot')) as proc:
+                              env=o.environment(RX_LABEL,'boot')) as proc:
             start_rx=time.monotonic_ns()
             while time.monotonic_ns()-start_rx < 30_000_000_000:
                 o.g.collect(fd,raw,.05)
@@ -245,7 +321,7 @@ def isolation_boot(o):
     o.once(d/'result.json',dict(plan_sha256=binding,exit=code,operation=o.sha(d/'operation.json'),
            start_rx=start_rx,stop_rx=time.monotonic_ns(),uart=o.sha(d/'uart.bin'),
            log=o.log_proof(d,'boot')))
-    return reused(o,RECEIPT)
+    return reused(o,RX_LABEL)
 
 
 def reused(o,trial=TRIAL):
