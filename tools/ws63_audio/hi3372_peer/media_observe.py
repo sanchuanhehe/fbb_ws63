@@ -69,6 +69,7 @@ MEMBER=member.WINDOW
 ORDER=order.WINDOW
 BMIC=bmic.WINDOW
 INPUT=bmic.INPUT
+RETAINED=ART/'hi3372-same-member-20261228'
 LEGACY_PLAN='2f3b9be085eb035aad603f2d00f39c1e7314492d58f0347317e4905621551a29'
 LEGACY_CODE=ART/'hi3372-media-stages-setup-20261217/work'
 LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
@@ -77,7 +78,16 @@ LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
                        marker='MEDIA_STAGES',setting={'vendor_ac1_version':1})
 
 
+def _retained():
+    # The two-START entry owns its own immutable plan and deployment checks.
+    # Share the P2 reset, marker and AP0 snapshot code, never the v9 receipt.
+    import same_member_window
+    return same_member_window
+
+
 def profile(trial):
+    if trial==RETAINED:
+        return _retained().spec()
     if trial==BMIC:
         return bmic.spec()
     if trial==INPUT:
@@ -96,6 +106,8 @@ def profile(trial):
 
 def g_entry(trial):
     """An archived record names its actual operator, never the newer replay tool."""
+    if trial==ART/'hi3372-bmic-timing-20261228':
+        return bmic.timing_operator('media_observe.py')
     if trial==INPUT:
         return bmic.INPUT_CODE/'media_observe.py'
     if trial==bmic.OLD:
@@ -117,10 +129,14 @@ def g_entry(trial):
 
 
 def g_signed(trial):
+    if trial==RETAINED:
+        return _retained().fg.SIGNED
     return member.SIGNED if trial in (MEMBER,ORDER,BMIC,INPUT) else SIGNED
 
 
 def g_image(trial):
+    if trial==RETAINED:
+        return _retained().image()
     if trial in (ORDER,BMIC,INPUT):
         return g_image(MEMBER)
     return read((TRIAL if trial in stock.PROFILES else trial)/'flash3372/after.bin')
@@ -168,6 +184,8 @@ def preflight(trial,stage):
 
 
 def layout(trial=None):
+    if trial==RETAINED:
+        return _retained().layout()
     source=profile(trial).tcl if trial in (MEMBER,ORDER,BMIC,INPUT) else TCL
     rows = re.findall(r'(?m)^ +([\w-]+) +(\w+) +(0x[0-9a-f]{8}) (\d+)$',read(source).decode())
     names = {name for name,_ in g.records_for(g.CCM_SELECTOR_LAYOUT)} | {'tx-first-order'}
@@ -408,7 +426,7 @@ def log_proof(folder,stage):
 
 
 def idle_state(out):
-    g.check_idle_records(out,g.CCM_SELECTOR_LAYOUT)
+    g.check_idle_records(out,g.MEMBER_CLOCK_LAYOUT if out.parent==RETAINED else g.CCM_SELECTOR_LAYOUT)
     need(read(out/'tx-first-order.bin')==bytes(76),'stale first TX order')
     cm=g.decode_connection(read(out/'connection.bin'))
     scan=g.decode_discovery(read(out/'discovery.bin'))
@@ -431,8 +449,13 @@ def raw_witness(trial,stage):
         item=out/(name+'.bin')
         need(iq._file(item).stat().st_size==z and item.stat().st_nlink==1,'missing or shared G record '+name)
         hashes[name+'_sha256']=sha(item)
+    def validate_records():
+        if trial==RETAINED:
+            _retained().records(out,stage)
+        else:
+            g.read_objects(out,g.CCM_SELECTOR_LAYOUT)
     if stage=='idle':
-        g.read_objects(out,g.CCM_SELECTOR_LAYOUT)
+        validate_records()
         idle_state(out)
         if trial in (MEMBER,ORDER,BMIC,INPUT):
             for name,(_,size) in member.EXTRA.items():
@@ -448,7 +471,7 @@ def raw_witness(trial,stage):
                 c['connected']==c['disconnected']==c['generation']==c['connected_generation']==1 and
                 c['address_sdk']==T_ADDRESS and c['conn_id']==c['disconnect_id'] and
                 not c['unmatched_callbacks'] and not c['cleanup_timeout'])
-            g.read_objects(out,g.CCM_SELECTOR_LAYOUT)
+            validate_records()
         except ValueError as exc:
             hashes['record_decode_error']=str(exc)
     return hashes
@@ -520,14 +543,16 @@ def abort(trial,stage,exc):
 
 
 def require_armed(trial):
-    if trial==BMIC:
+    if trial==RETAINED:
+        _retained().armed()
+    elif trial==BMIC:
         bmic.armed(sys.modules[__name__])
     else:
         iq.require_armed(trial)
 
 
 def arm_digest(trial):
-    if trial in (BMIC,INPUT):
+    if trial in (BMIC,INPUT,RETAINED):
         return sha(outdir(trial,'boot')/'armed')
     return sha(trial/'passive-transition/armed.json')
 
@@ -543,14 +568,16 @@ def marker_info(trial,armed,gate):
     g.accept_marker(mark,armed,seen)
     uart=read(trial/'observe/23121309.uart.bin')
     pos=mark['uart_offset']
-    if trial==BMIC:
+    if trial==RETAINED:
+        _retained().marker(uart[:pos])
+    elif trial==BMIC:
         bmic.marker(uart)
     elif trial==ORDER:
         order.install.public_kats(uart)
     elif trial in (RX_LABEL,MEMBER):
         t.public_kats(uart)
     import ac2_evidence
-    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial in (MEMBER,ORDER,BMIC,INPUT) else
+    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial in (MEMBER,ORDER,BMIC,INPUT,RETAINED) else
               b'[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0')
     need(type(pos) is int and 0<=pos<len(uart)<=65536 and uart.startswith(t.ANNOUNCE,pos)
          and uart.count(t.BOOT)==uart.count(t.ANNOUNCE)==1 and uart.index(t.BOOT)<pos
@@ -684,7 +711,9 @@ def window_witness(trial,info,uart,offset):
            window=trial.name,tcl_sha256=sha(profile(trial).tcl),plan_sha256=info['plan_sha256'])
     row=get(og/'window.json')
     marker=get(ot/'announce-request.json')
-    if trial in (BMIC,INPUT):
+    if trial==RETAINED:
+        _retained().marker(uart[offset:marker['uart_offset']])
+    elif trial in (BMIC,INPUT):
         bmic.marker(uart[offset:])
     elif trial==ORDER:
         order.install.public_kats(uart[offset:])

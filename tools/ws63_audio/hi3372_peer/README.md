@@ -4387,3 +4387,30 @@ whole previous span, writes the application once, compares all 296 sectors
 and requests normal boot with the same loader session. Do not rerun after
 the action marker. The verifier checks retained UART byte order and content.
 Byte streams alone cannot prove a sub-second quiet period.
+
+### One OPEN and two protected STARTs
+
+Run from the repository root with Python 3, pyserial, readelf, Tcl, the
+pinned OpenOCD tools, complete predecessor receipts and both signed builds.
+`p=tools/ws63_audio/hi3372_peer`. `python3 -I -B "$p/same_member_window.py" static`
+only validates the firmware and object layout. The offline `freeze` creates
+the unique plan, G operator and SHA list after a matching T full readback.
+Use `check` for offline replay, `before-g` only before the single G installation.
+The v9 observer remains bound to its archived operator and single-start readback.
+
+For this specific release only, after the G transfer and completed isolated scan,
+run the following steps once, in order, using the same Python command with
+`static` replaced by the stage name. `idle` briefly halts G to read image IDs
+and 48 allowlisted records, then releases the probe. `window` pulses 309 nRESET
+once and issues one normal G reset on the fresh 309 announcement. It saves P2
+and 309 UART records in `artifacts/ws63-audio/hi3372-same-member-20261228`.
+The 30 and 42 second times are acquisition lengths. Both PCM sources request
+two runs of 300 frames at 10 ms. `retired` requires a complete paired capture
+and confirmed T shutdown before another brief G snapshot. `review` checks
+receipts without contacting either device. No RF instrument is opened.
+Stop on any error. A hardware receipt alone does not establish media success.
+
+Offline regression with the original artifacts present is
+`PYTHONPATH="$p:tools/ws63_audio" python3 -B -m unittest test_same_member_window`.
+The tests use the actual pre-init Tcl in disposable directories. They never
+invoke OpenOCD or enter a serial session.

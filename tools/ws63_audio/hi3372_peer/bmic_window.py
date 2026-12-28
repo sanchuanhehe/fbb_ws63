@@ -182,6 +182,13 @@ def input_plan(o):
                 hi3372_elf_sha256=member.ELF,controller_sha256=p['controller'],serial=o.g.PROBE)
 
 
+def timing_operator(name):
+    path = archive.ART/'hi3372-bmic-timing-bound-setup-20261228/window-release/tools/ws63_audio/hi3372_peer'/name
+    archive.read(path,{'media_observe.py':'ccb81bec90c4a635da6fb388eb00b94432a04c22f38b52a9baa3f23c3e65b633',
+                       'bmic_window.py':'655b4ee4c1d10c35f234d8bb4e41a5f70881049d2b91951162a7aa5465cb17ac'}[name])
+    return path
+
+
 def expected(o):
     import bmic_install as i
     t = spec()
@@ -195,10 +202,11 @@ def expected(o):
              prior_t_window=INPUT.name,prior_window=INPUT.name,prior_t_verified=detail['t_result_sha256'],
              t_install_sha256=CHECK,ws63_preimage_sha256=t.before,ws63_signed=t.signed,ws63_package=t.package,
              readback_309_expected=t.full,ws63_elf=t.elf,ws63_flash_range=i.SCOPE,ws63_verified_range=i.READ_SCOPE,
-             ws63_application_sha256=i.TIMING.AFTER,g_entry_sha256=o.sha(o.SELF),tcl_sha256=o.sha(t.tcl),
+             ws63_application_sha256=i.TIMING.AFTER,g_entry_sha256=o.sha(o.g_entry(WINDOW)),tcl_sha256=o.sha(t.tcl),
              member_profile_sha256=o.sha(Path(member.__file__)),t_entry_sha256=o.sha(o.PEER/'observe_309.py'),
              media_t_deploy_sha256=o.sha(i.SELF),ac2_entry_sha256=o.sha(o.PEER/'media_ac2.py'),
-             bmic_profile_sha256=o.sha(Path(__file__)),observer_sha256=o.sha(PAIR),
+             bmic_profile_sha256=o.sha(timing_operator('bmic_window.py') if
+                 WINDOW==archive.ART/'hi3372-bmic-timing-20261228' else Path(__file__)),observer_sha256=o.sha(PAIR),
              normal_retirement_reader=o.sha(o.PEER/'bmic_exit.py'),
              timing_gate='Require both retired callback map and first in-flight clock. Neither proves ACK.',
              **prior_verified,**t.setting)
