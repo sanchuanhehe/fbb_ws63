@@ -5003,3 +5003,15 @@ RS02 沿用 PH01 首段。第二次绑定时的 248 B 记录含标识、次数�
 为读前、中、后成员不符，5 会话不符，6 不一致，7 首对只跨单个合法 START。
 仅 7 可另读一对，且第二对必须逐字节延续首对末值。两对共用一次 2 ms
 保护和原播放轴。原因 1 还须另查 RS01 终态、成员及实际发包。
+
+`ft2_edge_window.py` 只用于一次 RS02，目录前缀为
+`artifacts/ws63-audio/hi3372-ft2-edge{,-sdk,-g-install,-setup,-design}-20261228`。
+入口与 PH01 相同，SDK Python 以 `-IB` 在仓库根运行。用同一解释器从本目录
+导入 `ft2_edge_release as r`，离线 `r.prepare(Path('../hi3372/headset').resolve(),r.PACK)`
+只生成一次安装与原像包，`r.check(r.PACK)` 重放。输入为 PH01 整区旧像、原始转录、
+SDK 封条、控制器及 309 固定安装。主机测试见 `test_ft2_edge_*.py`。
+`contract` 只核验。经占用和原像核对后 `freeze` 封存计划及三阶段 Tcl。
+`install-g` 复位并写方格应用，核对前后 297 页和启动，禁止自动重试。
+`idle` 读方格，`ready` 离线，`window` 复位双端进行一次媒体观测，
+`retired` 仅在 309 有终态后读取方格，`review` 离线。完整观察要求 54 个对象。
+阶段输出单独存放到 design 目录，不能混入安装或窗口目录。无 E310 操作。
