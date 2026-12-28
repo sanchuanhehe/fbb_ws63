@@ -4789,3 +4789,24 @@ running 并单独保存 rollback309 的应用与保护页。`recovery` 仅离线
 前一阶段失败保留现场，不自动重试或恢复。方格和 E310 均不操作。
 旧短包不能恢复新增的最后一页，回退输入为双读的完整应用原像。
 冷启不创建媒体链，完整窗口另行冻结。
+
+### TURN 受保护双启动及离线解析
+
+固定签名方格 G、已装 TURN 的 309 T。沿用上一节和 RS01 的 Python、
+探针、Tcl 与串口。仅本机 `python3 -IB tools/ws63_audio/hi3372_peer/turn_window.py 动作`。
+输入为 t-plan、完整冷启与回读、RS01 全部退场及封存件。输出到
+hi3372-turn-20261228、hi3372-turn-setup-20261228（预先建立 setup）。
+
+* draft、static、check、ready、review 仅核对本地记录。freeze 在正常安装
+  后锁定一次计划、G 读报、工具和上一轮身份。任一参与文件变动拒绝启动。
+* idle 在上轮清退已核实且双端安静后，对 G 做一次隔离 PMU 重启，
+  30 s 后读空闲记录。ready 通过才执行唯一 window。窗口含 T 一次
+  nRESET、G 一次标记启动。G 观察 30 s，T 采集 52 s，无 IQ 或自动重试。
+  retired 只在 T 安静并完整退场后读 G 的终态，不写应用或强制归还额度。
+* `restart_turn.decode(raw)` 仅解析六字原生记录。用
+  `restart_turn.crosscheck(raw, result)` 联核 `turn_window.paired()[1]`
+  与 `turn_window.review()['result']`，输入和轨迹与原账本完全同源。
+  严格闭合分支要求逐事件 RXPD/END/统计、位图和旧记录均能对账。
+  缺帧、截断或错位时分别保留原始 UART、旧账本及新证据失败，
+  不据此替其他层判定成败。按任务上下文运行，不连接 RF。
+* 主机回归使用 `PYTHONPATH=tools/ws63_audio/hi3372_peer:tools/ws63_audio:tools/iso_probe python3 -B -m unittest test_turn_window test_restart_turn test_restart_slots_ledger`。
