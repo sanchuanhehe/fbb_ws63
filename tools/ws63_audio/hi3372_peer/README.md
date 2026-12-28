@@ -4120,3 +4120,21 @@ subprocess.run(argv, check=True)
 低 14 位减 8192 得调整后时钟相对本笔 deadline 的有符号 tick 数。
 无效值 0 至 4 分别表示没有样本、身份或基准不符、事件越界、时差越界、原记录无效。
 从未命中首样、原记录不完整及缺失日志均不得按首事件已检查处理。
+
+`bmic_install.py` 的旧配置现只允许离线 plan/check，check 必须逐字节重放旧回读。
+为 v8 重放，冻结 2c905d304 的原观察工具，位置为本阶段 setup/input-release。
+在空目录中可用 `git archive 2c905d304 -- tools/ws63_audio/hi3372_peer` 恢复该输入。
+保持旧采样时间窗与原始 FAIL。部署时只允许新的 `--timing` 精确构建。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+python3 -I -B "$p/bmic_install.py" plan --timing
+python3 -I -B "$p/test_bmic_install.py"
+```
+
+plan 的逐字节相同副本必须同时为本阶段 setup/install-plan.json 与 install/plan.json。
+`preimage --timing` 只读 309 当前应用。仅当上轮清退成立、设备无占用、原像一致、
+候选与冻结回执全部匹配时，`install --timing` 会使用 nRESET、烧录一次应用、
+监听 30 秒并全区回读。独立 `check --timing` 不操作硬件。输出在
+`artifacts/ws63-audio/hi3372-bmic-timing-{setup,install}-20261228/`。
+不重试，不改方格，不调用 SDR。

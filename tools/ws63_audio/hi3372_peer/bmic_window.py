@@ -18,6 +18,7 @@ PRIOR_G = '1a1314bc4acdee09ac4044403b90097605010b4deddd233f2d5288128aac5e94'
 TCL = '02a54b20206b3895120bd164ad565ed3ee7642e07f6161240e131fbe76d77847'
 CHECK = 'ba6993fba7e96f61ea8a618b78daa87046388781c1f03d5346bbf488d2a01364'
 RELEASE = SETUP/'install-release/tools/ws63_audio/hi3372_peer'
+INPUT_CODE = archive.ART/'hi3372-bmic-timing-setup-20261228/input-release/tools/ws63_audio/hi3372_peer'
 PAIR = Path(__file__).with_name('bmic_observe.sh')
 SETTING = dict(vendor_bmic_input_version=1,vendor_ac2_version=1,vendor_rx_guard_version=1,
                vendor_rx_label_version=1,vendor_link_check_version=1,vendor_iv_last_version=1)
@@ -160,10 +161,10 @@ def expected(o):
              ws63_preimage_sha256=t.before,ws63_signed=t.signed,ws63_package=t.package,
              readback_309_expected=t.full,ws63_elf=t.elf,ws63_flash_range=i.SCOPE,
              ws63_verified_range=i.READ_SCOPE,ws63_application_sha256=i.AFTER,
-             g_entry_sha256=o.sha(o.SELF),tcl_sha256=o.sha(t.tcl),member_profile_sha256=o.sha(Path(member.__file__)),
-             t_entry_sha256=o.sha(o.PEER/'observe_309.py'),media_t_deploy_sha256=o.sha(i.SELF),
-             ac2_entry_sha256=o.sha(o.PEER/'media_ac2.py'),bmic_profile_sha256=o.sha(Path(__file__)),
-             observer_sha256=o.sha(PAIR),iq_captures=0,
+             g_entry_sha256=o.sha(INPUT_CODE/'media_observe.py'),tcl_sha256=o.sha(t.tcl),member_profile_sha256=o.sha(Path(member.__file__)),
+             t_entry_sha256=o.sha(o.PEER/'observe_309.py'),media_t_deploy_sha256=o.sha(i.V8_OPERATOR),
+             ac2_entry_sha256=o.sha(INPUT_CODE/'media_ac2.py'),bmic_profile_sha256=o.sha(INPUT_CODE/'bmic_window.py'),
+             observer_sha256=o.sha(INPUT_CODE/'bmic_observe.sh'),iq_captures=0,
              link_gate='Same signed member G after isolated restart. Fixed BMIC_INPUT T. Fresh authenticated parent.',
              rf_gate='No SDR session, no offline packet verification, no RF claim.',
              input_gate='Require protected 309 install, live check and retirement on this child. No session export.',
@@ -184,7 +185,7 @@ def verify_plan(o):
              hi3372_original_deployment=member.WINDOW.name,ws63_reused=True,hi3372_reused=True,
              signed=member.SIGNED,elf=member.ELF,flash_range=[0x2d000,0x155000],
              ws63_flash_range=i.SCOPE,ws63_verified_range=i.READ_SCOPE,**SETTING)
-    return dict(trial=WINDOW.name,plan_sha256=o.sha(path),g_entry_sha256=o.sha(o.SELF),
+    return dict(trial=WINDOW.name,plan_sha256=o.sha(path),g_entry_sha256=p['g_entry_sha256'],
                 tcl_sha256=o.sha(spec().tcl),hi3372_signed_sha256=member.SIGNED,
                 hi3372_elf_sha256=member.ELF,controller_sha256=o.g.HI3372_CONTROLLER_PIN,serial=o.g.PROBE)
 

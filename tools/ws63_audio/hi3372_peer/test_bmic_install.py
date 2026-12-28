@@ -70,5 +70,61 @@ class Install(unittest.TestCase):
                 self.assertRaises(ValueError,b.execute,step)
 
 
+class TimingInstall(unittest.TestCase):
+    def test_parent_and_tail(self):
+        t = b.TIMING
+        old,new = b.images(t)
+        self.assertEqual(old,b.images()[1])
+        self.assertEqual((len(new),len(new[b.SPAN:])),(0x198000,4096))
+        self.assertEqual(new[b.SPAN:],old[b.SPAN:])
+        self.assertEqual(new[t.LENGTH:b.SPAN],b'\xff'*256)
+        plan = b.plan(t)
+        self.assertEqual(plan['preimage'], b.WHOLE)
+        self.assertEqual(plan['application_scope'],[0x230000,0x3c7000])
+        self.assertEqual((plan['installs'],plan['retries'],plan['iq_captures']),(1,0,0))
+        self.assertEqual(plan['prior_duplex'],b.PAIRED)
+        self.assertNotIn('quarantine',plan)
+
+    def test_distinct_readback(self):
+        t = b.TIMING
+        token = b.sha(b.canonical(b.plan(t)))
+        nonce = 'a'*32
+        for pre,image in zip((True,False),b.images(t)):
+            tag,cmd,cfg = b.ap1_command(pre,token,nonce,t)
+            self.assertTrue(tag.startswith('BMIC_TIMING_'))
+            self.assertEqual(cfg.count(b'0x230000 0x198000'),1)
+            self.assertIn(str(b.apdir(pre,t)).encode(),cfg)
+            self.assertNotIn(str(b.TRIAL).encode(),cfg)
+            self.assertNotIn(b' reset',cfg)
+            log = ('CODE_BEGIN=running\nDump image success!\n'+tag+'\nCODE_END=running\n').encode()
+            def proof(data, log=log):
+                return b.proof(pre,token,nonce,image,data,log,0,t)
+            good = proof(image)
+            self.assertEqual(good['signed_image_length'], b.LENGTH if pre else t.LENGTH)
+            self.assertTrue(all(good[k] for k in ('erased_pad','preserved_page',
+                                                   'cpu_running_before_and_after','whole_range_matches')))
+            self.assertFalse(proof(image,log.replace(b'BMIC_TIMING_',b'BMIC_INPUT_'))['cpu_running_before_and_after'])
+            for j in (0,good['signed_image_length'],b.SPAN,b.TOTAL-1):
+                data = bytearray(image)
+                data[j] ^= 1
+                self.assertFalse(proof(data)['whole_range_matches'])
+
+    def test_profile_cannot_be_selected_by_path(self):
+        self.assertRaises(ValueError,b.images,b.Timing())
+        self.assertRaises(ValueError,b.guard,'a'*64)
+        self.assertRaises(ValueError,b.command,'/dev/ttyUSB3',b.TIMING)
+        reset,flash = b.command('/dev/ttyUSB4',b.TIMING)
+        self.assertEqual(flash[-1],str(b.TIMING.BUILD/b.d.PKG))
+        self.assertIn('adapter serial 23121309;',reset[6])
+        with patch.object(b,'PAIRED','0'*64):
+            self.assertRaises(ValueError,b.plan,b.TIMING)
+
+    def test_attempt_exists(self):
+        with patch.object(b,'binding',return_value='e'*64), patch.object(b.d,'absent',side_effect=ValueError('used')), \
+             patch.object(b,'guard',side_effect=AssertionError('device reached')):
+            for op in ('preimage','install'):
+                self.assertRaisesRegex(ValueError,'used',b.execute,op,b.TIMING)
+
+
 if __name__=='__main__':
     unittest.main()

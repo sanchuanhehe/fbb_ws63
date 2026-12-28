@@ -12758,3 +12758,31 @@ GCC Debug 及 Clang ASan/UBSan 各 17/17。14 项使用真实周期识别、组�
 主机证据在 artifacts/ws63-audio/hi3372-bmic-timing-host-20261228，
 GCC 1924/1924、Clang ASan/UBSan 18/18、Python 116/116。
 旧 BMIC_INPUT 的 paired.json 和 events.csv 逐字节复现。尚无本候选实板结论。
+
+### 2026-12-28　冻结 BMIC_TIMING 诊断
+
+方格 G 原签名镜像及 309 T 原厂兼容保护配置不变。d9c4fd5af 仅增加首个在途
+时钟观测与 b3f488fb0 的接收位图。与 12601387d 的驱动参数相比只有候选名和
+`--vendor-flush-first`。固件清单 1518 项、链接检查 47/47 通过。
+`artifacts/ws63-audio/build-fangge-media-309-bmic-timing-20261228/`
+的 ELF、签名应用和 FWPKG SHA-256 分别为
+
+```
+7cdff76585cc21cda67ac705c469d70b5a56bea88ffbef0c130d16cab74a8fb9
+961a2921a18d3dfa89ec3c67152f1747430909e7f8b3d5f7b0456a84668c3d73
+c755813f0caccbc42b498f5f7ad9285057c9f8debd021f74c567b7032763631a
+```
+
+固件清单总摘要 258ff0527bcb2a660593e65402c50b5b16363bba6d7e8fd5018ea1363a2a3a74。
+主机核查目录清单 1545ba0725c48f72db93bba5bed354999b500c7702fd00e51325adb5fd69e7ec。
+编译器报告 flush 钩子单函数栈 32→48 B，退场时 tx_retire_report 208 B。
+不能用单个栈帧代替 Host 整条调用链或实测水位。
+
+先锁定上一轮受保护双向会话及正常资源回收证据，不依据原观察器退出码。
+一次写入 309 [0x230000,0x3c7000)，有效 1666816 B，填充 256 B。
+前后逐字节比较至 0x3c8000，保留尾页。首次独立启动只验部署与退出。
+另设一次双端观察，方格 G 先收 400 ms，309 T，320 B/10 ms，每端 300 帧，
+60 ms 缓存，原相位、2 ms 门槛、时隙、credit 与安全策略，观察 30 s。
+不采 IQ。不重开 v8，不追加失败重试。按两端真实启动、退场、内容、位图及
+实际计数分别判定。任何数据缺口均不补成成功，保留 99.9% 及 M0～M5。
+离线 27 项部署和回放测试通过，旧应用与双向逐事件表均逐字节复现。
