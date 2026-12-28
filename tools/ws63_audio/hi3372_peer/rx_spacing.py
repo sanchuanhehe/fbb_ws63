@@ -91,12 +91,16 @@ def pairs(track):
     return {k:duplex.lag_counts(series,k,MAX) for k in SIGNATURES}
 
 
-def projected(track, predictions):
+def projection_hits(track, predictions):
     """T centre predictions are conditional on the pinned native algorithm, never RF samples."""
     codes = track['codes']
     board.need([p['event'] for p in predictions]==list(range(len(codes))) and
                all(p['code']==c for p,c in zip(predictions,codes)), 'crossed centre projection')
-    hits = {e for e,c in enumerate(codes) if track['legend'][c].get('signature')==0x8001}
+    return {e for e,c in enumerate(codes) if track['legend'][c].get('signature')==0x8001}
+
+
+def projected(track, predictions):
+    hits = projection_hits(track, predictions)
     origins = [e for e in hits if e+DELAY in hits]
     return dict(pairs=len(origins),predicted_centres=len({predictions[e]['t_2mhz_rf'] for e in hits}),
                 same_centre=sum(predictions[e]['t_2mhz_rf']==predictions[e+DELAY]['t_2mhz_rf']
@@ -121,7 +125,61 @@ def group(items):
                 equal_predicted_centre=sum(x['projection']['same_centre'] for x in items),**stats)
 
 
-def review(names):
+def phase_review(track, predictions):
+    """Freeze membership on the first block. No lookahead or cross-window pooling."""
+    codes = track['codes']
+    board.need(track['first']==0 and len(codes)>DELAY, 'phase origin or coverage')
+    hits = projection_hits(track,predictions)
+    marked = {e for e in hits if e<DELAY}
+    totals, centres = Counter(), defaultdict(Counter)
+    for e in range(DELAY,len(codes)):
+        centre = predictions[e]['t_2mhz_rf']
+        label = 'marked' if e%DELAY in marked else 'other'
+        for counts in (totals,centres[centre]):
+            counts[label+'_n'] += 1
+            counts[label+'_hits'] += int(e in hits)
+    both = {k:v for k,v in centres.items() if v['marked_n'] and v['other_n']}
+    # Only events strictly after the last successful RX plus two following
+    # group positions. This excludes new clean samples, not all clock motion.
+    last = max((e for e,c in enumerate(codes) if track['legend'][c]['kind']
+                in ('clean_zero','clean_nonzero')),default=None)
+    tail, stable = {}, {}
+    revisions = [p['revision'] for p in predictions]
+    board.need(all(a<=b for a,b in zip(revisions,revisions[1:])), 'parent timeline rollback')
+    if last is not None:
+        for lag in range(DELAY-1,DELAY+2):
+            eligible = [e for e in hits if e>=last+3 and e+lag<len(codes)]
+            tail[lag] = dict(eligible=len(eligible),pairs=sum(e+lag in hits for e in eligible))
+            same = [e for e in eligible if revisions[e]==revisions[e+lag]]
+            stable[lag] = dict(eligible=len(same),pairs=sum(e+lag in hits for e in same))
+    return dict(first_block_hits=sorted(marked),later=totals,matched=both,
+                last_clean=last,after_last_clean=tail,same_revision_tail=stable)
+
+
+def phase_totals(items):
+    totals, matched = Counter(), Counter()
+    tails, stable = defaultdict(Counter), defaultdict(Counter)
+    higher = covered = units = 0
+    for item in items:
+        phase = item['phase']
+        t = phase['later']
+        totals.update(t)
+        if t['marked_n'] and t['other_n']:
+            covered += 1
+            higher += t['marked_hits'] * t['other_n'] > t['other_hits'] * t['marked_n']
+        for counts in phase['matched'].values():
+            units += 1
+            matched.update(counts)
+        for lag,c in phase['after_last_clean'].items():
+            tails[lag].update(c)
+        for lag,c in phase['same_revision_tail'].items():
+            stable[lag].update(c)
+    return dict(later=totals,comparable_windows=covered,marked_rate_higher=higher,
+                matched_window_centres=units,matched=matched,after_last_clean=tails,
+                same_revision_tail=stable)
+
+
+def review(names, *, phases=False):
     board.need(type(names) is list and names, 'empty or invalid inventory')
     builds = firmware()
     rows, skipped, seen = [], {}, set()
@@ -140,10 +198,15 @@ def review(names):
             projected_pair = projected(track,m['channel_diagnostics']['predictions'])
             board.fields(projected_pair,pairs=hist[SIGNATURES[0]][DELAY]['pairs'])
             cohort = 'discovery' if name in ORIGINS else 'older_b2_'+str(record['b2_map'])
+            if phases:
+                record['phase'] = phase_review(track,m['channel_diagnostics']['predictions'])
             rows.append(dict(record,cohort=cohort,histogram=hist,projection=projected_pair))
         except (OSError,ValueError,KeyError,TypeError,IndexError) as exc:
             skipped[name] = str(exc)
     groups = {k:group([r for r in rows if r['cohort']==k]) for k in sorted({r['cohort'] for r in rows})}
+    if phases:
+        for k,v in groups.items():
+            v['phase'] = phase_totals([r for r in rows if r['cohort']==k])
     return dict(scope='Local masked status spacings. No calibrated RF channel, cause, independent trials or PCM pass.',
                 delay=DELAY,max_delay=MAX,group_us=10000,candidates=len(names),excluded=skipped,
                 exclusion_counts=Counter(skipped.values()),groups=groups,windows=rows)
@@ -153,11 +216,12 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     parser.add_argument('--list',action='store_true',help='print candidate directory names without reading traces')
     parser.add_argument('--inventory',type=Path,help='replay the previously saved list (JSON array)')
+    parser.add_argument('--phase-check',action='store_true',help='compare later positions by initial 41 groups and predicted centre')
     args = parser.parse_args()
-    if args.list == bool(args.inventory):
+    if args.list == bool(args.inventory) or (args.list and args.phase_check):
         parser.error('choose --list or --inventory <list.json>')
     if args.list:
         output = sorted(p.parents[1].name for p in ROOT.glob('hi3372-*/observe/23121309.uart.bin'))
     else:
-        output = review(board.get(args.inventory))
+        output = review(board.get(args.inventory),phases=args.phase_check)
     print(json.dumps(output,indent=2))

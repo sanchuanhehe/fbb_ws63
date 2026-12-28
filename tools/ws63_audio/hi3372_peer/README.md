@@ -4218,3 +4218,29 @@ PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_rx_spacing test_map_r
 `pairs` 为同一启动内 i 和 i+k 两个位置均命中某掩码的次数。`preceding`
 只统计仍有后续 k 个位置的前项命中。`opportunities` 为可组成的位置对数。
 峰值并列单列，不跨窗口连接，不把预测中心频点当作射频实测。
+
+可选 `--phase-check` 只用 E0…40 标记 0x8001 相位，从 E41 起分开比较。
+`matched` 仅统计同一窗口和 T 预测 RF 编号下两类都出现的位置，编号加 2402 为
+模型 MHz。另按最后一条本地合格记录后第三个事件起独立统计 40/41/42 间隔，
+`same_revision_tail` 剔除跨父修订的配对。没有合格记录时不建立尾段。
+如需复现 2026-12-28 的两种独立复算，先核对清单，在临时副本中生成输出。
+
+```sh
+s=artifacts/ws63-audio/hi3372-bmic-spacing-20261228
+d=artifacts/ws63-audio/hi3372-bmic-phase-20261228
+(cd "$d" && sha256sum --quiet -c SHA256SUMS)
+python3 -I -B tools/ws63_audio/hi3372_peer/rx_spacing.py --inventory "$s/inventory.json" --phase-check | cmp - "$d/revision-check.json"
+python3 -I -B "$d/compare.py"
+x=$(mktemp -d)
+cp -a "$d/independent" "$d/control" "$x"
+echo "$PWD/artifacts/ws63-audio" > "$x/independent/root.txt"
+bash "$x/independent/check.sh"
+for file in counts.json public-slots.json phase_strata.csv; do cmp "$x/independent/$file" "$d/independent/$file"; done
+python3 -I -B "$x/control/timing.py"
+python3 -I -B "$x/control/summary.py"
+cmp "$x/control/summary.json" "$d/control/summary.json"
+```
+
+时间复核需要原构建源码快照、各轮清单与 UART。频格复核另读取历史 STAGES
+和 RX_LABEL 的离线结果及公开成员状态。不访问设备。频点模型与条件 ADC 位置
+均不授予同包身份。旧 `--inventory` 输出保持不变。
