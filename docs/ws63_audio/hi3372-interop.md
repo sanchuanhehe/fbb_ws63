@@ -13675,3 +13675,15 @@ SDK 见前节，309 源 22d2df89b、签名 c60655f9…，方格签名 f0982e6b�
   命令见 hi3372_peer/README.md。主机 test-joint.log 40 项通过。初次测试移植
   TestCase 名称错误在 test-ledger.log，修正后才统计。正常清退、稳定性、
   标准 0x0022、B4 更新、MIC 独立同包判定和高格式低时延均未由此验收。
+
+#### RQ01 静止复核
+
+在 6c7b26156 的双端故障退场归档之后，独立核对同启动 49 项
+（13,539 B）及两段各 72 B 镜像身份，逐字节稳定。方格 0x2804 故障删除
+不重复执行。OpenOCD exit=0，恢复后 DMSTATUS 0x00000c82、allrunning=1。
+此次未独立读取所有 owner/slot 标量，不提供同启动复用或正常 RELEASE 证据。
+仅作后续受控维护的终态记录。未动 309、301、305 或 E310。
+主机 6 项通过。命令见工具 README。两份
+`artifacts/ws63-audio/hi3372-restart-queue-{quarantine,retirement}-20261228/`
+的 SHA256SUMS 依序为 1ba2d26573b80ccffd3c688ebd86830bcd268aa0a0579e0e573c2e61ab28af7d
+及 f7b9c1490f90186bc3e4ddb5106baace078e20004ff70cd4a8ddffa4c35c0267。

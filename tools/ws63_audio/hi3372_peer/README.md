@@ -4676,3 +4676,13 @@ A/B 实板入口保持封存。历史操作如需重放请取 ce34df6b4 的原�
 前者与后者应分别复现 `hi3372-restart-queue-result-20261228/` 中 ledger.json 和
 joint.json。需要原开发树中的冻结原件。测试使用
 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_rq01_ledger test_retained_fault test_retained_schedule test_restart_queue test_rq01_result`。
+
+### RQ01 故障退出后的静止复核
+
+`python3 -IB tools/ws63_audio/hi3372_peer/rq01_quiet.py draft` 和 `check`
+仅复算冻结输入和独立归档，要求原 RQ01 两端文件、同版本工具和系统 readelf。
+`read-parked` 是本轮专用、已用的一次性动作，使用原 HSLink 及 OpenOCD
+短暂停核核对 49 项和两段镜像身份，恢复运行。没有复位、重试、擦写或删组。
+输入和 JSON 输出见 hi3372-interop.md 的 RQ01 静止复核。
+`PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_rq01_quiet`
+只用原件和主机夹具。
