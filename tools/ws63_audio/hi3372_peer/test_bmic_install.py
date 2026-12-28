@@ -71,6 +71,18 @@ class Install(unittest.TestCase):
 
 
 class TimingInstall(unittest.TestCase):
+    def test_operator_preflight(self):
+        # The intervening release changed only the observer pin in the deployer.
+        old = b.read(b.V8_OPERATOR.with_name('deploy_309.py'),
+                     'e2217070f5127733af33bb4c5b06597cfb0bc4da12bde0b916365b4bd2942a5e')
+        new = b.read(b.prev.PEER/'deploy_309.py',b.verify_timing_operators())
+        delta = [(x,y) for x,y in zip(old.splitlines(),new.splitlines(),strict=True) if x!=y]
+        self.assertEqual(len(delta),1)
+        self.assertTrue(all(b"hi3372_peer/observe_309.py" in x for x in delta[0]))
+        with patch.dict(b.d.PINS,{b.prev.PEER/'observe_309.py':'0'*64}), \
+                patch.object(b.d,'owner_guard',side_effect=AssertionError('device reached')):
+            self.assertRaises(ValueError,b.plan,b.TIMING)
+
     def test_parent_and_tail(self):
         t = b.TIMING
         old,new = b.images(t)

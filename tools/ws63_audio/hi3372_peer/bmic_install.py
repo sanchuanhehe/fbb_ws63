@@ -118,9 +118,20 @@ def images(t=ARCHIVED):
     return old,new
 
 
+def verify_timing_operators():
+    """Run at freeze and immediately before hardware use. No device opens here."""
+    read(prev.SELF,'befcdbfb564048231f3b7b440b8fc288c81004641ee2647aa0802e7c0baf1394')
+    op = read(prev.PEER/'deploy_309.py','895291af8591d495eec6a949b2894aa83ebdefd34b98565f8a4ce26a93b1bb6e')
+    for path,pin in d.PINS.items():
+        d.read(path,pin)
+    for name,pin in prev.HS_PINS.items():
+        d.read(d.t.HS/name,pin)
+    return sha(op)
+
+
 def plan(t=ARCHIVED):
     if t is TIMING:
-        evidence = prior_release()
+        evidence = dict(prior_release(),transfer_operator=verify_timing_operators())
         operator = sha(read(SELF))
     else:
         check(t is ARCHIVED,'unregistered plan')
@@ -150,12 +161,7 @@ def guard(bound,t=ARCHIVED):
           and SELF==prev.PEER/'bmic_install.py' and Path(__file__).absolute()==SELF
           and t.TRIAL.resolve()==t.TRIAL and t.SETUP.resolve()==t.SETUP and t.BUILD.resolve()==t.BUILD
           and SERIAL==d.SERIAL==d.t.SERIAL=='23121309' and binding(t)==bound, 'wrong operator')
-    read(prev.SELF,'befcdbfb564048231f3b7b440b8fc288c81004641ee2647aa0802e7c0baf1394')
-    read(prev.PEER/'deploy_309.py','e2217070f5127733af33bb4c5b06597cfb0bc4da12bde0b916365b4bd2942a5e')
-    for path,pin in d.PINS.items():
-        d.read(path,pin)
-    for name,pin in prev.HS_PINS.items():
-        d.read(d.t.HS/name,pin)
+    # binding(t) above has revalidated the complete operator set.
     images(t)
     d.owner_guard()
 
