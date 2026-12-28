@@ -10962,3 +10962,16 @@ test_boot_task_309 test_startup 复测。linked(构建目录) 复算启动表、
 接收单次复位后的 UART 切片和同一时刻的 88 个 32 位公开字，逐个按
 函数入口、运行任务号及优先级核对。三项返回独立证据，不操作板或采集 IQ。
 两个头指针相同不保证快照一致。实装和暂停期间的读数由运行工具单独验证。
+
+E310 固定增益 A/B
+-----------------
+passive_fixed.py 继承 passive_rx2 的接收、单次 DMA 和恢复流程。
+hi3372_peer/boot_ab_iq.py 只由已核实 A/B 启动、空闲与唯一采样权限的
+主操作入口调用。需要原厂 E310、已固定的设备身份和本机管理入口、SSH、
+受控的参考脚本，以及约 600 MiB 可用主机空间。run 仅临时设置接收机，
+不接触开发板。对照结束恢复两个 AGC、接收配置、扫描掩码和缓冲长度。
+输入为已核验的 trial 和本轮计划的 SHA-256，输出位于该轮 passive-transition/。
+recorded(trial) 核查同一次四路扫描和恢复，结果不推断发端、同包或交付。
+离线运行 PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+python3 -B -m unittest test_boot_ab_iq test_passive_transition test_passive_fixed
+test_passive_rx2（合为一行）。原 RX2、旧双路自动增益入口均保持不变。
