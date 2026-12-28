@@ -4722,3 +4722,16 @@ RS01 的实物约束分开验证。仓根设置
 读 0x19a000 字节一次，不写入、不复位。输出 readback309/、installed.json。
 `check` 离线复算。先前的 309 引导记录只作前序证明，正式窗口须新开机。
 以上命令依赖已封存板号、工具、路径、源码和原始文件，不是任意目标的写入接口。
+
+RS01 证据与历史重放。离线 `restart_slots.observe(fetch, raw)` 接受经核对的
+同一方格窗口对象读取器与 309 复位后的 UART 切片。先由 RS01、两次 AS
+及 B2 建立序号投影，再通过共享解析器分窗。verified 只指绑定。检查
+issue、queue_issue、queue.target_matches_projection、joint.slot_mapping
+及原始两端交付与清退结果。现场无绑定时保留失败，不回退到 PSN 300。
+旧 RQ01 仍使用默认 300。历史冻结文件如需逐文件核查，使用该轮提交或
+`hi3372-restart-slots-host-20261228/pinned-rq01.tar` 的离线副本及同目录
+pinned-rq01-tools.json，不能更新旧轮的 armed.sha256。
+
+沿用上面的 PYTHONPATH，执行
+`python3 -B -m unittest test_restart_slots test_restart_slots_result test_same_member_result test_restart_queue test_tx_handoff_restart test_media_restart_evidence`。
+合成见证仅用于边界与反例，不计入实板交付。

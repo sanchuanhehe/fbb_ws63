@@ -110,7 +110,7 @@ def _life(g, t, binding):
                 scope='T normal exit requires the full ordered lifecycle. Missing T proof leaves individual states unknown.')
 
 
-def _g_source(i, g, w):
+def _g_source(i, g, w, *, second_psn=N):
     f, lead = w['fangge'], w['rx_lead'] or {}
     if not f or w['number'] != i+1:
         return None
@@ -136,7 +136,7 @@ def _g_source(i, g, w):
                      <= witness['observed_us'] <= f['source_end'])
     return dict(generated=f['generated'], accepted=f['accepted'], expired=f['expired'],
                 no_credit=f['no_credit'], rejected=f['sdk_reject'], sdk_indices=sdk if counted else None,
-                sdk_bitmap_counted=counted, psn_base=i*N, returned_a4_indices=a4,
+                sdk_bitmap_counted=counted, psn_base=i*second_psn, returned_a4_indices=a4,
                 host_hci_a4_match=confirmed, full_source=w['checks']['source'],
                 actual_source_span_us=f['generation_span_us'], source_elapsed_us=f['source_elapsed_us'],
                 origin_us=f['source_begin'], end_us=f['source_end'], first_us=f['first_generated'],
@@ -272,9 +272,9 @@ def _backward(src, rx, bound):
                 scope='T has no submission bitmap. Bounds concern unique content only. No ticket to DLI or RF mapping.')
 
 
-def joint(fetch, raw):
+def joint(fetch, raw, *, second_psn=N):
     """Return JSON-ready local receipts plus independent per-window comparisons."""
-    g = ge.observe_restart(fetch)
+    g = ge.observe_restart(fetch, second_psn=second_psn)
     t = qr.read_t(raw)
     decisions, data = _t_checks(t, raw)
     ctrl, error = _last_control(fetch)
@@ -292,7 +292,7 @@ def joint(fetch, raw):
                    t_tail_associated=bool(tw['tail']['associated']) if tw else None,
                    t_restarted_us=tw['tail']['restarted_us'] if tw else None,
                    t_released_us=tw['tail']['released_us'] if tw else None)
-        gs, tr = _g_source(i, g, gw), _t_rx(tw, data)
+        gs, tr = _g_source(i, g, gw, second_psn=second_psn), _t_rx(tw, data)
         ts, gr = _t_source(i, t, tw, data), _g_rx(i, gw)
         windows.append(dict(number=i+1, control=ctl,
             g_to_t=dict(origin=0x1001+4*i, source=gs, receiver=tr, comparison=_forward(gs,tr,ctl['paired'])),

@@ -175,12 +175,13 @@ def _checks(w, paths, remote, number):
                 source=source, callbacks=callbacks, consumption=consumption)
 
 
-def windows_report(fetch, paths, ap, first_icb=None, *, remote_aps=None):
+def windows_report(fetch, paths, ap, first_icb=None, *, remote_aps=None, second_psn=tx.FRAMES):
     """Read the eight per-window records. Caller supplies independently known
     path/AP identities and, optionally, the raw or decoded first matching ICB.
     Missing first-* may mean that media is still window one. Never rebase it.
     """
     errors = {}
+    tx.check_second_psn(second_psn)
     if remote_aps is not None and (not isinstance(remote_aps, tuple) or len(remote_aps) != 2 or
             any(type(n) is not int or not 0 < n <= 255 for n in remote_aps) or remote_aps[0] == remote_aps[1]):
         raise ValueError('invalid independent remote APs')
@@ -209,7 +210,7 @@ def windows_report(fetch, paths, ap, first_icb=None, *, remote_aps=None):
         known = bool(f and (assigned if i else w['checks']['same_owner']))
         w['number'] = i+1 if known else None
         w['g_to_t'] = dict(ramp_origin=0x1001+4*i if known else None,
-                           psn_base=300*i if known else None,
+                           psn_base=second_psn*i if known else None,
                            source_complete=w['checks']['source'] if known else None,
                            peer_callbacks=None)
         # A shape check, not a T event identity. In particular the initial
@@ -286,12 +287,13 @@ def _resources(opening, paths, ap, member, tr, tail, a, b):
                 down_matches_baseline=bool(owned and member['last_reason'] == 0x16))
 
 
-def observe_restart(fetch):
+def observe_restart(fetch, *, second_psn=tx.FRAMES):
     """fetch(key) -> bytes from one already verified boot. G only.
 
     The caller owns image and boot verification, T-side joins, native group
     clearance and the complete release/operational verdict.
     """
+    tx.check_second_psn(second_psn)
     errors = {}
 
     def read(key, decoder):
@@ -303,7 +305,7 @@ def observe_restart(fetch):
     member = read('native-member', m.native_member_record) or {}
     rev = read('media-control', m.request)
     remote = (1, 2) if (opening.get('source'), opening.get('sink')) == (1, 2) else None
-    out = windows_report(fetch, paths, ap, read('first-icb', m.icb), remote_aps=remote)
+    out = windows_report(fetch, paths, ap, read('first-icb', m.icb), remote_aps=remote, second_psn=second_psn)
     a, b = out['windows']
     clock = read('media-clock', lambda raw: m.media_clock(raw, rev, a['boundary']))
     first = read('first-tx-icb', lambda raw: m.first_tx_icb(raw, paths))
@@ -311,7 +313,7 @@ def observe_restart(fetch):
         first, a['boundary']['identity'], a['fangge'])) and first['observed_us'] <= a['fangge']['source_end'])
     sources = (a['fangge'], b['fangge']) if out['assigned'] else None
     tr = _read(errors, 'transport', lambda: tx.observe_restart(
-        lambda key: _bytes(fetch, key), paths, sources)) or {}
+        lambda key: _bytes(fetch, key), paths, sources, second_psn=second_psn)) or {}
     completed = tr.get('media_completions')
     tail = read('media-credit-tail', lambda raw: m.member_tail(raw, completed, member))
     order = read('tx-first-order', lambda raw: tx.decode_first_order(

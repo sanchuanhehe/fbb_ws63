@@ -2,6 +2,7 @@
 from hashlib import sha256
 import struct
 
+import tx_handoff_restart as tx
 import member_history as h
 import member_queue as mq
 
@@ -21,7 +22,7 @@ def _matches(d, **want):
     return all(type(d.get(k)) is type(v) and d[k] == v for k,v in want.items())
 
 
-def _source(joint, i):
+def _source(joint, i, *, second_psn=tx.FRAMES):
     """Use the actual G source and both local transport bitmaps even on a later fault."""
     a, g = joint['association'], joint['g']
     b = a['binding']
@@ -72,7 +73,7 @@ def _source(joint, i):
             and _matches(hand['checks'],bound=True,clean=True,entered_matches_sdk=True,all_returned_ok=True)
             and dispatch['comparable'] is True and _matches(src,origin_us=origin,end_us=end,accepted=n,
                     first_us=f['first_generated'],generated=f['generated'],host_hci_a4_match=True) and
-            all(_matches(x,psn_base=300*i) for x in [src]+ready) and
+            all(_matches(x,psn_base=second_psn*i) for x in [src]+ready) and
             len(ids)==n and ids==sorted(set(ids)) and all(type(k) is int and 0<=k<300 for k in ids)
             and src['sdk_indices']==src['returned_a4_indices']==ids
             and all(ready[0][k]==ids for k in ('sdk_indices','entered_indices','returned_ok_indices'))
@@ -188,19 +189,20 @@ def _window(i, points, src):
     return w
 
 
-def decode_restart_queue(raw, joint):
+def decode_restart_queue(raw, joint, *, second_psn=tx.FRAMES):
     """Pass exactly one sealed G RQ01 record and its same_member_review.combined() result.
 
     The caller pins the image, object hashes and boot. All conclusions are local
     projections under BN=1. No Controller selection, drop, ACK or RF inference.
     """
+    tx.check_second_psn(second_psn)
     if not isinstance(raw,(bytes,bytearray)) or len(raw)!=SIZE or (
             any(raw) and HEADER.unpack_from(raw)!=(MAGIC,SIZE)):
         raise ValueError('RQ01 layout or extent')
     windows = []
     for i in (0,1):
         try:
-            src = _source(joint,i)
+            src = _source(joint,i,second_psn=second_psn)
         except (KeyError,IndexError,AttributeError,TypeError):
             src = 'incomplete owner or source evidence'
         windows.append(_window(i,[_point(raw,i,j,src) for j in (0,1)],src))
@@ -209,7 +211,7 @@ def decode_restart_queue(raw, joint):
     if not (a['issue'] or b['issue']):
         if a['points'][1]['last_count']['event']>=b['points'][0]['first_count']['event']:
             b.update(issue='non-increasing event across START',classification='unknown',anchor=None)
-        elif b['first_psn']==300:
+        elif b['first_psn']==second_psn:
             relation = 'new_psn_anchor'
         elif a['anchor']!=b['anchor']:
             relation = 'projection_changed'

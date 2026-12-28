@@ -25,9 +25,15 @@ def _match(identity, record, names):
     v1._match(identity, record, names)
 
 
-def _split(raw, offset):
-    # Each half is independently padded. PSN 300 is bit 320, not bit 300.
-    return v1._ramp(raw, offset) + [FRAMES+i for i in v1._ramp(raw, offset+40)]
+def check_second_psn(second_psn):
+    # No overlap, wrap, or use of the UINT16_MAX invalid receipt.
+    if type(second_psn) is not int or not FRAMES <= second_psn <= 0xffff-FRAMES:
+        raise ValueError('invalid second source PSN base')
+
+
+def _split(raw, offset, *, second_psn=FRAMES):
+    # Each half is independently padded. PSN B is bit 320 even when B != 300.
+    return v1._ramp(raw, offset) + [second_psn+i for i in v1._ramp(raw, offset+40)]
 
 
 def _indices(psns, base):
@@ -90,8 +96,9 @@ def _possible_split(c, first, second):
     return min(x, y) >= 0 and (x+254)//255+(y+254)//255 <= n-2 <= x+y
 
 
-def decode_handoff(raw, paths=None, windows=None, completions=None):
+def decode_handoff(raw, paths=None, windows=None, completions=None, *, second_psn=FRAMES):
     """Read one cumulative 400-byte ledger. Absent source windows stay unknown."""
+    check_second_psn(second_psn)
     if len(raw) != 400:
         raise ValueError('restart A4 extent')
     if not any(raw):
@@ -109,7 +116,7 @@ def decode_handoff(raw, paths=None, windows=None, completions=None):
         if row and any(row[k] != v[k] for k in SOURCE):
             raise ValueError('crossed SDK source and A4 owner')
     for i, key in enumerate(v1.BITMAPS):
-        v[key] = _split(raw, 80+i*80)
+        v[key] = _split(raw, 80+i*80, second_psn=second_psn)
     entered, ok, errors, late = (set(v[k]) for k in v1.BITMAPS)
     returned = ok | errors
     if (ok & errors or not (returned | late) <= entered or
@@ -126,12 +133,12 @@ def decode_handoff(raw, paths=None, windows=None, completions=None):
     clean = not any(v[k] for k in ('foreign', 'malformed', 'duplicates', 'irq',
                                   'overflow', 'conflict', 'late_count'))
     comparable = bound and clean
-    sdk = set(a['tx_indices']) | {FRAMES+i for i in b['tx_indices']} if owner else None
+    sdk = set(a['tx_indices']) | {second_psn+i for i in b['tx_indices']} if owner else None
     ordered = bool(owner and 0 < a.get('source_begin', 0) < a.get('source_end', 0) <
                    b.get('source_begin', 0) < b.get('source_end', 0))
     v['windows'] = [dict(psn_base=base, sdk_indices=sorted(row['tx_indices']) if row else None,
                          **{k+'_indices': _indices(v[k], base) for k in v1.BITMAPS})
-                    for base, row in ((0, a), (FRAMES, b))]
+                    for base, row in ((0, a), (second_psn, b))]
     v.update(not_returned=sorted(entered-returned),
              sdk_missing=sorted(sdk-entered) if comparable else None,
              sdk_unexpected=sorted(entered-sdk) if comparable else None,
@@ -161,21 +168,24 @@ def decode_handoff(raw, paths=None, windows=None, completions=None):
     return v
 
 
-def decode_dispatch(raw, handoff):
+def decode_dispatch(raw, handoff, *, second_psn=FRAMES):
     """Read v2 Host/HCI callbacks. Record pending or missed edges independently."""
+    check_second_psn(second_psn)
     if len(raw) != 336:
         raise ValueError('restart dispatch extent')
     if not any(raw):
         return None
     if not handoff or (handoff.get('magic'), handoff.get('version'), handoff.get('size')) != (0x544c4350, 2, 400):
         raise ValueError('restart dispatch requires v2 A4 owner')
+    if [w['psn_base'] for w in handoff['windows']] != [0, second_psn]:
+        raise ValueError('crossed restart PSN bases')
     d = dict(zip(v1.DISPATCH, struct.unpack_from('<24I', raw), strict=True))
     if (d['magic'], d['version'], d['size']) != (0x44584350, 2, 336) or d['overflow'] > 1:
         raise ValueError('invalid restart dispatch header')
     _match(d, handoff, v1.IDENTITY)
     keys = ('host', 'hci', 'returned')
     for i, k in enumerate(keys):
-        d[k] = _split(raw, 96+i*80)
+        d[k] = _split(raw, 96+i*80, second_psn=second_psn)
     host, hci, returned = (set(d[k]) for k in keys)
     entered = set(handoff['entered'])
     clean = not any(d[k] for k in ('malformed', 'foreign', 'duplicates', 'irq', 'overflow', 'conflict'))
@@ -213,7 +223,7 @@ def decode_dispatch(raw, handoff):
             d.update(sdk_before_host=sorted(sdk-host), host_before_hci=sorted(host-hci),
                      hci_without_return=sorted(hci-returned), returned_without_a4=sorted(missing))
     d['windows'] = [dict(psn_base=base, **{k+'_indices': _indices(d[k], base) for k in keys})
-                    for base in (0, FRAMES)]
+                    for base in (0, second_psn)]
     d.update(complete=bool(comparable and handoff['complete'] and host == hci == returned == entered),
              scope=SCOPE)
     return d
@@ -233,18 +243,19 @@ def decode_first_order(raw, handoff, dispatch, completions):
     return order
 
 
-def observe_restart(fetch, paths, windows, *, first_order=None):
+def observe_restart(fetch, paths, windows, *, first_order=None, second_psn=FRAMES):
     """Join v2 records and actual v1 event-9 bytes once, without changing v1 readers.
 
     windows is (first, second), using media() per-window local indices or None.
     first_order optionally supplies the original 76-byte A4O1 record.
     """
+    check_second_psn(second_psn)
     from media_evidence import media_completions
     a, b = _sources(windows)
     owner = _cumulative((a, b))
     completion = media_completions(fetch('media-completions'), paths or {}, owner)
-    handoff = decode_handoff(fetch('tx-handoff'), paths, (a, b), completion)
-    dispatch = decode_dispatch(fetch('tx-dispatch'), handoff)
+    handoff = decode_handoff(fetch('tx-handoff'), paths, (a, b), completion, second_psn=second_psn)
+    dispatch = decode_dispatch(fetch('tx-dispatch'), handoff, second_psn=second_psn)
     result = dict(media_completions=completion, tx_handoff=handoff, tx_dispatch=dispatch,
                   tx_first_order=None, order_observed=False, credit_snapshots=None,
                   transport_complete=bool(dispatch and dispatch['complete']), scope=SCOPE)

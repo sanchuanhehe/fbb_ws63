@@ -151,9 +151,9 @@ def rx_summary(raw):
                 scope='Masked RXPD and raw length observations over this installation. An error length can be stale. '
                       'Histogram counts cannot locate individual omitted events. No RF or independent MIC verdict.')
 
-def combined(fetch,raw):
+def combined(fetch,raw,*,second_psn=pair.N):
     """Keep protocol, endpoint, radio and consumption claims separate."""
-    result = pair.joint(fetch,raw)
+    result = pair.joint(fetch,raw,second_psn=second_psn)
     errors = {}
     for name,fn in (('association',lambda:radio(fetch,raw)),('native_rx',lambda:rx_summary(raw))):
         try:
