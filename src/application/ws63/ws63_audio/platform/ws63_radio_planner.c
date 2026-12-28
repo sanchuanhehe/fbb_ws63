@@ -73,6 +73,22 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
     p->trial.first_bw=p->trial.second_bw=mode->bandwidth;
     p->trial.first_pilot=p->trial.second_pilot=mode->pilot;
     p->trial.first_crc_type=p->trial.second_crc_type=mode->crc_type;
+#ifdef WS63_AUDIO_PCM_PSK4M
+    /* A legacy storage check may fail before processing slot two. Retain
+     * missing peer coverage for either enabled direction of every pair. */
+    if(mode->kind==AUDIO_WS63_RADIO_PSK4M_MCS10) {
+        for(unsigned d=0;d<2;d++) {
+            unsigned logical=d?1u-in->first_direction:in->first_direction;
+            if(!q->business->normalized.direction[logical].enabled)continue;
+            const audio_business_period *b=&q->business->direction[logical].period[q->period_index[logical]];
+            if(b->sdu_bytes!=(d?a->second_sdu:a->first_sdu) ||
+               b->period_us!=(d?a->second_period_us:a->first_period_us)) {
+                p->current->decisions[index].reasons|=1u<<AUDIO_ADMIT_PEER;
+                break;
+            }
+        }
+    }
+#endif
     /* Legacy preserves its accepted quota/headroom policy. Explicit framing
      * keeps the accepted complete-PDU ceiling, including fragmented profiles;
      * the core derives THIS business demand's DATA/body/PHY shape. Do not

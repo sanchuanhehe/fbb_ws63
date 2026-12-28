@@ -100,6 +100,15 @@ static void service_and_translation(void)
             .sed_map={1,0,0,0,0,0,0,0,0,15}};
         ws63_native_iob_start_plan plan;
         assert(ws63_native_iob_translate_owned(&wire,&parent,clock_us,1,&plan)==AUDIO_OK);
+        /* Keep the accepted parent, timing and storage. Even 2x27 ticks
+         * with identical SDU bytes cannot replace this one-SDU profile. */
+        audio_iob_wire stereo=wire;
+        stereo.first_period_us=stereo.second_period_us=5000;
+        stereo.first_new_packets=stereo.second_new_packets=stereo.events=2;
+        ws63_native_iob_start_plan preserved;memcpy(&preserved,&plan,sizeof(plan));
+        assert(!audio_ws63_pcm_peer_supported(owner.ap,role,&stereo));
+        assert(ws63_native_iob_translate_owned(&stereo,&parent,clock_us,1,&plan)==AUDIO_E_UNSUPPORTED);
+        assert(!memcmp(&plan,&preserved,sizeof(plan)));
         assert(plan.plan.anchor.coarse==wire.instant && plan.plan.anchor.fine_us==0); /* A is not RF phase */
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         audio_iob_wire untimed=wire;untimed.anchor_delay_us=untimed.reference_delay_us=0;
@@ -152,7 +161,12 @@ static void public_copy_lifetime(void)
     audio_callbacks callbacks={.receive=receive,.sent=complete,.consume=consume};
     assert(audio_core_init(&core,&b,&callbacks)==AUDIO_OK);
     audio_pcm_format f=audio_pcm_default_format();
-    operation(AUDIO_DISCOVER,NULL);operation(AUDIO_CONFIGURE,&f);operation(AUDIO_ENABLE,NULL);operation(AUDIO_START,NULL);
+    operation(AUDIO_DISCOVER,NULL);
+    audio_pcm_format stereo=f;stereo.channels=2;stereo.interval_us=5000;
+    uint32_t token=core.token;
+    assert(audio_request(&core,AUDIO_CONFIGURE,&stereo)==AUDIO_E_UNSUPPORTED);
+    assert(!core.pending && core.token==token && audio_get_state(&core)==AUDIO_DISCOVERED);
+    operation(AUDIO_CONFIGURE,&f);operation(AUDIO_ENABLE,NULL);operation(AUDIO_START,NULL);
     assert(audio_get_state(&core)==AUDIO_STREAMING && core.format.sdu_bytes==1440);
     assert(audio_pcm_generate_frame(&f,AUDIO_PCM_RAMP,0,0x8002,expected,sizeof(expected))==AUDIO_OK);memcpy(pcm,expected,sizeof(pcm));
     audio_stream_handle tx,rx;assert(audio_get_streams(&core,&tx,&rx)==AUDIO_OK);uint32_t ticket=0;

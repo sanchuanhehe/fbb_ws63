@@ -4,6 +4,7 @@
 #include "service_channel_stubs.h"
 #include "audio_internal.h"
 #include "audio_ws63_profile.h"
+#include "ws63_radio_review_pcm.h"
 #include <stdlib.h>
 static audio_context core;
 static ws63_service_channel channel;
@@ -144,6 +145,19 @@ static void source_gap_review(const ws63_radio_review_record *base)
     static ws63_radio_planner probe;
     const unsigned deadline=1u<<AUDIO_ADMIT_DEADLINE;
     assert(!(base->decisions[1].reasons&deadline));
+    assert(!(base->decisions[1].reasons&(1u<<AUDIO_ADMIT_PEER)));
+    /* The real 320B service row can be projected. Preserve this pair
+     * unchanged across rejected high-format trials on these same inputs. */
+    audio_pcm_format pair[2],before[2];
+    assert(ws63_radio_review_pcm(base,1,pair)==AUDIO_OK);
+    for(unsigned d=0;d<2;d++) {
+        uint8_t item[67];size_t used=0;
+        assert(pair[d].sdu_bytes==320 && pair[d].interval_us==10000);
+        assert(audio_ws63_pcm_format_supported(&pair[d])==AUDIO_OK);
+        assert(audio_as_encode_pcm_configuration(&pair[d],&owner.ap[d].qos,1,item,sizeof(item),&used)==AUDIO_OK &&
+            used==sizeof(item));
+    }
+    memcpy(before,pair,sizeof(pair));
     static const struct {uint32_t tx,rx,alternative;int blocked;} cases[]={
         {5000,5000,0,1}, {5000,5875,0,1}, {5000,6000,0,0},
         {5000,10000,0,0}, {10000,5000,0,1}, {5000,5000,10000,0}, {5000,5000,5875,1}};
@@ -168,6 +182,8 @@ static void source_gap_review(const ws63_radio_review_record *base)
         const unsigned reasons=r->decisions[1].reasons;
         assert(row->calls==b.direction[1].period_count && !row->feasible && !r->selected && !r->execution_authorized);
         assert(reasons&(1u<<AUDIO_ADMIT_NATIVE));
+        assert(reasons&(1u<<AUDIO_ADMIT_PEER)); /* even when capacity fails first */
+        assert(ws63_radio_review_pcm(r,1,pair)==AUDIO_E_STATE && !memcmp(pair,before,sizeof(pair)));
         assert((row->decision==AUDIO_ADMIT_CAPACITY || row->decision==AUDIO_ADMIT_RESOURCE) &&
             (reasons&(1u<<row->decision)));
 #ifdef WS63_AUDIO_PCM_SOURCE_SLACK

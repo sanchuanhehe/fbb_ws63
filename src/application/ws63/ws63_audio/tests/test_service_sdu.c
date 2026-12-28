@@ -286,6 +286,11 @@ static void body_capacity(void)
             assert(submit_sdu()==AUDIO_E_UNSUPPORTED && !memcmp(em_before,ws63_test_em,sizeof(em_before)));
             no_accept();
         } else {
+            /* An available second credit does not authorize SDU #1 in
+             * the same group. Refuse it before touching the native owner. */
+            request.sdu_in_group=1;
+            assert(submit_sdu()==AUDIO_E_UNSUPPORTED && !memcmp(em_before,ws63_test_em,sizeof(em_before)));
+            no_accept();request.sdu_in_group=0;
             assert(submit_sdu()==AUDIO_OK);
             const unsigned at=u16(buffers[0]+4);
             audio_iob_periodic_frame decoded;

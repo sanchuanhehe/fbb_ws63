@@ -1,5 +1,6 @@
 /* Real reviewer/budget/catalog, value-only fabricated live snapshots. No RF. */
 #include "ws63_radio_planner.h"
+#include "ws63_radio_review_pcm.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -83,6 +84,134 @@ static void stereo_request(unsigned role)
         business.direction[d].preferred_period_us=5000;business.direction[d].deadline_us=30000;
         business.direction[d].playout_target_us=10000;
     }
+}
+/* Bridge this exact two-SDU review to the codec, the deployed CONFIGURE
+ * and the static OPEN gates. Raw wire representability is not admission. */
+static void stereo_service_boundary(void)
+{
+    const ws63_radio_review_record *record=&state.records[0];
+    audio_pcm_format pair[2];
+    /* Here only this single query reached the budget scratch wire. */
+    assert(record->rows[1].calls==1 && record->input.first_direction==1);
+    assert(ws63_radio_review_pcm(record,1,pair)==AUDIO_OK);
+    audio_as_configuration ap[2]={0};
+    for(unsigned d=0;d<2;d++) {
+        const audio_pcm_format *f=&pair[d];
+        assert(f->sample_rate_hz==48000 && f->bits==24 && f->channels==2 &&
+            f->interval_us==5000 && f->sdu_bytes==1440);
+        uint8_t item[37]={1,0,0,0,0,0,30};size_t n=0;
+        assert(audio_pcm_encode_config(f,item+7,30,&n)==AUDIO_OK && n==30);
+        assert(audio_pcm_validate(f)==AUDIO_E_UNSUPPORTED);
+        audio_as_configuration current={.present=4,.metadata_length=1,.metadata={3}},next;
+        audio_as_outcome o;
+        assert(audio_as_plan_configure(&current,AUDIO_WS63_PCM_CAPACITY,item,sizeof(item),&next,&o)==AUDIO_OK);
+        assert(o.code==5 && o.length==1 && o.information[0]==2 && !memcmp(&current,&next,sizeof(next)));
+        ap[d]=(audio_as_configuration){.present=AUDIO_AS_CONFIGURED,.format=*f,
+            .qos={.interval_us=f->interval_us,.maximum_sdu=f->sdu_bytes,.set_id=1,.group_id=1,
+                .transport_ms=AUDIO_WS63_TRANSPORT_MS,.buffer_ms=AUDIO_WS63_BUFFER_MS}};
+        assert(audio_as_sle_qos_valid(&ap[d].qos));
+        uint8_t bytes[67],sentinel[67];memset(sentinel,0xa5,sizeof(sentinel));memcpy(bytes,sentinel,sizeof(bytes));n=95;
+        assert(audio_as_encode_pcm_configuration(f,&ap[d].qos,1,bytes,sizeof(bytes),&n)==AUDIO_E_UNSUPPORTED);
+        assert(n==95 && !memcmp(bytes,sentinel,sizeof(bytes)));
+        audio_iob_periodic_budget demand;
+        assert(audio_iob_periodic_measure(&state.budget.wire,d==record->input.first_direction,&demand)==AUDIO_OK);
+        assert(demand.sdus_per_group==2 && demand.pdus_per_sdu==1 && demand.required_new_pdus==2);
+    }
+    assert(audio_ws63_pcm_pair(ap)==AUDIO_E_UNSUPPORTED);
+    /* A 5ms SDU does not imply a 40-tick parent. Keep the same 2x27
+     * occupied ticks, guard, advance and busy interval in this contrast. */
+    audio_iob_parent_window w=record->input.parent;
+    w.occupied_us=state.budget.geometry.occupied_us;
+    audio_iob_parent_phase_range range;
+    assert(w.parent_ticks==80 && audio_iob_parent_phase_bounds(&w,&range)==AUDIO_OK &&
+        range.first_tick==20 && range.last_tick==22);
+    w.parent_ticks=(uint16_t)(pair[0].interval_us/125u);
+    assert(w.parent_ticks==40 && audio_iob_parent_phase_bounds(&w,&range)==AUDIO_E_RESOURCE);
+    assert(!record->selected && !record->execution_authorized && !record->rows[1].quote.proofs);
+    /* In particular, do not publish local TX if RX no longer matches. */
+    ws63_radio_review_record bad=*record;audio_pcm_format before[2];memcpy(before,pair,sizeof(pair));
+    ++bad.rows[1].quote.sdu_bytes[1];
+    assert(ws63_radio_review_pcm(&bad,1,pair)==AUDIO_E_STALE && !memcmp(pair,before,sizeof(pair)));
+    bad=*record;++bad.rows[1].quote.snapshot.resource_epoch;
+    assert(ws63_radio_review_pcm(&bad,1,pair)==AUDIO_E_STALE);
+    bad=*record;++bad.rows[1].quote.period_us[0];
+    assert(ws63_radio_review_pcm(&bad,1,pair)==AUDIO_E_STALE);
+    bad=*record;bad.execution_authorized=1;
+    assert(ws63_radio_review_pcm(&bad,1,pair)==AUDIO_E_STATE);
+    bad=*record;bad.fresh=0;
+    assert(ws63_radio_review_pcm(&bad,1,pair)==AUDIO_E_STALE);
+    assert(ws63_radio_review_pcm(record,0,pair)==AUDIO_E_STATE);
+    assert(ws63_radio_review_pcm(record,record->count,pair)==AUDIO_E_ARGUMENT);
+}
+/* An accepted PHY alone is not peer evidence for a different SDU or
+ * period. The primary failure and the adapter admission are independent. */
+static void peer_scope(unsigned role)
+{
+    const unsigned peer=1u<<AUDIO_ADMIT_PEER;
+    const audio_radio_reference reference={.generation=7,.sequence=22,.role=(uint8_t)role,
+        .interval_ticks=80,.local_tick=2800,.remote_tick=2800,.observed_us=10000};
+    stereo_request(role);run();
+    const ws63_radio_review_record *r=&state.records[0];
+    assert(r->rows[1].feasible==1 && r->rows[1].decision==AUDIO_ADMIT_NATIVE &&
+        (r->decisions[1].reasons&peer) && !r->decisions[1].admitted &&
+        !r->selected && !r->execution_authorized && !r->rows[1].quote.proofs);
+    /* Same 1440B SDU, but changing 10ms to 5ms consumes both exchanges.
+     * The real plan may not commit a two-SDU group even in the large pool. */
+    audio_iob_limits lim=input.limits;lim.max_sdu=AUDIO_MAX_SDU;
+    audio_iob_plan plan,old;
+    memset(&plan,0xa5,sizeof(plan));
+#ifdef WS63_AUDIO_PCM_1440_POOL
+    assert(audio_iob_plan_build(&input.accepted,(uint8_t)role,&reference,7,10000,&lim,&plan)==AUDIO_OK);
+#endif
+    memcpy(&old,&plan,sizeof(old));
+    assert(audio_iob_plan_build(&state.budget.wire,(uint8_t)role,&reference,7,10000,&lim,&plan)==AUDIO_E_UNSUPPORTED);
+    assert(!memcmp(&old,&plan,sizeof(old)));
+    /* No, first, or second short legacy quota crossed with no, first,
+     * or second radio-direction change. An early quota failure must not
+     * suppress a missing peer scope in the as-yet uncosted direction. */
+    for(unsigned short_slot=0;short_slot<3;short_slot++)for(unsigned changed=0;changed<3;changed++) {
+        setup(role);business.required_bandwidth_mhz=4;
+        if(short_slot==1) {
+            input.accepted.first_pdu=1439;
+            input.accepted.first_new_packets=input.accepted.events=2;
+        } else if(short_slot==2) {
+            input.accepted.second_pdu=1439;
+            input.accepted.second_new_packets=input.accepted.events=2;
+        }
+        if(changed) {
+            unsigned logical=changed==1?role:1u-role;
+            business.direction[logical].sample_rate_hz=16000;
+            business.direction[logical].valid_bits=16;
+        }
+        run();
+        assert(!!(r->decisions[1].reasons&peer)==!!changed && !r->decisions[1].admitted &&
+            !r->selected && !r->execution_authorized && !r->rows[1].quote.proofs);
+        if(short_slot) {
+            assert(r->rows[1].decision==AUDIO_ADMIT_NATIVE && !r->rows[1].feasible &&
+                r->rows[1].error.stage==AUDIO_BUSINESS_BUDGET_STORAGE &&
+                r->rows[1].error.direction==short_slot-1);
+        } else {
+            assert(r->rows[1].feasible==1 &&
+                r->rows[1].decision==(changed?AUDIO_ADMIT_PEER:AUDIO_ADMIT_UNKNOWN));
+        }
+    }
+    /* A second event by itself does not change SDU/period evidence. */
+    setup(role);input.accepted.events=2;run();
+    assert(r->rows[1].decision==AUDIO_ADMIT_NATIVE && !(r->decisions[1].reasons&peer));
+    /* Change one length at the old period. Keep the resource rejection. */
+    setup(role);business.required_bandwidth_mhz=4;
+    business.direction[role].sample_rate_hz=16000;business.direction[role].valid_bits=16;
+    input.tx_maximum_sdu=319;run();
+    assert(r->rows[1].decision==AUDIO_ADMIT_RESOURCE && (r->decisions[1].reasons&peer) &&
+        !r->selected && !r->execution_authorized);
+    /* Per-candidate reasons include a failed 2.5ms alternative. The same
+     * candidate's retained first feasible 10ms quote remains unchanged. */
+    setup(role);business.required_bandwidth_mhz=4;
+    business.direction[role].period_count=2;business.direction[role].period_us[1]=2500;
+    run();
+    assert(r->rows[1].calls==2 && r->rows[1].feasible==1 && (r->decisions[1].reasons&peer) &&
+        r->rows[1].quote.period_us[role]==10000 && r->rows[1].decision==AUDIO_ADMIT_UNKNOWN &&
+        !r->selected && !r->execution_authorized);
 }
 /* A 4 MHz two-SDU BODY quote keeps the native refusal and the
  * independent local resource findings for this same review. */
@@ -785,6 +914,7 @@ int main(int argc,char **argv)
         r->frame_us[0]==1404 && r->frame_us[1]==1404 && r->first_ticks==14 && r->second_ticks==13 && r->event_ticks==27);
     assert(state.budget.geometry.occupied_us==6750 && state.budget.geometry.reserved_us==9250 &&
         state.budget.parent.before_slack_us==0 && state.budget.parent.after_slack_us==250);
+    stereo_service_boundary();
     /* Both exchanges already carry new data. A third complete exchange
      * cannot fit even before charging the parent and guards. */
     audio_iob_slot_request retry=state.workspace.slots;audio_iob_slot_budget extra;
@@ -802,6 +932,7 @@ int main(int argc,char **argv)
         r->lease.submit_result==AUDIO_E_RESOURCE &&
         r->decision==AUDIO_ADMIT_NATIVE && !state.records[1].selected && !state.records[1].execution_authorized);
     for(unsigned role=0;role<2;role++) {
+        peer_scope(role);
         strict_receiver(role);stereo_receive_budget(role);native_batch_scope(role);native_body_alternatives(role);
         native_ceiling(role);native_input_limit(role);native_slot_ceiling(role);native_batch_resources(role);
         service_input_limit(role);
@@ -811,6 +942,13 @@ int main(int argc,char **argv)
     run();r=&state.records[0].rows[1];
     assert(r->feasible==1 && r->quote.sdu_bytes[0]==320 && r->quote.sdu_bytes[1]==1440 &&
         state.budget.wire.first_sdu==1440 && state.budget.wire.second_sdu==320 && r->decision==AUDIO_ADMIT_PEER);
+    /* Logical TX is 320B even when it is the SECOND radio slot. */
+    audio_pcm_format projection[2];
+    assert(ws63_radio_review_pcm(&state.records[0],1,projection)==AUDIO_OK);
+    assert(projection[0].sdu_bytes==320 && projection[1].sdu_bytes==1440 &&
+        projection[0].interval_us==10000 && projection[1].channels==1);
+    assert(audio_ws63_pcm_format_supported(&projection[0])==AUDIO_OK &&
+        audio_ws63_pcm_format_supported(&projection[1])==AUDIO_E_UNSUPPORTED);
     setup(0);input.limits.buffer_bytes=1450;run();assert(!state.records[0].rows[1].feasible);
     setup(0);input.limits.buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU;
     for(unsigned d=0;d<2;d++)business.direction[d].channels=2; /*2880B/10ms*/

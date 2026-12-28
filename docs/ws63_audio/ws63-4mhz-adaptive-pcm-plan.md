@@ -448,3 +448,32 @@ P4必须有真实运行中无线参数更新证据，不能所有切换都靠重
 10. [Everest ES8311官方资料](https://www.everest-semi.com/pdf/ES8311%20PB.pdf)：单声道器件边界；模块供电、功放和实际接线仍按具体板电路核对。
 
 建议接收消息：**“请读取这份方案，将业务驱动的无线自动初选与运行切换纳入当前WS63 PCM goal，按P0/P1开始落实；先核对最新实验和已有修改，不打断或重复工作。4MHz、目标高码率与低延迟必须在同一候选上验收，固定参数短测不能替代AUTO能力。”**
+
+## 16. 2026-12-28 双向 4 MHz 业务评审与实际准入边界
+
+主机对照基底 1778c6e3c。G/T 两种映射、640/1440 B 两种池，分别组合
+无额度缩减、第一向或第二向旧 PDU 为 1439，及无变化、第一向或第二向
+改为 320 B/10 ms。36 项中 16 项原来只报 NATIVE 和 UNVERIFIED
+（原因掩码 20），现在还记录 PEER（28）。改动仅在 PSK4M MCS10 评审中，
+先按物理发射方向核对两向业务长度和周期，再执行原容量与租约检查。
+PEER 表示至少一个参与评估的组合缺少当前已协商参数覆盖，即使第一向
+提前拒绝也保留第二向缺口。它不能证明对端实际发过拒绝，也不能证明该
+掩码的每个原因都属于保留的第一份可行预算。36 项的首拒、阶段、方向、
+admitted、selected、authorized 和 proofs 均不变。旧无显式封装档是主机
+夹具，不能据此解释正常 BODY 的实板现象。
+
+ws63_radio_review_pcm.h 将保留的可行报价按本地 TX/RX 映射回请求的
+格式。只用于受限评审，拒绝失效、局部不一致或已授权的记录。两向
+都验证后才给出结果。48 kHz、24 bit、双声道每向 5 ms 即 1440 B，
+10 ms 组内要求 2 个 SDU。主机可编码格式项，实际配置入口仍明确拒绝，
+不发布半成品配置，原生适配仍拒绝同组第二个 SDU。已有单声道
+1440 B/10 ms 和 320 B/10 ms 的证据均不能覆盖此业务。未启用自动
+切换或对外新能力，未改变在跑的方格或 309 镜像。
+
+证据为 `artifacts/ws63-audio/relay-radio-service-psk-20261228/` 下
+host-OFF.test 13/13，host-ON.test 14/14，earlier/changed 两套 CSV、
+comparison.log、inputs.sha256 和 repro/commands.txt。复核可在独立
+CMake/Ninja Debug 构建中将 AUDIO_POOL_1440 分别设为 OFF 和 ON，
+运行 test_radio_planner_psk、test_body_periodic_channel_psk4m_slack、
+test_body_periodic_channel_psk4m_rxcontroller、test_pcm_1440_candidate、
+test_service_sdu_secure 及同目录列出的回归。仅主机，未新烧 301/305。
