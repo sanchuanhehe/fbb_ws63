@@ -4832,3 +4832,16 @@ hi3372-turn-20261228、hi3372-turn-setup-20261228（预先建立 setup）。
 不把缺少的广播交接、最终信道图报告或最后一行补入 UART。原正常验收入口仍拒绝该轮。
 另用 `WS63_TURN_ARCHIVE=1` 配合上述 unittest 命令的 test_turn_result 执行原始档案重放
 和 6 项同长度或同类错误变异，默认不要求本机保留大文件。
+
+### 方格 FT2 的原厂时长入口
+
+在仓库根目录用 `tclsh tools/ws63_audio/hi3372_peer/test_phy_time_ap0.tcl` 和
+`test_phy_time_dap.tcl`（同目录）复核合成读数及 AP 时钟恢复。依赖此前锁定的
+`../hs-openocd-hi3372` 目标脚本。两者不接触实板。
+`~/.hs-fbb/venv/bin/python3 -IB tools/ws63_audio/hi3372_peer/phy_time.py check`
+核对 TURN 退场、HSLink 和工具哈希。仅当时该方格固件在位且无活动实验，才可
+以 `capture` 替换 `check` 做一次 AP0 只读，100 kHz，无复位、停核或写固件。
+仅临时取得调试时钟和访问游标，读后恢复。前、中、后分别核对 MCPU 或 BCPU
+状态及相应代码见证，双读五个公开 ROM 函数共 240 B。失配停止，保持失败，
+不切换访问方式。结果限于 `artifacts/ws63-audio/hi3372-ft2-rom-20261228`，
+`decode` 从原始日志离线复查字节和覆盖范围，不能充当 FT2 生效读回。
