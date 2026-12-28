@@ -14098,3 +14098,22 @@ out=$(mktemp -d)
 sh "$r/replay.sh" "$out"
 for part in ledger turn report phase; do cmp "$out/$part.json" "$r/bound/$part.json"; done
 ```
+
+### TURN 异常后的未建链监听（309，独立于媒体成绩）
+
+`turn_idle.py` 在 26fb2e394 及 125a943c1 记录的两个取证入口见
+`artifacts/ws63-audio/hi3372-turn-{idle-309,init-309,idle-audit}-20261228/`。
+TURN 映像的初始化把 endpoint.session 设为 1。第二次只读核查两点均未见被检查的
+连接、SSAP TL、广播、HCI、LLCP、媒体或底层引用。Host 发布/执行计数从
+180854/180853 进至 180980/180980。采样间有真实进展，不能证明连续静止。
+Host、SLE 栈和预绑定 watch 仍启用，原 needs_review 及同次启动禁止复用不变。
+独立故障恢复必须另外确认对端静默、设备独占、完整前像和保护区。
+
+对新固件的修正只作用于从未连接的已知对端服务器。未收到连接回调时 mailbox 的
+BSS 连接号 0 也可能是合法句柄，不能将它传给要求未分配标志的属性回收入口。
+仅在明确 STOP 及 REMOVE 回调、无父链、无鉴权/业务占用后传 UINT16_MAX，
+在原生 watch 释放的临界区内再次核查连接、发现、所有者和代次。迟到连接、
+未完成回调、可疑引用保持占用。没有改写已连接的清退判据。
+`hi3372-unbound-guard-20261228/{compile,ctest}.log` 记录 18/18 个主机
+ASan/UBSan 测试通过，包括空闲、迟到、活动连接及未完成属性四支。
+实装与清退需在新候选单独验证，原 TURN 看门狗失败保留。

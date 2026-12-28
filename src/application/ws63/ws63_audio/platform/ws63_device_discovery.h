@@ -19,6 +19,9 @@ audio_result ws63_device_discovery_server_quiet(uint32_t generation);
 /* Radio resources retired even on a failed/cancelled attempt. Does not clear
  * its fault, prove a parent, or authorize another announce/connection. */
 audio_result ws63_device_discovery_server_radio_retired(uint32_t generation);
+/* A normal STOP is required for the never-connected watch. A TERMINAL
+ * can precede its connection notification, even after REMOVE succeeds. */
+audio_result ws63_device_discovery_server_stopped(uint32_t generation);
 #endif
 audio_result ws63_device_discovery_poll(void);
 /* Owner-task request acceptance only; poll still waits real disable/remove. */

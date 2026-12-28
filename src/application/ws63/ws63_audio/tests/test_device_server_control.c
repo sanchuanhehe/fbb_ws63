@@ -39,6 +39,8 @@ void ws63_device_discovery_connection_seen(void){assert(!locks);++foreign_calls;
 int ws63_device_discovery_parent_admit(uint32_t gen){assert(gen==generation && locks);return admitted;}
 audio_result ws63_device_discovery_server_radio_retired(uint32_t gen)
 {assert(gen==generation && !locks);return quiet_result;}
+audio_result ws63_device_discovery_server_stopped(uint32_t gen)
+{assert(gen==generation);return quiet_result;}
 audio_result ws63_device_discovery_server_quiet(uint32_t gen)
 {assert(gen==generation && locks);return irq?AUDIO_E_CONTEXT:quiet_result;}
 audio_result ws63_device_discovery_begin_server(uint32_t gen,uint16_t interval,uint16_t timeout,
@@ -59,7 +61,7 @@ static void reset(void)
 #endif
     memset(&device_server,0,sizeof(device_server));memset(&mailbox,0,sizeof(mailbox));
     memset(&device_server_reject,0,sizeof(device_server_reject));reject_log[0]='\0';
-    fault_control_retired=0;stage=bound=attempt_acquired=pcm_attached=0;pcm_watch=0;generation=7;clock_us=1000000;irq=locks=watch_calls=begin_calls=foreign_calls=property_calls=prints=wakes=radio_reports=0;
+    native_acb=UINT16_MAX;fault_control_retired=0;stage=bound=attempt_acquired=pcm_attached=0;pcm_watch=0;generation=7;clock_us=1000000;irq=locks=watch_calls=begin_calls=foreign_calls=property_calls=prints=wakes=radio_reports=0;
     watched_result=begin_result=AUDIO_OK;quiet_result=AUDIO_E_BUSY;admitted=0;
 }
 static sle_addr_t peer(void){sle_addr_t p={.type=0};memcpy(p.addr,pcm_peer,6);return p;}

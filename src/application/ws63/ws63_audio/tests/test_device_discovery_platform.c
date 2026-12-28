@@ -190,11 +190,25 @@ static void server(void)
     announce_removed(1,0);clock_us++;assert(ws63_device_discovery_poll()==AUDIO_OK);
     assert(ws63_device_discovery_server_quiet(7)==AUDIO_OK && discovery.owner.terminated==1 && discovery.owner.removed==1);
     assert(ws63_device_discovery_server_radio_retired(7)==AUDIO_OK);
+    assert(ws63_device_discovery_server_stopped(7)==AUDIO_E_STATE); /* TERMINAL */
     discovery.owner.fault=AUDIO_E_TIMEOUT;
     assert(ws63_device_discovery_server_radio_retired(7)==AUDIO_OK && ws63_device_discovery_server_quiet(7)==AUDIO_E_TIMEOUT);
     discovery.owner.fault=AUDIO_OK;
     announce_on(1,0);assert(ws63_device_discovery_server_quiet(7)==AUDIO_E_BUSY);
     clock_us++;assert(ws63_device_discovery_poll()!=AUDIO_OK && ws63_device_discovery_server_quiet(7)!=AUDIO_OK);
+    reset();assert(ws63_device_discovery_begin_server(7,80,500,SLE_ANNOUNCE_ROLE_T_CAN_NEGO,&address)==AUDIO_OK);
+    assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);announce_on(1,0);clock_us++;
+    assert(ws63_device_discovery_poll()==AUDIO_E_BUSY);
+    clock_us+=15000000;assert(ws63_device_discovery_poll()==AUDIO_E_BUSY && stop_calls==1);
+    assert(ws63_device_discovery_server_stopped(7)==AUDIO_E_BUSY);
+    announce_off(1,0);clock_us++;
+    assert(ws63_device_discovery_poll()==AUDIO_E_BUSY && remove_calls==1);
+    assert(ws63_device_discovery_server_stopped(7)==AUDIO_E_BUSY);
+    announce_removed(1,0);clock_us++;assert(ws63_device_discovery_poll()==AUDIO_OK);
+    assert(ws63_device_discovery_server_stopped(7)==AUDIO_OK);
+    assert(ws63_device_discovery_server_stopped(8)==AUDIO_E_STALE);
+    tid=16;assert(ws63_device_discovery_server_stopped(7)==AUDIO_E_CONTEXT);tid=15;
+    announce_on(1,0);assert(ws63_device_discovery_server_stopped(7)==AUDIO_E_BUSY);
     reset();assert(ws63_device_discovery_begin_server(7,80,500,SLE_ANNOUNCE_ROLE_T_CAN_NEGO,&address)==AUDIO_OK);
     start_error=42;assert(ws63_device_discovery_poll()==AUDIO_E_DATA && !ws63_device_discovery_parent_admit(7));
     reset();assert(ws63_device_discovery_begin_server(7,80,500,SLE_ANNOUNCE_ROLE_T_CAN_NEGO,&address)==AUDIO_OK);

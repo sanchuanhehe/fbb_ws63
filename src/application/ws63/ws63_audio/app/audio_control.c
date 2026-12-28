@@ -399,7 +399,16 @@ static audio_result fixed_watch_retire(void)
     return r;
 }
 #endif
-static audio_result retire_pcm_watch(void)
+#ifdef WS63_AUDIO_DEVICE_SERVER
+static audio_result device_server_unused_watch_ready(void);
+#endif
+/* Linked audits require this exact owner and its direct native calls. */
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noinline,noclone))
+#else
+__attribute__((noinline))
+#endif
+static audio_result retire_pcm_watch(unsigned unused_server)
 {
     if(!pcm_watch)return AUDIO_OK;
     audio_result r=ws63_native_connection_quiescent();
@@ -408,13 +417,31 @@ static audio_result retire_pcm_watch(void)
     if(r!=AUDIO_OK)return r;
     r=(attempt_acquired&ACQUIRED_LLCP)?ws63_native_hci_rx_quiescent(native_acb):ws63_native_hci_rx_all_quiescent();
     if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_DEVICE_SERVER
+    /* Property retirement can race a real connection. Recheck before
+     * dropping the prebind, in the same critical section as the release. */
+    unsigned key=0;
+    if(unused_server) {
+        key=osal_irq_lock();
+        r=device_server_unused_watch_ready();
+        if(r==AUDIO_OK)r=ws63_native_ssap_watch_status(pcm_peer,generation);
+        if(r==AUDIO_OK)r=ws63_native_connection_quiescent();
+        if(r==AUDIO_OK)r=ws63_native_hci_owner_quiescent();
+        if(r==AUDIO_OK)r=ws63_native_llcp_peer_quiescent(pcm_peer,generation);
+    }
+#else
+    (void)unused_server;
+#endif
 #ifdef WS63_FIXED_DISCOVERY_TIMEOUT
     if(stage==99)r=fixed_watch_retire();
     else
 #endif
-        r=ws63_native_ssap_watch_retire(pcm_peer,generation);
+        if(r==AUDIO_OK)r=ws63_native_ssap_watch_retire(pcm_peer,generation);
+    if(r==AUDIO_OK)pcm_watch=0;
+#ifdef WS63_AUDIO_DEVICE_SERVER
+    if(unused_server)osal_irq_restore(key);
+#endif
     if(r==AUDIO_OK) {
-        pcm_watch=0;
         /* One owning Host report, no large shared-stack snapshot. Lifetime
          * native pre-bind counts; not per-packet delivery or recovery success. */
         static ws63_native_ssap_stats s;ws63_native_ssap_get_stats(&s);
@@ -583,7 +610,7 @@ static void query_open_ingress_report(void)
     }
 }
 #endif
-static void retire_prehost_control(uint16_t conn)
+static void retire_prehost_control_mode(uint16_t conn,unsigned unused_server)
 {
     if(fault_control_retired || pcm_attached || !pcm_watch)return;
     /* A prior parent requires actual DISCONNECTED. For a never-connected
@@ -617,7 +644,7 @@ static void retire_prehost_control(uint16_t conn)
     r=(attempt_acquired&ACQUIRED_PROPERTIES)?audio_service_properties_retire(conn,lcid,generation):
         audio_service_properties_retire_unbound(conn,generation,pcm_peer);
     if(r!=AUDIO_OK)return;
-    r=retire_pcm_watch();if(r!=AUDIO_OK)return;
+    r=retire_pcm_watch(unused_server);if(r!=AUDIO_OK)return;
     fault_control_retired=1;
 #ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
     query_open_ingress_report();
@@ -632,6 +659,10 @@ static void retire_prehost_control(uint16_t conn)
             generation,r,reconnect.attempts,(unsigned long long)reconnect.deadline_ms);
     }
 #endif
+}
+static void retire_prehost_control(uint16_t conn)
+{
+    retire_prehost_control_mode(conn,0);
 }
 #ifndef WS63_AUDIO_PCM_RECOVERY
 static __attribute__((noinline)) void fault_endpoint_parked_report(void)
@@ -665,7 +696,7 @@ static void retire_failed_control(uint16_t conn)
         r=audio_service_session_quiescent(generation);if(r!=AUDIO_OK)return;
         r=audio_service_catalog_retire(lcid,generation);if(r!=AUDIO_OK)return;
         r=audio_service_properties_retire(conn,lcid,generation);if(r!=AUDIO_OK)return;
-        r=retire_pcm_watch();if(r!=AUDIO_OK)return;
+        r=retire_pcm_watch(0);if(r!=AUDIO_OK)return;
         CONTROL_TIME(CONTROL_QUIET);
         pcm_clock_report(); /* media and protocol owners above are actually quiet */
         fault_control_retired=1;
@@ -1213,10 +1244,35 @@ static __attribute__((noinline)) audio_result device_server_unused_watch_ready(v
 {
     unsigned key=osal_irq_lock();
     int unused=stage==99 && pcm_watch && !pcm_attached && !bound && !attempt_acquired &&
-        !mailbox.connected && !mailbox.down && !device_server.seen && !device_server.down;
+        !mailbox.connected && !mailbox.down && !device_server.seen && !device_server.down &&
+        device_server.phase==1 && !device_server.error && !device_server_reject.seen &&
+        native_acb==UINT16_MAX && !fault_control_retired;
+#ifdef WS63_AUDIO_SERVICE_PROPERTIES
+    unused=unused && !property_connection_error;
+#endif
+#ifdef WS63_AUDIO_PARENT_AUTH
+    unused=unused && parent_auth.state==WS63_AUTH_IDLE;
+#endif
+#ifdef WS63_AUDIO_PARENT_FRESH_PAIR
+    unused=unused && parent_unpair.state==2 && !parent_unpair.fault && !parent_unpair.foreign;
+#endif
+#ifdef WS63_AUDIO_QUERY_RESPONDER
+    unused=unused && !responder.paired && !responder.authenticated && !responder.foreign &&
+        !responder.queries && !responder.invalid;
+#ifdef WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU
+    unused=unused && !responder_mtu.events && !responder_mtu.foreign && !responder_mtu.conflict;
+#endif
+#endif
     osal_irq_restore(key);
     if(!unused)return AUDIO_E_STATE;
-    return ws63_device_discovery_server_radio_retired(generation);
+    audio_result r=ws63_device_discovery_server_radio_retired(generation);
+    return r==AUDIO_OK?ws63_device_discovery_server_stopped(generation):r;
+}
+static inline __attribute__((always_inline)) void device_server_poll_unused_watch(void)
+{
+    /* The never-connected mailbox has BSS ID 0, a valid connection ID.
+     * Only this path carries the unassigned sentinel to the property owner. */
+    if(device_server_unused_watch_ready()==AUDIO_OK)retire_prehost_control_mode(UINT16_MAX,1);
 }
 #endif
 static void control_event_ready(void)
@@ -2923,7 +2979,7 @@ void ws63_audio_control_poll(void *unused)
     /* No DISCONNECTED can arrive for a parent that never existed. This gate
      * proves radio removal/no accepted parent; the original retirement helper
      * still checks native connection/HCI/peer/property/watch quiescence. */
-    if(device_server_unused_watch_ready()==AUDIO_OK)retire_prehost_control(conn);
+    device_server_poll_unused_watch();
 #endif
     if(stage==99 && down && !connected) {
         retire_failed_control(conn);
@@ -3620,7 +3676,7 @@ void ws63_audio_control_poll(void *unused)
         }
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
-        audio_result watch_retired=retire_pcm_watch();
+        audio_result watch_retired=retire_pcm_watch(0);
         if(watch_retired==AUDIO_E_BUSY)return;
         if(watch_retired!=AUDIO_OK) { fail("prebind_retire",(unsigned)watch_retired);return; }
 #endif

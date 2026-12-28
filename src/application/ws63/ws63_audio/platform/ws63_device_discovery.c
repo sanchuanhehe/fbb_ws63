@@ -226,6 +226,14 @@ audio_result ws63_device_discovery_server_quiet(uint32_t generation)
     return discovery.owner.enabled==1 && discovery.owner.removed==1 && !discovery.owner.cancelled?
         AUDIO_OK:AUDIO_E_STATE;
 }
+audio_result ws63_device_discovery_server_stopped(uint32_t generation)
+{
+    audio_result r=ws63_device_discovery_server_quiet(generation);
+    if(r!=AUDIO_OK)return r;
+    const audio_discovery *d=&discovery.owner;
+    return d->starts==1 && d->stops==1 && d->disabled==1 && !d->terminated && d->removes==1 &&
+        !d->foreign && !d->stale && !discovery.invalid?AUDIO_OK:AUDIO_E_STATE;
+}
 audio_result ws63_device_discovery_server_radio_retired(uint32_t generation)
 {
     if(osal_in_interrupt() || discovery.task!=osal_get_current_tid() || discovery.busy)return AUDIO_E_CONTEXT;
