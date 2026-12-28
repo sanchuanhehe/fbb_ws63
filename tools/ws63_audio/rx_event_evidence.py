@@ -158,7 +158,18 @@ def _turn_link(assembly,symbols,link_map,elf):
         return sites[0]
     edge(isr,raw,2)  # one transparent fallback and one observed branch
     edge(walk,original);edge(pred,check)
-    table=addr(raw)+b[raw]['size']
+    end=addr(raw)+b[raw]['size']
+    # RV32 permits a halfword-aligned function. Its six 32-bit table entries
+    # start at the next word. Check both the linker's exact fill and the
+    # address materialised by the original code, never scan for pointers.
+    table=(end+3)&~3
+    need(b[raw]['size']==0x34 and end%2==0,'dispatch text extent')
+    if table!=end:
+        fill=re.findall(r'^ \*fill\*\s+0x([0-9a-f]+)\s+0x2 ff\n \.rodata\.evt_task_gle_iob_isr_cbk$',link_map,re.M)
+        need([int(x,16) for x in fill]==[end] and allocated_bytes(elf,end,2)==b'\xff\xff','dispatch alignment')
+    hi,lo,index=struct.unpack('<3I',allocated_bytes(elf,addr(raw)+12,12))
+    need(hi&4095==0x7b7 and lo&0xfffff==0x78793 and index==0x04a7851b and
+         (hi&~4095)+((lo>>20)^2048)-2048==table,'dispatch lui/addi/index')
     mapped=re.findall(r'^ \.rodata\.evt_task_gle_iob_isr_cbk\n\s+0x([0-9a-f]+)\s+0x18 [^\n]*'
                       r'libbgtp\.a\(evt_task_gle_iob\.c\.obj\)$',link_map,re.M)
     need([int(x,16) for x in mapped]==[table],'dispatch table')

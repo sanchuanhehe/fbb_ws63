@@ -154,6 +154,18 @@ class RxLink(unittest.TestCase):
         wrong=elf.replace(words,words[:16]+words[20:]+words[16:20])
         text=rx._text_bounds(a,s,m,audit['functions'])
         with patch.object(rx,'_text_bounds',return_value=text):
+            start,size=audit['functions']['native_evt_task_gle_iob_isr_cbk']
+            self.assertEqual((start+size+3)&~3,audit['dispatch_table'])
+            from firmware_equivalence import allocated_bytes
+            code=allocated_bytes(elf,start,24)
+            self.assertEqual(elf.count(code),1)
+            bad_code=code[:18]+bytes([code[18]^16])+code[19:]
+            with self.assertRaisesRegex(ValueError,'dispatch lui'):
+                linked_rx_events(a,s,m,False,turn_elf=elf.replace(code,bad_code))
+            if (start+size)%4:
+                with self.assertRaisesRegex(ValueError,'dispatch alignment'):
+                    linked_rx_events(a,s,m.replace('0x2 ff\n .rodata.evt_task_gle_iob_isr_cbk',
+                        '0x2 00\n .rodata.evt_task_gle_iob_isr_cbk'),False,turn_elf=elf)
             with self.assertRaisesRegex(ValueError,'END and 10 RX'):
                 linked_rx_events(a,s,m,False,turn_elf=wrong)
             for name,op,args,replace in (
