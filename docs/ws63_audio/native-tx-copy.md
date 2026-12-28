@@ -3814,3 +3814,20 @@ DUE 的 G305 仍留有旧预绑定，不能再进入该代次，也不改旧静�
 不从测试进入实际采集。host.log 的两端历史重放、Tcl 模拟及负例共 78/78。
 涉及 `relay_idle` 的 test_quarantine、test_maintenance、test_maintenance_site、
 test_solo、test_due_watch、test_stopscan。未改变构建、固件或执行设备维护。
+
+### 2026-12-28　IDLE 单次双端窗口条件冻结
+
+旧 DUE 故障启动不复用。若现场、恢复和两次独立退出均可核实，仅对 IDLE
+的 23121305 G／23121301 T 启用一次新配对，版本 bcf8671ef 对应构建。
+先逐板检查旧状态和启动史，再验证签名实装、隔离发现超时退出及独立静止。
+按 `tools/ws63_audio/relay_idle/README.md` 分步执行，不对失败自动追加。
+固定 4 MHz、双向加密周期 320 B／10 ms、两次 START 各名义 300 帧、
+原接收时轴和准入条件，完整采集 60 秒，保留原 PAIRS 交付和资源判据。
+无新 RF 采集。独立退场证据必须覆盖发现、预绑定、原生组、资源和真实终态。
+
+离线 `campaign.plan()` 摘要为
+`9dce03ef28a64ae5043fe7ae8d6dbef06a85525a1e3fc9a4503eb887c3682acb`。
+原 151 个观察入口和当前 158 个的差异见同前缀维护资料
+`observer.diff`，SHA-256 `ee1f7486477728137ea3d357061a0dbaa33d837aea70eed8e27b4a78a5fdfdad`。
+主入口和重置顺序保持。主机新测试 9/9 见 `paired-host.log`。
+启停、硬件和长测结果待独立记录。
