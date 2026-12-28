@@ -4498,3 +4498,17 @@ PYTHONPATH="$p:tools/ws63_audio" python3 -B -m unittest test_restart_queue test_
 测试命令为 `PYTHONPATH=tools/ws63_audio/hi3372_peer:tools/ws63_audio python3 -B -m unittest test_same_member_archive`。
 仅读取本地文件，不操作板子。历史停驻、归还额度与本次运行状态分别检查，
 禁止将输出作为当前硬件操作授权或正常 RELEASE 证明。
+
+### 三个历史窗口的相位和退休记录
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+PYTHONPATH="$p:tools/ws63_audio" python3 -B -m unittest test_rx_phase_transfer test_rx_spacing
+python3 -I -B "$p/rx_phase_transfer.py" > /tmp/ws63-rx-phase.json
+```
+
+读取 20261228 的 BMIC_INPUT、BMIC_TIMING、SAME_MEMBER 及已核验的
+events.csv、fault-joint.json 和 hi3372-32-plus-4-20261228/scope.json。
+标准库和当前仓库工具即可。JSON 包含旧报告相位、仅 E0–40 训练的独立
+后段计分、平手范围、逐事件物理信道预测和退休去向。只读，不接触设备。
+无法定位的后段保留空值，RF 和正式接收不从状态位推断。
