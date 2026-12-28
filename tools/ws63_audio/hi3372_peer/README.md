@@ -4656,3 +4656,16 @@ A/B 实板入口保持封存。历史操作如需重放请取 ce34df6b4 的原�
   review 仅离线输出原始联合判定和预约记录，不将观测当作成功消费。
   rq01_result.compare 的独立错误说明没有放行设备的作用。
 * 离线测试 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_rq01_window test_rq01_result test_rq01_observe test_restart_queue`。
+
+### RQ01 第二次 START 无接收的故障留证
+
+`python3 -IB tools/ws63_audio/hi3372_peer/rq01_fault.py check` 只离线复核这次失败。
+输入为上述冻结清单、两份已装镜像、串口、复位见证及观察结束记录。309 串口前
+27 B 属于释放前排出的旧尾，按本轮真实边界剔除并校验整文件及切片哈希。
+`retained_fault.py` 校验已接收的次序、两段实际数、票据和控制/资源归还。
+`eligible` 额外检查一次性凭据和窗口截止。只有 `snapshot` 会短暂停方格主核，
+读取归档约定的公开对象，然后恢复运行。无复位、烧录、复跑或再次读取。
+`review` 离线从原始回执复算，输出 JSON。父连接已断也保留
+`failed_window=true, media_pass=false, reusable=false`，不代替正常清退证明。
+各子命令依赖原 RQ01 目录和上列工具环境，未准备实板时只跑
+`PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_retained_fault`。
