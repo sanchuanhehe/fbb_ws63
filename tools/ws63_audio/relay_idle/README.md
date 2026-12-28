@@ -138,3 +138,31 @@ for serial in (w.G,w.T):
 `w.capture(serial, reviewed_sha256)`。每次只读一端，一次进程，两点，不自动重试。
 不触发复位、停核、发送、写设备或打开 UART。输出到 artifacts/ws63-audio 下
 relay-due-worker-序号-20261228。随后 `w.check(serial)` 离线重放，保留所有未决项。
+
+## 故障启动的独立维护证据
+
+原 PAIRS / DUE 失败保留。此分支隔离旧应用，不把 Host 工作进展或缓存空闲解释为
+旧 watch 已退场；无法确认没有活动链、外部干预或其他占用时，停止在现场核对。
+只使用既定 301/305、原 OpenOCD、Python 3 和已封存的回执。Tcl 主机测试还需 tkinter。
+
+在仓库根目录执行离线审阅。将最后一行换成 `import unittest;unittest.main(module=None,argv=['check','test_quarantine','test_maintenance','test_maintenance_site'])` 可运行夹具。
+
+```sh
+python3 -IB - <<'PY'
+import sys
+sys.path.insert(0,'tools/ws63_audio/relay_idle')
+import maintenance as m, maintenance_site as s
+print(m.digest(m.plan()),s.digest(s.template()))
+PY
+```
+
+* `quarantine.py` 重放两份旧固件、前像、PAIRS、工作快照及后续受控维护回执。仅文件解析。
+* `m.freeze(已审阅计划摘要)` 只新建 `artifacts/ws63-audio/relay-idle-window-20261228`。
+  `m.preflight()` 给出本次审查输入。核对占用、代次、隔离后，
+  `m.capture(独立审查摘要,现场声明)` 才以 AP1 顺序读取 G、T 再 G、T。
+  不打开 UART、不停核、不复位、不写设备。完整应用、分区、尾页、历史均对比原件。
+  `m.before_package()` 和 `m.package(审阅摘要)` 仅在两端双读一致后生成本地恢复件。
+* `s.preflight()` 绑定上述回执和两端读数白名单。现场再次确认后，
+  `s.capture(独立审查摘要,现场声明)` 仅 AP1 单次读取 T 再 G，第一次异常即停。
+  `s.review()` 重放操作、地址、现场数值及 PID。所有回执在新目录 board 下。
+  这两组只读操作均不含烧录、重新建链、自动重试或 RF 静默判定。
