@@ -12132,3 +12132,66 @@ FWPKG 3df94c052f455ae806a58e3f96e8f3b05d681f5819e755c36da8abf77b29945a。
 单独报告有载机会、双读一致数、各签名首样、标签对应情况及覆盖缺口。
 零有载不能认为 0x8010 已消失。公开向量、标签、空口 CRC 和真实 MIC
 分别判定。正式双向回调及内容、消费、启停、资源和正常清退仍逐项独立验收。
+
+### 2026-12-28 · RX_LABEL 实装、空帧转带载与退出复读
+
+**实板失败，零重试。** 固件按上节 14a585d89，操作入口 5ee135409，
+现场 HEAD a524e6e9e。方格 G 固件未换，原故障退出核对后独立重启通过空闲核查。
+309 T 的 [0x230000,0x3c8000) 写前逐字节符合公开自检版本，写后
+1,671,168 B 与签名应用及 1,408 B 擦除尾完全一致，哈希见上节。
+独立冷启和入场均通过短、长公开自检。两端实测 AC2，方格在四次有效取点均为 H=0。
+B0/B2 同一成员，G 组 8、槽 0、成员 0x00a2，T 父代次 1、子代次 1、
+本地句柄 1。双路径与双向 START 响应成立。未运行明文媒体或修改保护。
+
+|实测项目|方格 G|23121309 T|
+|---|---|---|
+|本地源时长|开始至结束 881119 µs，首末生成相隔 869900 µs|首帧至观察停源 991653 µs，首末生成相隔 980124 µs|
+|生成、受理、拒绝|88、88、0|99、97、2|
+|正式有效回调、实际消费、补零|0、0、0|0、0、0|
+|发送与资源|成员 DOWN 后末笔归还，87→88、pending 1→0、credit 15→16|97 装载、归还、收取，97 UNCONFIRMED、0 取消，credit 2，收发池、队列、TXPD 与在途均为 0|
+|未通过|前两笔 A4 调用或成员返回次序记录不完整。未取得首次实发身份|135 个 RXPD，65 个合格均空，70 个原生拒收，入队 0|
+
+**309 原生拒收。** 20×0x8001/0、44×0x8010/324、5×0x8008/324、
+1×0xa000/1348 均按掩码签名与原始长度记。最后一项在事件 113，不能并入
+320 B PCM。12 条有界标签记录均双读有效，其中 4 条非空。首个 0x8010
+为事件 52、第 53 个描述符，原值 0x80d0。首个 0x8008 为事件 97、
+第 98 个，原值 0x80c8。后者为专用首错槽，统计时不可在 135 个之外再加。
+样本 +12 均为 0x0501、+24 均为 4，+14 与本地事件及两次 SED 基准一致。
+这三项同此前两块 WS63 成功接收样本一致。没有支持这些槽使用陈旧本地
+事件标签的证据，未证明引擎选择、两端计数或完整性输入相同。
+
+**静态与推断边界。** 309 实装 ELF 的 0x34cb56..66 对错误分支取 0x3b3f，
+两种签名均进入 0x34cc2e 的 othererr 路径，未交给有效内容入口。参见
+hi3372-rx-label-fields-review-20261228/ 的 README.md、check.py 和 results.json。
+0x8010 不能从这里命名为 MIC。T 本轮 RX_RADIO 的 closed=134、lost=0。
+CORE_FAULT 中 9992923 − 8992697 = 1000226 µs，
+last_rx_us 仍等于 streaming_since_us。应用无有效接收超时进入 -8，父链断开。
+超时解释本次退出，未解释先前拒收。早期 END 的 tx_error=96 尚差最后一笔，
+以随后 TX_LEDGER 与 fault_tx_final 对账，保留原值。G STOP 请求受理未获响应，
+正常 STOP、RELEASE 均失败。故障隔离下复读 46 个对象共 19435 B 及两份
+72 B 代码见证完全一致，探针退出 allrunning=1。仍禁用该启动复用。
+
+原始记录相对 `artifacts/ws63-audio/`，下列为 SHA256SUMS 的哈希。
+
+|目录|清单 SHA-256|
+|---|---|
+|hi3372-rx-label-setup-20261228|fead5e385e2245a47e86bc6e21591f91b13cba7c790d132fb75aa76abfb1b776|
+|hi3372-rx-label-20261228|288dd184f701f55f8b258196d9e3b9f7a610534cd872253140e78b431734c2d4|
+|hi3372-rx-label-result-20261228|05378dd21f50d36db280664c95f50dc062a30620a53013c14220cb14fd4096f3|
+|hi3372-rx-label-snapshot-review-20261228|7b13fc4205ce2530088585a4229205fb0717db1dade34b1a6ffe12051c22eb26|
+|hi3372-rx-label-isolation-20261228|55ea75e3a2d076c36217507bae1fb13776a071e3f99928c5685013e093b2246a|
+
+只读重放，原始 `observe/23121309.uart.bin`、`observed-3372/` 与
+`passive-transition/` 同一窗口。原验收器返回 1，保留 order 错误和
+media_pass=null。独立退出结论 media_pass=false。两者都不能计入性能。
+
+```sh
+a=artifacts/ws63-audio
+r=$a/hi3372-rx-label-20261228
+q=$a/hi3372-rx-label-result-20261228
+s=$a/hi3372-rx-label-snapshot-review-20261228
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -I -B "$q/deployment.py" | cmp - "$q/deployment.json"
+python3 -B tools/ws63_audio/hi3372_peer/media_observe.py decode "$r" | cmp - "$q/paired.json"
+python3 -I -B "$s/snapshot_once.py" verify --review-sha256 7b13fc4205ce2530088585a4229205fb0717db1dade34b1a6ffe12051c22eb26 | cmp - "$q/isolation.json"
+```
