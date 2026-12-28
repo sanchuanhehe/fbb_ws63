@@ -1340,6 +1340,8 @@ def validate_vendor_install(parser, args):
                     profile['query_restart'] = True
                     if getattr(args, 'vendor_turn', False):
                         profile['vendor_turn'] = True
+                        if getattr(args, 'pcm_retired_output_pacing', False):
+                            profile['pcm_retired_output_pacing'] = True
                 elif getattr(args, 'vendor_flush_first', False):
                     profile['vendor_flush_first'] = True
                     # One bounded encrypted 309 T profile. This cannot enable
@@ -1607,7 +1609,7 @@ def main():
     p.add_argument('--pcm-host-deadline-defer',action='store_true',
         help='retain a Host-only timer wake on the queued/running Host item while keeping source wakes immediate')
     p.add_argument('--pcm-retired-output-pacing', action='store_true',
-        help='delay the Host task between batches of normal retired BODY report lines')
+        help='delay the Host task between batches of normal retired BODY or protected TURN report lines')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
     p.add_argument('--pcm-tx-controller-first',action='store_true',help='TX-only current valid Controller copy, ordinary copy miss falls back once to original Host clock; strict RX unchanged')
@@ -1883,8 +1885,9 @@ def main():
         p.error('--pcm-relay-submit-defer requires the composed periodic owner and retained Host deadline')
     if a.pcm_host_deadline_defer and not (a.pcm_source_timer and a.pcm_rx_queued_wake_defer):
         p.error('--pcm-host-deadline-defer requires separate timed lanes and the queued Host owner')
-    if a.pcm_retired_output_pacing and not (a.pcm_session and a.pcm_body_periodic and not a.pcm_cold_control):
-        p.error('--pcm-retired-output-pacing requires the normal periodic BODY report outlet')
+    if a.pcm_retired_output_pacing and not (a.pcm_session and not a.pcm_cold_control and
+            (a.pcm_body_periodic or (a.vendor_turn and a.query_restart and a.query_vendor_install))):
+        p.error('--pcm-retired-output-pacing requires periodic BODY or the protected TURN report outlet')
     if a.pcm_rx_wake_drain and not (a.pcm_body_periodic and a.pcm_relay_source and a.pcm_body_task_service and a.pcm_normal_stop and
             a.native_cancel_source and a.native_event_source and not any((idle_timeout_version==1,a.pcm_submit_drain,
             a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):

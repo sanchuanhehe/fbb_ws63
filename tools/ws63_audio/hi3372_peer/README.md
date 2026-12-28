@@ -4845,3 +4845,9 @@ hi3372-turn-20261228、hi3372-turn-setup-20261228（预先建立 setup）。
 状态及相应代码见证，双读五个公开 ROM 函数共 240 B。失配停止，保持失败，
 不切换访问方式。结果限于 `artifacts/ws63-audio/hi3372-ft2-rom-20261228`，
 `decode` 从原始日志离线复查字节和覆盖范围，不能充当 FT2 生效读回。
+
+在已核对的 309 T 双段 `--query-restart --vendor-turn` 构建上增加
+`--pcm-retired-output-pacing`，可在正常断链和全部静止检查后分批发串口报告。
+沿用每四行或 40 ms 让出两个系统节拍的实现，失败、忙和旧代次不能进入。
+仅作退场观测，检查 `RETIRED_OUTPUT_PACING` 的 waits、delay_errors、
+clock_errors、最终 END 和第二次启动。旧 TURN 指令及周期 BODY 选项不变。

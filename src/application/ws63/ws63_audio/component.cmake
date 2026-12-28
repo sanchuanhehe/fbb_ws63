@@ -72,10 +72,16 @@ if("$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
     list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_control_journal.c)
 endif()
 if("$ENV{WS63_AUDIO_PCM_RETIRED_PACING}" STREQUAL "1")
-    if(NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1" OR
-       NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR
+    if(NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR
        "$ENV{WS63_AUDIO_PCM_COLD_CONTROL}" STREQUAL "1")
-        message(FATAL_ERROR "Retired output pacing requires the normal periodic BODY report outlet")
+        message(FATAL_ERROR "Retired output pacing requires a normal media outlet")
+    endif()
+    if(NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
+        foreach(required VENDOR_TURN QUERY_RESTART QUERY_MEDIA VENDOR_INSTALL PCM_SECURE QUERY_NATIVE_AUTH)
+            if(NOT "$ENV{WS63_AUDIO_${required}}" STREQUAL "1")
+                message(FATAL_ERROR "Non-BODY retired pacing requires protected TURN ${required}")
+            endif()
+        endforeach()
     endif()
     list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_retired_output.c)
     set_property(SOURCE

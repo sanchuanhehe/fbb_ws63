@@ -2742,6 +2742,10 @@ audio_result audio_pcm_endpoint_reports_flush(void)
     r=audio_service_session_reports_ready(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
     if(endpoint.journal_result!=AUDIO_OK)return endpoint.journal_result;
     r=ws63_control_journal_flush(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
+#elif defined(WS63_AUDIO_PCM_RETIRED_PACING)
+    /* TURN has no control journal. It needs the same proof that the
+     * disconnected parent, native path and SSAP are no longer active. */
+    r=audio_service_session_reports_ready(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
 #endif
 #ifdef WS63_AUDIO_PCM_RETIRED_PACING
     /* Keep the original Host context and owners while the board schedules

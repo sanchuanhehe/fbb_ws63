@@ -116,6 +116,7 @@ class DeviceServerEvidence(unittest.TestCase):
                      iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv,selector,stock,
                      stock + ['--vendor-rx-guard'],bmic,bmic + ['--vendor-flush-first'],bmic+['--query-restart'],
                      bmic+['--query-restart','--vendor-turn'],
+                     bmic+['--query-restart','--vendor-turn','--pcm-retired-output-pacing'],
                      bmic+['--vendor-flush-first','--sle-only-boot'])
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
@@ -130,6 +131,8 @@ class DeviceServerEvidence(unittest.TestCase):
                         build_audio.main()
                     self.assertEqual(stop.exception.code, 2)
             turn=bmic+['--query-restart','--vendor-turn']
+            for other in (install, media, bmic, bmic+['--query-restart'], turn+['--pcm-cold-control']):
+                reject(other+['--pcm-retired-output-pacing'])
             for key in ('--vendor-rx-guard','--vendor-tx-retire','--vendor-rxpd-window',
                         '--vendor-tx-pd','--query-restart','--vendor-bmic-input','--pcm-secure'):
                 reject([a for a in turn if a!=key])
