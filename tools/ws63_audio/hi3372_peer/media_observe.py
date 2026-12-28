@@ -26,6 +26,7 @@ T = ART/'build-fangge-media-309-ccm-stages-20261217'
 sys.path[:0] = [str(PEER), str(TOOLS)]
 import media_ac2 as stock
 import member_window as member
+import ac2_window as order
 import observe_3372 as g
 import observe_309 as t
 import passive_transition as iq
@@ -64,6 +65,7 @@ GUARD=stock.GUARD
 RECEIPT=stock.RECEIPT
 RX_LABEL=stock.RX_LABEL
 MEMBER=member.WINDOW
+ORDER=order.WINDOW
 LEGACY_PLAN='2f3b9be085eb035aad603f2d00f39c1e7314492d58f0347317e4905621551a29'
 LEGACY_CODE=ART/'hi3372-media-stages-setup-20261217/work'
 LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
@@ -73,6 +75,8 @@ LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
 
 
 def profile(trial):
+    if trial==ORDER:
+        return order.spec()
     if trial==MEMBER:
         return member.spec()
     if trial==RX_LABEL:
@@ -102,10 +106,12 @@ def g_entry(trial):
 
 
 def g_signed(trial):
-    return member.SIGNED if trial==MEMBER else SIGNED
+    return member.SIGNED if trial in (MEMBER,ORDER) else SIGNED
 
 
 def g_image(trial):
+    if trial==ORDER:
+        return g_image(MEMBER)
     return read((TRIAL if trial in stock.PROFILES else trial)/'flash3372/after.bin')
 
 
@@ -151,10 +157,10 @@ def preflight(trial,stage):
 
 
 def layout(trial=None):
-    source=profile(trial).tcl if trial==MEMBER else TCL
+    source=profile(trial).tcl if trial in (MEMBER,ORDER) else TCL
     rows = re.findall(r'(?m)^ +([\w-]+) +(\w+) +(0x[0-9a-f]{8}) (\d+)$',read(source).decode())
     names = {name for name,_ in g.records_for(g.CCM_SELECTOR_LAYOUT)} | {'tx-first-order'}
-    if trial==MEMBER:
+    if trial in (MEMBER,ORDER):
         names.update(member.EXTRA)
     need(len(rows)==len(names) and {r[0] for r in rows}==names and len({r[1] for r in rows})==len(names),
          'unexpected record set')
@@ -162,7 +168,7 @@ def layout(trial=None):
 
 
 def static_check(trial):
-    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER,ORDER) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
          Path(iq.__file__).resolve()==TOOLS/'passive_transition.py','unexpected observer tree')
     spec=profile(trial)
     if trial in stock.PROFILES:
@@ -170,11 +176,13 @@ def static_check(trial):
     need(g.PROBE=='F35E19CFB4F465E2EED7E97A8CEE09F0' and t.SERIAL=='23121309','wrong board identities')
     for path,digest in PINS.items():
         need(hashlib.sha256(path.read_bytes()).hexdigest()==digest,'changed input '+str(path))
-    candidate=trial==MEMBER
+    candidate=trial in (MEMBER,ORDER)
     build=member.BUILD if candidate else G
     elf=member.ELF if candidate else ELF
     if candidate:
         member.verify_build(sys.modules[__name__])
+        if trial==ORDER:
+            need(read(spec.tcl)==order.program(sys.modules[__name__]),'unexpected ORDER operator')
     m = get(build/'manifest.json')
     fields(m,connect_309=True,target_309_address_sdk_order=T_ADDRESS,native_controller_group_309=True,
            host_sdu=True,native_open_control_309=True,native_controller_group_opcode='0x2811')
@@ -210,8 +218,19 @@ def static_check(trial):
 
 
 def plan(trial):
+    if trial==ORDER:
+        return order.verify_plan(sys.modules[__name__])
     if trial==MEMBER:
-        return member.verify_plan(sys.modules[__name__])
+        if trial!=ART/'hi3372-member-events-20261228':
+            return member.verify_plan(sys.modules[__name__])
+        # The archived operator hashes are part of the original plan.
+        prev=get(MEMBER/'plan.json')
+        need(sha(MEMBER/'plan.json')==order.PRIOR_PLAN and sha(profile(MEMBER).tcl)==prev['tcl_sha256']
+             and sha(member.SETUP/'work/hi3372_peer/media_observe.py')==prev['g_entry_sha256'],
+             'changed closed member event plan')
+        return dict(trial=MEMBER.name,plan_sha256=order.PRIOR_PLAN,g_entry_sha256=prev['g_entry_sha256'],
+                    tcl_sha256=prev['tcl_sha256'],hi3372_signed_sha256=member.SIGNED,hi3372_elf_sha256=member.ELF,
+                    controller_sha256=g.HI3372_CONTROLLER_PIN,serial=g.PROBE)
     row = get(trial/'plan.json')
     spec=profile(trial)
     if trial in stock.PROFILES:
@@ -219,7 +238,7 @@ def plan(trial):
                g_entry_sha256=sha(g_entry(trial)),tcl_sha256=sha(spec.tcl),ws63_preimage_sha256=spec.before,
                same_boot_reuse=False)
         if trial==RX_LABEL:
-            fields(row,ac2_entry_sha256=sha(Path(stock.__file__)),prior_window=RECEIPT.name,
+            fields(row,ac2_entry_sha256=sha(stock.RX_LABEL_SETUP/'work/hi3372_peer/media_ac2.py'),prior_window=RECEIPT.name,
                    ws63_source_revision=stock.RX_LABEL_SOURCE,prior_ack=stock.RECEIPT_PARKED,
                    prior_t_window=stock.PUBLIC_LONG.name,prior_t_verified=stock.PUBLIC_VERIFIED,
                    ws63_extension_backup=stock.ORIGINAL,operator=sha(stock.RX_LABEL_SETUP/'receiver-once.py'),
@@ -274,6 +293,8 @@ def plan(trial):
 
 
 def prior(trial=TRIAL):
+    if trial==ORDER:
+        return order.prior(sys.modules[__name__])
     if trial==MEMBER:
         return member.prior(sys.modules[__name__])
     if trial in stock.PROFILES:
@@ -288,6 +309,8 @@ def prior(trial=TRIAL):
 
 
 def g_install(trial):
+    if trial==ORDER:
+        return stock.reused(sys.modules[__name__],trial)
     if trial in stock.PROFILES:
         return stock.reused(sys.modules[__name__],trial)
     proof,boot=trial/'flash3372',trial/'first-boot'
@@ -307,6 +330,8 @@ def g_install(trial):
 
 
 def t_install(trial):
+    if trial==ORDER:
+        return order.t_install(sys.modules[__name__])
     out=trial/'readback309'
     spec=profile(trial)
     size=spec.end-0x230000
@@ -380,7 +405,7 @@ def raw_witness(trial,stage):
     if stage=='idle':
         g.read_objects(out,g.CCM_SELECTOR_LAYOUT)
         idle_state(out)
-        if trial==MEMBER:
+        if trial in (MEMBER,ORDER):
             for name,(_,size) in member.EXTRA.items():
                 need(read(out/(name+'.bin'))==bytes(size),'stale '+name)
     else:
@@ -437,7 +462,7 @@ def snapshot(trial,stage,info):
         error=ValueError('G parent or record state unconfirmed, snapshot retained')
         abort(trial,stage,error)
         raise error
-    return dict(stage=stage,confirmed=result['confirmed'],snapshot_verified=True,flash_sha256=FULL,
+    return dict(stage=stage,confirmed=result['confirmed'],snapshot_verified=True,flash_sha256=info['flash_sha256'],
                 receipt_sha256=sha(out/'result.json'),media_pass=None)
 
 
@@ -476,10 +501,12 @@ def marker_info(trial,armed,gate):
     g.accept_marker(mark,armed,seen)
     uart=read(trial/'observe/23121309.uart.bin')
     pos=mark['uart_offset']
-    if trial in (RX_LABEL,MEMBER):
+    if trial==ORDER:
+        order.install.public_kats(uart)
+    elif trial in (RX_LABEL,MEMBER):
         t.public_kats(uart)
     import ac2_evidence
-    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial==MEMBER else
+    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial in (MEMBER,ORDER) else
               b'[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0')
     need(type(pos) is int and 0<=pos<len(uart)<=65536 and uart.startswith(t.ANNOUNCE,pos)
          and uart.count(t.BOOT)==uart.count(t.ANNOUNCE)==1 and uart.index(t.BOOT)<pos
@@ -602,7 +629,9 @@ def window_witness(trial,info,uart,offset):
            window=trial.name,tcl_sha256=sha(profile(trial).tcl),plan_sha256=info['plan_sha256'])
     row=get(og/'window.json')
     marker=get(ot/'announce-request.json')
-    if trial in (RX_LABEL,MEMBER):
+    if trial==ORDER:
+        order.install.public_kats(uart[offset:])
+    elif trial in (RX_LABEL,MEMBER):
         t.public_kats(uart[offset:])
     fields(row,**info,stage='boot',confirmed=True,boot_exit=0,marker=marker,
            vendor_install_boot_sha256=log_proof(og,'boot'),uart_sha256=sha(og/'uart.bin'))
@@ -831,12 +860,12 @@ def decode(trial,info):
              (b'CCM_SELECTOR_RETIRED',b'CCM_PD ',b'CCM_BLOCK ',b'QUERY_SUITE_')),'T metadata before reset')
     def fetch(name):
         return read(og/(name+'.bin'))
-    result=analyse(fetch,uart[offset:],ac2=trial in stock.PROFILES or trial==MEMBER)
-    if trial==MEMBER:
+    result=analyse(fetch,uart[offset:],ac2=trial in stock.PROFILES or trial in (MEMBER,ORDER))
+    if trial in (MEMBER,ORDER):
         from early_owner import observe_peer
         result.update(observe_peer(fetch,uart[offset:],result,result))
         result['errors'].update(result['peer_errors'])
-    if trial in (RX_LABEL,MEMBER) and verified:
+    if trial in (RX_LABEL,MEMBER,ORDER) and verified:
         try:
             need('record_decode_error' not in receipt,'incomplete retired G snapshot')
             result['rx_labels']=bind_labels(uart,offset,get(trial/'plan.json'),result.get('tx_selection'))
@@ -851,15 +880,14 @@ def decode(trial,info):
 
 
 def operation(trial,stage):
-    need(trial==MEMBER or stage in ('check','decode'),'closed hardware window')
+    need(trial==ORDER or stage in ('check','decode'),'closed hardware window')
     proof=static_check(trial)
     if stage=='check':
         if (trial/'plan.json').exists():
             proof.update(plan(trial))
         return proof
     if stage=='isolate':
-        need(trial==RX_LABEL,'isolated boot only for verified G reuse')
-        return stock.isolation_boot(sys.modules[__name__])
+        return stock.isolation_boot(sys.modules[__name__],trial)
     base=plan(trial)|prior(trial)|g_install(trial)
     if stage=='idle':
         no_abort(trial)
@@ -882,8 +910,8 @@ def main():
     cli.add_argument('trial',type=Path)
     args=cli.parse_args()
     trial=args.trial.absolute()
-    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER) and trial.resolve()==trial,'wrong media trial')
-    need(trial==MEMBER or args.stage in ('check','decode'),'archived windows are read only')
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER,ORDER) and trial.resolve()==trial,'wrong media trial')
+    need(trial==ORDER or args.stage in ('check','decode'),'archived windows are read only')
     if args.stage in ('check','decode'):
         result=operation(trial,args.stage)
     else:

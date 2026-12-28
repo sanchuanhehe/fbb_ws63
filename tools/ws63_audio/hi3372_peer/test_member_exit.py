@@ -141,7 +141,7 @@ class LogTest(unittest.TestCase):
                      quarantine=True, normal_release=False, media_pass=False, same_boot_reuse=False,
                      snapshot_verified=False, prior_receipt_sha256=x._sha(receipt))
         parked = fixture.bins | {'result.json': receipt, 'records.log': self.logs[1]}
-        operation = dict(prior, nonce=NONCE, entry_sha256=x._sha(x._file(x.SELF)), program_sha256=PROGRAM)
+        operation = dict(prior, nonce=NONCE, entry_sha256=x._sha(x._file(x.RELEASE/'member_exit.py')), program_sha256=PROGRAM)
         fresh = fixture.bins | {'records.log': self.logs[2], 'records.tcl': x._program()}
 
         def compare(**changes):

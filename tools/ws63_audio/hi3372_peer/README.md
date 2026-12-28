@@ -3996,3 +3996,18 @@ D/plan.json。preimage 只读 309 AP1，前后必须 running。核实后 install
 检查广播停止及移除，最后再通过 AP1 核对整个应用区。不得重放。
 保持方格静止。check 输出单独存为 S/install-check.json，后续只读
 `media_receipt` 核对该回执和 19 项原件。无媒体、RF 或对端验收。
+
+### AC2_ORDER v7 联合观察
+
+使用上节的 Python 路径，依赖同版工具、已封存的安装回执和 MEMBER_EVENTS
+隔离记录。离线可运行 `python3 -B -m unittest test_ac2_window test_ac2_install`。
+`ac2_window.py freeze` 只在未占用的固定目录创建一次计划、Tcl、观察脚本和
+armed.sha256；`ready` 只读检查固件、记录和脚本。两者均不连接设备。
+
+现场由主操作者依次核对设备空闲、计划与清单，执行已绑定的接收机清点、
+`media_observe.py isolate` 原厂冷启动、`idle` 只读见证、`ready` 和一次
+setup/observe.sh。脚本会复位两端、正常建链并被动采样，不刷写固件。
+结束后只做一次 `retired` 读取，离线 `decode` 分开保留退出码及原始 JSON。
+后四个 media_observe.py 子命令均取同一固定 trial 目录。
+`hi3372-ac2-order-20261228` 保存设备原件，`-setup-` 和 `-result-` 目录
+分别保存准备记录和解码。失败不重入。不得复用之前窗口的计划或设备状态。

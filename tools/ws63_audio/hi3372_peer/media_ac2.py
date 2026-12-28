@@ -268,7 +268,7 @@ def program(o,trial=TRIAL):
 
 def isolate_program(o,trial=TRIAL):
     # Only the fixed G reset and two state reads. No loader, dump or SWD writes to Flash.
-    text=program(o,trial).decode()
+    text=(o.order.program(o) if trial==o.ORDER else program(o,trial)).decode()
     header=text[text.index('init\nset before'):text.index('if {$stage eq "boot"} {\n    if {[file exists')]
     restart=text[text.index('    set result [hi3372_chip_reset run]'):text.index('} else {\n    set rd')]
     o.need(restart.count('hi3372_chip_reset run')==1 and 'dump_image' not in header+restart,
@@ -276,40 +276,38 @@ def isolate_program(o,trial=TRIAL):
     return (header+restart+'echo "PEER_STAGE_OK=boot"\nshutdown\n').encode()
 
 
-def isolation_boot(o):
-    """Separate reset of the quarantined G; T has not been flashed or announced yet."""
-    import media_stages_exit as old_exit
+def isolation_boot(o,trial):
+    """One normal G restart after quarantine. T already stopped after standalone readback."""
     import deploy_309 as dep
-    label_bound()
-    o.no_abort(RX_LABEL)
-    o.absent(RX_LABEL,'g-isolate','observe','observed-3372','flash3372','flash309',
+    o.need(trial==o.ORDER,'only the fresh approved observation may restart')
+    o.no_abort(trial)
+    o.absent(trial,'g-isolate','observe','observed-3372','flash3372','flash309',
              'boot309','readback309','hi3372-boot-records','passive-transition')
-    o.static_check(RX_LABEL)
-    prior(o,RX_LABEL)
-    o.need(old_exit.verify(old_exit.RECEIPT)['snapshot_verified'],'unverified original isolation')
-    dep.verify_ap1(RX_LABEL,True)
-    o.g_install(OLD)
-    binding=dep.plan(RX_LABEL)
-    o.fields(o.get(RX_LABEL/'passive-inventory/inventory.json'),
+    o.static_check(trial)
+    previous=o.prior(trial)['prior_ack']
+    o.t_install(trial)
+    o.g_install(o.MEMBER)
+    binding=o.plan(trial)['plan_sha256']
+    o.fields(o.get(trial/'passive-inventory/inventory.json'),
              boot=o.iq.BOOT,serial=o.iq.DEVICE,idle=True)
-    d=RX_LABEL/'g-isolate'
-    script=isolate_program(o,RX_LABEL)
+    d=trial/'g-isolate'
+    script=isolate_program(o,trial)
     dep.owner_guard()
     o.g.require_free_retired_probe()
     d.mkdir(mode=0o700)
     with (d/'restart.tcl').open('xb') as f:
         f.write(script)
     start=time.monotonic_ns()
-    o.once(d/'operation.json',dict(plan_sha256=binding,previous=RECEIPT_PARKED,
+    o.once(d/'operation.json',dict(plan_sha256=binding,previous=previous,
                                    start_ns=start,script_sha256=o.sha(d/'restart.tcl')))
-    o.need(o.read(d/'restart.tcl')==script and dep.plan(RX_LABEL)==binding,'changed reset')
+    o.need(o.read(d/'restart.tcl')==script and o.sha(trial/'plan.json')==binding,'changed reset')
     with o.g.p2_port() as fd,(d/'console.log').open('xb') as log:
         raw=bytearray()
         o.g.collect(fd,raw,.3)
         o.need(not raw,'G no longer quiet')
         args=o.g.probe_command(d/'normal-restart.log',d/'restart.tcl')
         with subprocess.Popen(args,stdout=log,stderr=subprocess.STDOUT,
-                              env=o.environment(RX_LABEL,'boot')) as proc:
+                              env=o.environment(trial,'boot')) as proc:
             start_rx=time.monotonic_ns()
             while time.monotonic_ns()-start_rx < 30_000_000_000:
                 o.g.collect(fd,raw,.05)
@@ -321,22 +319,23 @@ def isolation_boot(o):
     o.once(d/'result.json',dict(plan_sha256=binding,exit=code,operation=o.sha(d/'operation.json'),
            start_rx=start_rx,stop_rx=time.monotonic_ns(),uart=o.sha(d/'uart.bin'),
            log=o.log_proof(d,'boot')))
-    return reused(o,RX_LABEL)
+    return reused(o,trial)
 
 
 def reused(o,trial=TRIAL):
     """G install identity is historical; fresh code markers and the idle BSS are separate."""
     o.absent(trial,'flash3372','first-boot')
-    old=o.g_install(OLD)
+    source=o.MEMBER if trial==o.ORDER else OLD
+    old=o.g_install(source)
     d=trial/'g-isolate'
     binding=o.sha(trial/'plan.json')
     op=o.get(d/'operation.json')
     o.need(o.read(d/'restart.tcl')==isolate_program(o,trial),'unexpected G restart')
-    o.fields(op,plan_sha256=binding,previous=prior(o,trial)["prior_ack"],script_sha256=o.sha(d/'restart.tcl'))
+    o.fields(op,plan_sha256=binding,previous=o.prior(trial)["prior_ack"],script_sha256=o.sha(d/'restart.tcl'))
     receipt=o.get(d/'result.json')
     o.fields(receipt,plan_sha256=binding,exit=0,operation=o.sha(d/'operation.json'),
              uart=o.sha(d/'uart.bin'),log=o.log_proof(d,'boot'))
     o.need(0<op['start_ns']<=receipt['start_rx']<=receipt['stop_rx']-30_000_000_000,
            'short G isolation')
-    return dict(reused_from=OLD.name,flash_sha256=old['flash_sha256'],signed=old['signed'],
+    return dict(reused_from=source.name,flash_sha256=old['flash_sha256'],signed=old['signed'],
                 prior_install_sha256=old['events_sha256'],g_reset_sha256=o.sha(d/'result.json'))

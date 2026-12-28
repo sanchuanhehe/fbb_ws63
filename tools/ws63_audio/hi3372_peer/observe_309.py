@@ -1578,10 +1578,10 @@ def media_ready(trial, output, live):
     """Arm just one encrypted READY/START after both application spans and peer owner verify."""
     import deploy_309 as dep
     import media_observe as g
-    if (trial!=g.MEMBER or trial.resolve()!=trial
+    if (trial!=g.ORDER or trial.resolve()!=trial
             or output!=trial/'observe' or output.resolve()!=output or not live):
         raise ValueError("wrong staging capture or scope")
-    verified = g.member.t_receipt(g)
+    verified = g.order.t_receipt(g)
     g.no_abort(trial)
     og = trial/'observed-3372'
     gate = dep.document(og/'tcl-preflight.json')
@@ -1598,8 +1598,8 @@ def media_ready(trial, output, live):
 def capture(trial, output, label_status_parent_window=False):
     from passive_transition import MEDIA_TRIALS
     media = trial.name in MEDIA_TRIALS
-    if media or trial.name in ('hi3372-rx-label-20261228','hi3372-member-events-20261228'):
-        if not media or trial!=ROOT/'artifacts/ws63-audio/hi3372-member-events-20261228':
+    if media or trial.name in ('hi3372-rx-label-20261228','hi3372-member-events-20261228','hi3372-ac2-order-20261228'):
+        if not media or trial!=ROOT/'artifacts/ws63-audio/hi3372-ac2-order-20261228':
             raise ValueError('archived or unregistered media capture cannot be repeated')
     if trial.name in (TX_WIRE_TRIAL, CCM_DUAL_TRIAL, *MEDIA_TRIALS):
         from passive_transition import require_armed
@@ -1656,7 +1656,8 @@ def capture(trial, output, label_status_parent_window=False):
                     if started >= 0:
                         if media:
                             try:
-                                public_kats(data[offset:started])
+                                from ac2_install import public_kats as checked_order_kats
+                                checked_order_kats(data[offset:started])
                             except ValueError:
                                 # Keep draining for the original duration. No launch marker on failure.
                                 state['public_kat_failed']=True

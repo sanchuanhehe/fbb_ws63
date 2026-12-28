@@ -20,6 +20,10 @@ import sys
 sys.dont_write_bytecode = True
 SELF = Path(__file__).resolve()
 PEER = SELF.parent
+# The one permitted reread is closed. For offline replay verify the actual
+# operator archived before the AC2_ORDER media changes, not today's verifier.
+RELEASE = PEER.parents[2]/'artifacts/ws63-audio/hi3372-ac2-order-setup-20261228/install-release/tools/ws63_audio/hi3372_peer'
+READER = '94914a8477872afda310120bbcd3c3f1ec5435ffd0f85eaa362f4e8781e1c46b'
 sys.path.insert(0, str(PEER))
 import media_stages_exit as legacy
 from media_stages_exit import o, fields, need
@@ -119,7 +123,8 @@ def layout():
            ws63_reused=True, ws63_deployment=o.RX_LABEL.name, hi3372_reused=False,
            controller=o.g.HI3372_CONTROLLER_PIN, role_order='FangGe G / WS63 23121309 T',
            retry=0, rounds=1, diagnostic_only=True, performance_eligible=False, same_boot_reuse=False)
-    _file(o.SELF, ENTRY)
+    _file(o.member.SETUP/'work/hi3372_peer/media_observe.py', ENTRY)
+    _file(RELEASE/'member_exit.py', READER)
     _file(PEER/'member_window.py', plan['member_profile_sha256'])
     _file(legacy.SELF, 'ddc5d34f3f5004f92031a1576bc7cbf6d2c5ac79a4cc83031129e297df7cb492')
     rows = _rows(_file(TRIAL/'operator.tcl', TCL))
@@ -207,7 +212,7 @@ def _compare_snapshot(prior, rows, read, parked, idle_log):
     operation = read('operation.json')
     op = json.loads(operation)
     need(set(op) == set(prior) | {'nonce', 'entry_sha256', 'program_sha256'}, 'unexpected lease fields')
-    fields(op, **prior, entry_sha256=_sha(_file(SELF)), program_sha256=PROGRAM)
+    fields(op, **prior, entry_sha256=READER, program_sha256=PROGRAM)
     need(read('records.tcl') == _program(), 'different reader')
     fields(prior, trial=TRIAL.name, plan_sha256=PLAN, serial=PROBE, objects=48, code_witnesses=2,
            quarantine=True, normal_release=False, media_pass=False, same_boot_reuse=False,
@@ -486,7 +491,7 @@ def _review(mark):
     need(isinstance(mark, str) and re.fullmatch('[0-9a-f]{64}', mark), 'missing review SHA256')
     _inventory(REVIEW, mark, len(_file(REVIEW/'SHA256SUMS', mark).splitlines()))
     need(_file(REVIEW/'records.tcl.template', PROGRAM) == _program(), 'unreviewed reader')
-    fields(o.get(REVIEW/'operator.json'), entry_sha256=_sha(_file(SELF)), program_sha256=PROGRAM,
+    fields(o.get(REVIEW/'operator.json'), entry_sha256=_sha(_file(RELEASE/'member_exit.py',READER)), program_sha256=PROGRAM,
            plan_sha256=PLAN, archive_sha256=SEAL, setup_sha256=SETUP_SEAL, decode_sha256=DECODE)
 
 
@@ -561,6 +566,7 @@ def _run_once(args, env, log):
 
 def reread(mark):
     """Only the operator may explicitly request this one read after independent review."""
+    need(_sha(_file(SELF)) == READER,'archived reader is offline only')
     need(sys.flags.isolated and sys.dont_write_bytecode and Path.cwd() == o.ROOT and
          Path(__file__).absolute() == SELF == o.PEER/'member_exit.py' and
          OUT.resolve() == OUT == o.ART/'hi3372-member-events-isolation-20261228',

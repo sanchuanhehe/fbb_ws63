@@ -20,7 +20,17 @@ class Install(unittest.TestCase):
         block = patch('subprocess.Popen', side_effect=AssertionError('unexpected command'))
         block.start()
         cls.addClassCleanup(block.stop)
-        cls.d, cls.parked = a.operator()
+        # The real deployment must reject the later observers. Exercise the
+        # old state machine offline with the same pinned release bytes, and
+        # only the shared decoding helpers. Popen is forbidden above.
+        import deploy_309 as d
+        import member_exit as parked
+        cls.d, cls.parked = d, parked
+        for name,digest in a.PINS.items():
+            a.read(parked.RELEASE/name,digest)
+        helpers = patch.object(a,'operator',return_value=(d,parked))
+        helpers.start()
+        cls.addClassCleanup(helpers.stop)
         cls.info, cls.new = a.frozen()
         cls.old = a.prior()
         cls.original = a.read(cls.d.RX_LABEL/'boot309/23121309.uart.bin')
@@ -28,6 +38,7 @@ class Install(unittest.TestCase):
         cls.boot = cls.original.replace(a.LONG,a.IMPORT+b'\r\n'+a.LONG)
 
     def test_identity(self):
+        self.assertRaises(ValueError,a.pins)
         self.assertEqual(a.execute('identity')['identity_sha256'],a.FROZEN)
         self.assertEqual(a.execute('plan')['candidate'],self.info)
         self.assertEqual((len(self.old),len(self.new)),(0x198000,0x198000))
