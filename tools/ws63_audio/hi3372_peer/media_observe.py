@@ -70,12 +70,17 @@ ORDER=order.WINDOW
 BMIC=bmic.WINDOW
 INPUT=bmic.INPUT
 RETAINED=ART/'hi3372-same-member-20261228'
+BOOT_PAIR=(ART/'hi3372-boot-a-20261228', ART/'hi3372-boot-b-20261228')
 LEGACY_PLAN='2f3b9be085eb035aad603f2d00f39c1e7314492d58f0347317e4905621551a29'
 LEGACY_CODE=ART/'hi3372-media-stages-setup-20261217/work'
 LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
                        manifest=PINS[T/'manifest.json'],full=T_FULL,tcl=TCL,
                        length=1662464,end=0x3c6000,version=1,name='media-stages-1',
                        marker='MEDIA_STAGES',setting={'vendor_ac1_version':1})
+
+
+def _member_layouts():
+    return (MEMBER,ORDER,BMIC,INPUT,*BOOT_PAIR)
 
 
 def _retained():
@@ -86,6 +91,9 @@ def _retained():
 
 
 def profile(trial):
+    if trial in BOOT_PAIR:
+        from boot_ab_media import spec
+        return spec(trial)
     if trial==RETAINED:
         return _retained().spec()
     if trial==BMIC:
@@ -131,10 +139,13 @@ def g_entry(trial):
 def g_signed(trial):
     if trial==RETAINED:
         return _retained().fg.SIGNED
-    return member.SIGNED if trial in (MEMBER,ORDER,BMIC,INPUT) else SIGNED
+    return member.SIGNED if trial in _member_layouts() else SIGNED
 
 
 def g_image(trial):
+    if trial in BOOT_PAIR:
+        import boot_ab_restore as restore
+        return restore.read(restore.INSTALL/'flash3372/after.bin',restore.FULL)
     if trial==RETAINED:
         return _retained().image()
     if trial in (ORDER,BMIC,INPUT):
@@ -186,10 +197,10 @@ def preflight(trial,stage):
 def layout(trial=None):
     if trial==RETAINED:
         return _retained().layout()
-    source=profile(trial).tcl if trial in (MEMBER,ORDER,BMIC,INPUT) else TCL
+    source=profile(trial).tcl if trial in _member_layouts() else TCL
     rows = re.findall(r'(?m)^ +([\w-]+) +(\w+) +(0x[0-9a-f]{8}) (\d+)$',read(source).decode())
     names = {name for name,_ in g.records_for(g.CCM_SELECTOR_LAYOUT)} | {'tx-first-order'}
-    if trial in (MEMBER,ORDER,BMIC,INPUT):
+    if trial in _member_layouts():
         names.update(member.EXTRA)
     need(len(rows)==len(names) and {r[0] for r in rows}==names and len({r[1] for r in rows})==len(names),
          'unexpected record set')
@@ -197,7 +208,7 @@ def layout(trial=None):
 
 
 def static_check(trial):
-    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER,ORDER,BMIC,INPUT) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,*_member_layouts()) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
          Path(iq.__file__).resolve()==TOOLS/'passive_transition.py','unexpected observer tree')
     spec=profile(trial)
     if trial in stock.PROFILES:
@@ -205,11 +216,14 @@ def static_check(trial):
     need(g.PROBE=='F35E19CFB4F465E2EED7E97A8CEE09F0' and t.SERIAL=='23121309','wrong board identities')
     for path,digest in PINS.items():
         need(hashlib.sha256(path.read_bytes()).hexdigest()==digest,'changed input '+str(path))
-    candidate=trial in (MEMBER,ORDER,BMIC,INPUT)
+    candidate=trial in _member_layouts()
     build=member.BUILD if candidate else G
     elf=member.ELF if candidate else ELF
     if candidate:
         member.verify_build(sys.modules[__name__])
+        if trial in BOOT_PAIR:
+            from boot_ab_media import program
+            need(read(spec.tcl)==program(trial),'unexpected paired boot program')
         if trial==INPUT:
             need(read(spec.tcl)==bmic.program(sys.modules[__name__],historical=True),'unexpected v8 operator')
         if trial==BMIC:
@@ -457,7 +471,7 @@ def raw_witness(trial,stage):
     if stage=='idle':
         validate_records()
         idle_state(out)
-        if trial in (MEMBER,ORDER,BMIC,INPUT):
+        if trial in _member_layouts():
             for name,(_,size) in member.EXTRA.items():
                 need(read(out/(name+'.bin'))==bytes(size),'stale '+name)
     else:
@@ -543,7 +557,10 @@ def abort(trial,stage,exc):
 
 
 def require_armed(trial):
-    if trial==RETAINED:
+    if trial in BOOT_PAIR:
+        from boot_ab_iq import require_armed as paired
+        paired(trial)
+    elif trial==RETAINED:
         _retained().armed()
     elif trial==BMIC:
         bmic.armed(sys.modules[__name__])
@@ -570,14 +587,14 @@ def marker_info(trial,armed,gate):
     pos=mark['uart_offset']
     if trial==RETAINED:
         _retained().marker(uart[:pos])
-    elif trial==BMIC:
+    elif trial in (BMIC,*BOOT_PAIR):
         bmic.marker(uart)
     elif trial==ORDER:
         order.install.public_kats(uart)
     elif trial in (RX_LABEL,MEMBER):
         t.public_kats(uart)
     import ac2_evidence
-    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial in (MEMBER,ORDER,BMIC,INPUT,RETAINED) else
+    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial in (*_member_layouts(),RETAINED) else
               b'[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0')
     need(type(pos) is int and 0<=pos<len(uart)<=65536 and uart.startswith(t.ANNOUNCE,pos)
          and uart.count(t.BOOT)==uart.count(t.ANNOUNCE)==1 and uart.index(t.BOOT)<pos
@@ -694,7 +711,7 @@ def t_window(trial):
 def t_quiet_for_trial(trial,data):
     # The v8 rejection is left intact. In the timing run a normal release
     # requires the independent ordered ledger, including both retirements.
-    if trial==BMIC and any(line.startswith(b'[AUDIOCTRL] QUERY_RESPONDER_END ') and
+    if trial in (BMIC,*BOOT_PAIR) and any(line.startswith(b'[AUDIOCTRL] QUERY_RESPONDER_END ') and
                            b'state=98' in line.split() for line in data.splitlines()):
         from bmic_exit import normal_t
         normal_t(data)
@@ -713,7 +730,7 @@ def window_witness(trial,info,uart,offset):
     marker=get(ot/'announce-request.json')
     if trial==RETAINED:
         _retained().marker(uart[offset:marker['uart_offset']])
-    elif trial in (BMIC,INPUT):
+    elif trial in (BMIC,INPUT,*BOOT_PAIR):
         bmic.marker(uart[offset:])
     elif trial==ORDER:
         order.install.public_kats(uart[offset:])

@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import same_member_window as w
+import same_member_archive as a
 
 
 class Retained(unittest.TestCase):
@@ -34,8 +35,27 @@ class Retained(unittest.TestCase):
     def test_freeze_and_refuse_changed_inputs(self):
         # Use the actual pinned build, UART boot and readback, but a temporary
         # operator and witness. Exercise the G preflight even after deployment.
-        with patch.object(w,'inputs',side_effect=lambda:[w.SELF,w.TCL,self.base/'plan.json']):
+        self.assertRaisesRegex(ValueError,'changed 309 plan',w.tx.binding)
+        # Keep just the three source blobs verified by original_tools. They
+        # are read as plan inputs, never imported or executed.
+        paths = (w.tx.SELF,w.SELF,w.o.SELF)
+        sources = {}
+        git, read = subprocess.check_output, Path.read_bytes
+        def remember(argv,**kw):
+            raw = git(argv,**kw)
+            path = w.ROOT/argv[-1].removeprefix(a.OPERATOR+':')
+            if path in paths:
+                sources[path] = raw
+            return raw
+        with patch.object(w,'ARMED',a.S/'armed.sha256'), patch.object(subprocess,'check_output',remember):
+            a.original_tools()
+        self.assertEqual(set(sources),set(paths))
+        def historical(path):
+            return sources[path] if path in sources else read(path)
+        with patch.object(Path,'read_bytes',historical), \
+             patch.object(w,'inputs',side_effect=lambda:[w.SELF,w.TCL,self.base/'plan.json']):
             frozen = w.freeze()
+            self.assertEqual(w.read(self.base/'plan.json'),w.read(a.W/'plan.json'))
             self.assertEqual(frozen['preflight'],['MEDIA_VALID '+s+' 192' for s in ('idle','boot','retired')])
             self.assertEqual(w.before_g()['plan_sha256'],frozen['plan_sha256'])
             self.assertRaises(ValueError,w.freeze)

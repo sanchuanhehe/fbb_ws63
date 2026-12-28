@@ -1,8 +1,10 @@
 """Offline checks only. The failure cannot authorize another launch."""
 import copy
+import json
 import unittest
 
 import same_member_review as v
+import same_member_archive as a
 
 
 class Position(unittest.TestCase):
@@ -28,8 +30,14 @@ class Position(unittest.TestCase):
 class Failure(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.raw=v.read(v.window.W/'observe/23121309.uart.bin')
-        cls.j=v.review()
+        # Recompute the joint from the sealed UART and G records, never
+        # rebind a closed trial to the current device operators.
+        proof=a.replay()
+        cls.j=json.loads(a.archive._file(a.R/'fault-joint.json',proof['fault_joint_sha256']))
+        cls.raw=a.archive._file(a.W/'observe/23121309.uart.bin',cls.j['evidence']['uart_sha256'])
+
+    def test_stale_operator_rejected(self):
+        self.assertRaisesRegex(ValueError,'unbound or changed command',v.review)
 
     @staticmethod
     def load(name):

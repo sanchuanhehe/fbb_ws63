@@ -277,11 +277,13 @@ def gate_t(info):
     need(type(stamp) is int and 0<=time.monotonic_ns()-stamp<35_000_000_000,'stale G gate')
 
 
-def listen(session,offset,out,state):
+def listen(session,offset,out,state,*,seconds=None,validate=None):
     """Observe the live announce request, never a post-retirement journal."""
     started = time.monotonic()
     marks = {}
-    while time.monotonic()-started < T_SECS:
+    duration=T_SECS if seconds is None else seconds
+    check_marker=marker if validate is None else validate
+    while time.monotonic()-started < duration:
         session.collect(.025)
         data = session.data[SERIAL]
         if not state['start_seen'] and not state.get('startup_profile_failed'):
@@ -289,7 +291,7 @@ def listen(session,offset,out,state):
             if pos<0:
                 continue
             try:
-                marker(data[offset:pos])
+                check_marker(data[offset:pos])
             except ValueError:
                 state['startup_profile_failed']=True
                 continue
@@ -330,10 +332,15 @@ def capture_t(info):
                  installation_receipt=info['t_result_sha256'],installation=tx.TRIAL.name,
                  iq_captures=0,source_seconds=None,query_media=True,window_seconds=T_SECS,
                  nominal_source_ms=[3000,3000],start_seen=False,plan_sha256=info['plan_sha256'])
+    return capture_session(out,state,lambda:gate_t(info),marker)
+
+
+def capture_session(out,state,gate,check_marker):
+    """Same single nRESET, fresh UART boundary and bounded G start marker."""
     try:
         session = session_t(out)
         with session, (out/'reset.log').open('xb') as log:
-            gate_t(info)
+            gate()
             args = t.reset_command(t.HS,SERIAL,capture_boundary=True,coupler_rf=True)
             once(out/'reset-command.json',args)
             with subprocess.Popen(args,stdout=log,stderr=subprocess.STDOUT) as proc:
@@ -341,7 +348,7 @@ def capture_t(info):
                 state['reset_boundary']=boundary
                 need(proc.wait(timeout=10)==0 and b'CAPTURE_RESET_RELEASED' in read(out/'reset.log'),
                      'missing successful T reset')
-            listen(session,boundary['offset'],out,state)
+            listen(session,boundary['offset'],out,state,seconds=state['window_seconds'],validate=check_marker)
         need(state['start_seen'] and state['boot_count']==1,'T failed startup')
     except BaseException as exc:
         state['failed']=str(exc)
@@ -398,12 +405,21 @@ def traces(info):
            installation=tx.TRIAL.name,installation_receipt=info['t_result_sha256'],
            plan_sha256=info['plan_sha256'],nominal_source_ms=[3000,3000],window_seconds=T_SECS,
            source_seconds=None,uart_sha256=hashlib.sha256(data).hexdigest())
+    at=checked_boundaries(out,state,data)
+    proof = o.window_witness(W,info,data,at)
+    need(q.quiet_t(data[at:]) is True,'T normal retirement not verified, keep G untouched')
+    return (info|proof|dict(t_quiet='connected_then_disconnected')),data[at:]
+
+
+def checked_boundaries(out,state,data):
+    """Bind the actual observer, serial reset and parent boundaries, before reading the peer."""
     need(get(out/'fixture.json')==d.rf.mapping() and
          get(out/'devices.json')=={SERIAL:d.rf.mapping()[SERIAL]} and
          get(out/'reset-command.json')==t.reset_command(t.HS,SERIAL,capture_boundary=True,coupler_rf=True) and
          [s for s in read(out/'reset.log').splitlines() if s.startswith(b'CAPTURE_RESET_')]==
          [b'CAPTURE_RESET_ASSERTED',b'CAPTURE_RESET_RELEASED'],'wrong T reset or identity')
-    need('failed' not in state and T_SECS<=state['elapsed_seconds']<T_SECS+5,'T observer duration')
+    seconds=state['window_seconds']
+    need('failed' not in state and seconds<=state['elapsed_seconds']<seconds+5,'T observer duration')
     boundary = state['reset_boundary']
     at = boundary['offset']
     fields(boundary,version=1,uart_offsets={SERIAL:at})
@@ -413,9 +429,7 @@ def traces(info):
     need(set(marks)=={'connected','configured','disconnected'} and
          {k:v['uart_offset'] for k,v in marks.items()}==t.label_status_boundaries(data,at) and
          get(out/'label-status-parent-retired.json')==marks['disconnected'],'T control boundaries')
-    proof = o.window_witness(W,info,data,at)
-    need(q.quiet_t(data[at:]) is True,'T normal retirement not verified, keep G untouched')
-    return (info|proof|dict(t_quiet='connected_then_disconnected')),data[at:]
+    return at
 
 
 def final():

@@ -291,8 +291,17 @@ def isolation_boot(o,trial):
     o.g_install(o.MEMBER)
     binding=o.plan(trial)['plan_sha256']
     o.bmic.no_rf(o)
-    d=trial/'g-isolate'
     script=isolate_program(o,trial)
+    restart_idle_g(o,trial,script,binding,previous)
+    return reused(o,trial)
+
+
+def restart_idle_g(o,trial,script,binding,previous):
+    """One PMU request with the pinned observer. No writes or application loader."""
+    import deploy_309 as dep
+    o.need(trial in (o.BMIC,o.BOOT_PAIR[1]) and script==isolate_program(o,o.BMIC),
+           'unexpected isolated boot target')
+    d=trial/'g-isolate'
     dep.owner_guard()
     o.g.require_free_retired_probe()
     d.mkdir(mode=0o700)
@@ -320,7 +329,6 @@ def isolation_boot(o,trial):
     o.once(d/'result.json',dict(plan_sha256=binding,exit=code,operation=o.sha(d/'operation.json'),
            start_rx=start_rx,stop_rx=time.monotonic_ns(),uart=o.sha(d/'uart.bin'),
            log=o.log_proof(d,'boot')))
-    return reused(o,trial)
 
 
 def reused(o,trial=TRIAL):

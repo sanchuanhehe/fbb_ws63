@@ -13409,3 +13409,23 @@ A 正常启动后 B，仅 B 去三项，方格 G 固定签名 37b3b44b…。每�
 B 预期 0248004429ba391509585204ff052eae86bafb72958d80115683794b9195607a。
 命令见 hi3372_peer/README.md。34 项安装、故障快照和回放测试通过，
 日志在 hi3372-boot-ab-20261228/preflight/deploy-tests.log。此处均为预期值。
+
+### 启动隔离 A 的实装与测量入口（2026-12-28）
+
+固件源码 bfb0a6b84，测量分析 c0f3016c9。两臂原始命令及审计见
+`artifacts/ws63-audio/hi3372-boot-ab-20261228/` 下 paired-{a,b}.log、
+pair.json、armed.sha256、observer.sha256 及 plan-{a,b}.json。主机回归
+operator-tests-full.log 163 项通过。A 前像的外层 JSON 显示命令遇到探针
+标识行失败，保留原输出。两份 AP1 原始数据及回执核验一致，未为显示重读。
+
+* `hi3372-boot-a-20261228/installed.json` 确认 309 全区读回等于上述 A 哈希，
+  末 12 KiB 未改。正常启动单机等待结束，未见对端配对或连接。该记录不证明
+  媒体期间存在 Wi-Fi 业务或雷达发射。
+* `hi3372-boot-ab-20261228/g-restored.json` 实测方格 P2 原厂加载会话
+  [0x2d000,0x155000) 写前 c3cf4be3…，写后全区
+  662cdc3b176142955022926f767a785470926c15ff1d1032ab64973fa514cd36。
+  已取得引导回执。idle-a.stdout 及 ready-a.stdout 核对 48 项快照、代码见证和
+  安装身份。保留旧同成员退场失败，不从隔离恢复推导原故障已解决。
+* A 计划 c4fd98df…、B 计划 2760636d…，观测清单 67cc7f92…。
+  `boot_ab_media.py` 绑定上轮退场、仪器恢复、运行任务与 IRQ 核查。
+  此处仅记录 A 实装及空闲检查，双端回调率与 B 实装待实测。

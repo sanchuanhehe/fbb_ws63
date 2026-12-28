@@ -4568,3 +4568,23 @@ boot_ab_roster.capture(trial) 仅由已通过新轮正常退场的调度入口�
 boot_ab_roster.check(trial) 仅校验同一份证据。入口身份取自各自 ELF 和
 UART。任务结束后的单点不能代表整个播放期。运行测试用
 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_boot_ab_roster test_boot_task_309`。
+
+### 单段 A/B 媒体与复算
+
+每步在仓库根目录使用 `python3 -IB tools/ws63_audio/hi3372_peer/boot_ab_media.py 操作名`。
+依赖已核实的 A/B 计划、对应安装、方格 MEMBER_EVENTS 全区回执、固定的
+原厂 E310 接收环境。参数仅接受 a、b 两个预先指定的试验名。历史目录不可重试。
+
+- freeze 只写入两份计划和观察工具清单。prepare-a 放置并核对计划、签名及
+  Tcl，idle-a 短暂停方格主核，验证 48 项空闲记录后恢复。ready-a 仅离线。
+- window-a 独占启动固定增益接收，先等就绪再分别通过 309 nRESET 与
+  方格 PMU 运行一次正常业务。采样以连接记录为触发。工具等三方退出，不追加重试。
+- retired-a 先核 T 退出和仪器恢复，再短暂停核读 G 的终态并恢复。
+  terminal-a 在离线核实 STOP、RELEASE、成员与额度后才放行 roster-a 的
+  单次 309 任务读数。review-a 只重放，seal-a 核对设备占用、封存原始文件。
+- B 依赖 A 安全清退、仪器恢复、任务和 IRQ 证据。安装步骤详见上一节。
+  同序替换为 -b。idle-b 先独立引导同一方格应用再检查空闲。无同代次重启。
+- 复测用 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_boot_ab_media test_boot_ab_iq test_boot_ab_events test_coupler_fixed_levels`。
+  已封存目录名、SHA256SUMS 本身和 plan.json 的哈希传给
+  boot_ab_events.single 和 coupler_fixed_levels.fixed。前者核序号和持有周期，
+  两组传给 compare。后者用 NumPy 复核双通道电平和有限带宽。无新的设备操作。
