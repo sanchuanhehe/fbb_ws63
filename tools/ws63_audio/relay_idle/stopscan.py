@@ -54,6 +54,8 @@ def module():
 
 d = module()
 OUT = d.A / 'relay-due-g305-stopscan-20261228'
+QUALIFIED = d.A / 'relay-due-g305-stopscan-qualified-20261228'
+PASSIVE_NS = 8_000_000_000
 
 
 def plan():
@@ -245,7 +247,7 @@ def run(port, spec, out):
             port.open()
             point('opened')
             port.configure(r)
-            interval(port, r, 'quiet', pre, QUIET)
+            interval(port, r, 'quiet', pre, spec['quiet_ns'])
             need(not pre, 'activity during quiet guard')
             # Persist a one-shot tombstone before any write. Even an interrupted
             # invocation or short write cannot reuse this directory.
@@ -319,6 +321,38 @@ def check_interval(row, duration, length):
     need(total == length < LIMIT, 'UART extent')
 
 
+def zero_writes(spec, row, pre):
+    """A host read during the first guard is not a command attempt or an acknowledgement."""
+    need(row['failure']=='ValueError activity during quiet guard' and row['calls']==0 and
+         not set(row).intersection({'prewrite','write_start','write_end','written','write_errno'}),
+         'old command may have been issued')
+    need(row['closed'] and row['unlocked'] and row['original']==row['restored'] and
+         row['active']==raw_profile(bytes.fromhex(row['original'])).hex(), 'old UART not restored')
+    for name in ('before','opened','after'):
+        checked_point(spec,row[name],row['pid'] if name=='opened' else None)
+    check_interval(row['quiet'],QUIET,len(pre))
+    need(row['before']['stamp']<row['opened']['stamp']<=row['quiet']['start']<
+         row['quiet']['end']<=row['after']['stamp'] and len(row['quiet']['reads'])==1 and
+         len(pre)==64 and sha(pre)==row['quiet.uart']['sha256'], 'different first read')
+
+
+def qualified_plan():
+    """Only after the sealed no-write abort. Never consume, flush or ignore an active byte."""
+    spec = plan()
+    prior = '40edbbeb3ec96a14348d6956101aa647c1cd5d70c136cedc9b73240332d479f0'
+    old_source = 'b7b67621559577fd20a3cb0863c7974eee6647c54e7967ed5e0cb8ce913e580c'
+    digest = '066ae534096011b6c75f2f9f05d906bb7137b8e34b575379604bea14c9465bfe'
+    need(d.read(OUT/'plan.json',prior)==d.json_bytes(dict(spec,source=old_source))
+         and not os.path.lexists(OUT/'attempt.json') and d.read(OUT/'response.uart')==b'',
+         'different original window')
+    d.read(OUT/'stopscan.py',old_source)
+    row = d.load(OUT/'record.json')
+    need(sha(d.json_bytes(row))==digest and row['plan']==prior, 'different preflight')
+    zero_writes(spec,row,d.read(OUT/'quiet.uart'))
+    return dict(spec,version=2,output=str(QUALIFIED),prior_ns=row['after']['stamp'],
+                prior_guard=digest,quiet_ns=PASSIVE_NS)
+
+
 def replay(spec, out):
     need(d.read(out / 'plan.json') == d.json_bytes(spec), 'plan changed')
     d.read(out / 'stopscan.py', spec['source'])
@@ -340,7 +374,7 @@ def replay(spec, out):
         at = r[k]['stamp']
         need(type(at) is int and start <= at <= end and d.json_bytes(r[k]) == d.json_bytes(
             dict(stamp=at, exclusive=True, profile=True, rx_pending=0, tx_pending=0)), 'tty guard')
-    check_interval(r['quiet'], QUIET, 0)
+    check_interval(r['quiet'], spec['quiet_ns'], 0)
     check_interval(r['receive'], REPLY, len(raw) - r['tail'])
     need(spec['prior_ns'] < r['before']['stamp'] < r['opened']['stamp'] <= r['quiet']['start']
          < r['quiet']['end'] <= r['prewrite']['stamp'] <= r['write_start'] <= r['quiet']['end'] + GUARD
@@ -364,28 +398,29 @@ def pair(report):
 
 
 def send_once(spec, digest):
-    need(spec == plan() and sha(d.json_bytes(spec)) == digest, 'plan needs review')
+    need(spec == qualified_plan() and sha(d.json_bytes(spec)) == digest, 'plan needs review')
     need(sys.platform == 'linux' and os.uname().machine == 'x86_64' and
          not any(k in os.environ for k in ('WS63_DEVICES','LD_PRELOAD','OPENOCD_SCRIPTS')),
          'reviewed host environment required')
-    need(OUT.resolve() == OUT and not os.path.lexists(OUT) and not os.path.lexists(d.folder('after')),
+    out = QUALIFIED
+    need(out.resolve() == out and not os.path.lexists(out) and not os.path.lexists(d.folder('after')),
          'existing attempt or post-sample')
     lockfd = os.open(d.A, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
     try:
         port = Port(lockfd, spec)
         port.lease()
         need(not os.path.lexists(d.folder('after')), 'post-sample exists')
-        OUT.mkdir(mode=0o700)
+        out.mkdir(mode=0o700)
         os.fsync(lockfd)
-        durable(OUT, 'plan.json', d.json_bytes(spec))
-        durable(OUT, 'stopscan.py', d.read(HERE, spec['source']))
+        durable(out, 'plan.json', d.json_bytes(spec))
+        durable(out, 'stopscan.py', d.read(HERE, spec['source']))
         old = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
         try:
-            run(port, spec, OUT)
+            run(port, spec, out)
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, old)
-        result = replay(spec, OUT)
-        durable(OUT, 'report.json', d.json_bytes(result))
+        result = replay(spec, out)
+        durable(out, 'report.json', d.json_bytes(result))
         return result
     finally:
         os.close(lockfd)
@@ -397,7 +432,7 @@ def main():
     ap.add_argument('action', choices=['plan', 'verify', 'pair', 'send-once'])
     ap.add_argument('digest', nargs='?')
     args = ap.parse_args()
-    spec = plan()
+    spec = qualified_plan()
     if args.action == 'send-once':
         result = send_once(spec, args.digest)
     else:
@@ -405,8 +440,8 @@ def main():
         if args.action == 'plan':
             result = dict(plan=spec, digest=sha(d.json_bytes(spec)))
         else:
-            result = replay(spec, OUT)
-            need(d.read(OUT / 'report.json') == d.json_bytes(result), 'receipt changed')
+            result = replay(spec, QUALIFIED)
+            need(d.read(QUALIFIED / 'report.json') == d.json_bytes(result), 'receipt changed')
             if args.action == 'pair':
                 result = pair(result)
     print(d.json_bytes(result).decode(), end='')

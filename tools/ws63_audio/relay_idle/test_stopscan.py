@@ -199,6 +199,34 @@ class Test(unittest.TestCase):
         self.fail()
         self.assertEqual((self.out/'quiet.uart').read_bytes(), b'ALREADY BUSY\r\n')
 
+    def test_guard_abort_must_precede_every_possible_write(self):
+        self.port.pre=b'q'*64
+        self.fail()
+        row=self.record()
+        m.zero_writes(SPEC,row,b'q'*64)
+        for mutation in [dict(calls=1),dict(written=0),dict(prewrite={}),dict(write_start=0),
+                         dict(closed=False),dict(restored=ACTIVE.hex()),dict(failure='no response')]:
+            with self.assertRaises(ValueError):
+                m.zero_writes(SPEC,row|mutation,b'q'*64)
+        with self.assertRaises(ValueError):
+            m.zero_writes(SPEC,row,b'r'*64)
+
+    def test_sustained_guard_does_not_ignore_a_first_byte(self):
+        self.port.pre=b'!'
+        with patch.dict(SPEC,quiet_ns=m.PASSIVE_NS):
+            self.fail()
+        sample=self.record()['quiet']
+        self.assertGreaterEqual(sample['end']-sample['start'],8_000_000_000)
+
+    def test_shortened_guard_replay_refused(self):
+        with patch.dict(SPEC,quiet_ns=m.PASSIVE_NS):
+            (self.out/'plan.json').write_bytes(m.d.json_bytes(SPEC))
+            self.action()
+            r=self.record()
+            r['quiet']['end']=r['quiet']['start']+m.QUIET
+            with self.assertRaises(ValueError):
+                m.check_interval(r['quiet'],SPEC['quiet_ns'],0)
+
     def test_late_input(self):
         self.port.late=b'!'
         self.fail()
