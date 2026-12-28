@@ -20,6 +20,10 @@ bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member
  * subsequent drain and fault accounting uses cumulative accepted counts. */
 bool hi3372_peer_media_restart_locked(uint32_t gen,uint16_t conn,uint16_t member,
     uint32_t accepted_first,uint32_t initial_credit);
+#ifdef HI3372_RESTART_SLOTS
+/* Bind the second source once, on the retained installation. No controller write. */
+bool hi3372_peer_media_slots_locked(uint32_t gen,uint16_t conn,uint16_t member,uint16_t base);
+#endif
 #endif
 /* Serialized AS owner only. parent_down comes from the matching CM callback.
  * Cancels local offers without removing paths or claiming retirement. */

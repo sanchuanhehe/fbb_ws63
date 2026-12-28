@@ -480,6 +480,13 @@ static uint32_t terminal_source[TX_PROBE_WORDS];
 static bool terminal_case;
 #ifdef HI3372_MEDIA_RESTART
 static const char *restart_case;
+/* Test coordinates are 0..599, independent of both SDK PSNs and padded masks. */
+static uint16_t second_base=300;
+static uint16_t restart_psn(unsigned frame)
+{
+    assert(frame<600);
+    return frame<300?frame:second_base+(frame-300);
+}
 static uint32_t restart_accepted;
 static bool corrupt_middle,inspect_loan;
 static unsigned active_checks;
@@ -931,8 +938,8 @@ static void make_ramp(uint8_t *p,uint16_t psn)
     for(unsigned i=0;i<160;++i) {
         unsigned value=0x1001+psn*160u+i;
 #ifdef HI3372_MEDIA_RESTART
-        if(psn>=300)value=0x1005+(psn-300)*160u+i;
-        if(psn==300 && corrupt_middle && i==79)value^=1u;
+        if(psn>=second_base)value=0x1005+(psn-second_base)*160u+i;
+        if(psn==second_base && corrupt_middle && i==79)value^=1u;
 #endif
         p[9+2*i]=(uint8_t)value;
         p[10+2*i]=(uint8_t)(value>>8);
@@ -953,8 +960,14 @@ void __real_gle_hci_internal_imb_data_send(void *instance,uint8_t event,void *da
     ++hci_visits;
     if(dispatch_send) {
         uint8_t a4[329]={0xa4,(uint8_t)paths.handle,(uint8_t)(paths.handle>>8),68,1,0,0,64,1};
-        make_ramp(a4,read16((uint8_t *)data+22));
-        assert(!__wrap_hci_data_send(a4,sizeof(a4)));
+        uint16_t psn=read16((uint8_t *)data+22);
+        unsigned rc=0;
+#ifdef HI3372_RESTART_SLOTS
+        if(restart_case && psn>=second_base && !strcmp(restart_case,"cross"))++psn;
+        if(path_mode==PATH_DROP_REMOVE)rc=19;
+#endif
+        make_ramp(a4,psn);
+        assert(__wrap_hci_data_send(a4,sizeof(a4))==rc);
 #ifdef HI3372_MEDIA_RESTART
         if(inspect_loan) {
             assert(handoff.returned_count==1 && !restart_gate() && !restart_first.accepted);
@@ -1001,7 +1014,7 @@ static void restart_source(unsigned psn)
 static void restart_visit(unsigned psn)
 {
     restart_source(psn);
-    visit_tx(psn,0);
+    visit_tx(restart_psn(psn),0);
     assert(icb_credit && node[6]<16);
     --icb_credit;
     ++node[6];
@@ -1023,6 +1036,116 @@ static bool restart_gate(void)
 {
     return hi3372_peer_media_restart_locked(7,1,paths.handle,restart_accepted,16);
 }
+
+#ifdef HI3372_RESTART_SLOTS
+/* Check all 16-bit wire values, including the unbound interval between
+ * restart and the source clock's single freeze. Never index rejected IDs. */
+static void slot_geometry(unsigned base,unsigned pos)
+{
+    for(unsigned n=0;n<=UINT16_MAX;++n) {
+        bool ok=base!=UINT16_MAX && n>=base && n-base<300;
+        assert(probe_invalid(n)==!ok);
+        if(ok)assert(probe_position(n)==pos+(n-base));
+    }
+}
+
+static void slot_reject(uint32_t gen,uint16_t conn,uint16_t member,uint16_t base)
+{
+    const typeof(restart_first) r=restart_first;
+    const typeof(dispatch) d=dispatch;
+    const typeof(handoff) h=handoff;
+    const typeof(media_completions) m=media_completions;
+    const typeof(credit_tail) t=credit_tail;
+    const typeof(paths) p=paths;
+    unsigned pending=node[6],credit=icb_credit,tx=transport_calls,k=osal_irq_lock();
+    assert(!hi3372_peer_media_slots_locked(gen,conn,member,base));
+    osal_irq_restore(k);
+    assert(!memcmp(&r,&restart_first,sizeof(r)) && !memcmp(&d,&dispatch,sizeof(d)) &&
+           !memcmp(&h,&handoff,sizeof(h)) && !memcmp(&m,&media_completions,sizeof(m)) &&
+           !memcmp(&t,&credit_tail,sizeof(t)) && !memcmp(&p,&paths,sizeof(p)) &&
+           transport_calls==tx && node[6]==pending && icb_credit==credit);
+}
+
+static void slot_bind(uint16_t member)
+{
+    slot_geometry(UINT16_MAX,0);
+    slot_reject(6,1,member,second_base);
+    slot_reject(7,2,member,second_base);
+    slot_reject(7,1,member+1,second_base);
+    slot_reject(7,1,member,0);
+    slot_reject(7,1,member,299);
+    slot_reject(7,1,member,UINT16_MAX-299);
+    slot_reject(7,1,member,UINT16_MAX);
+    media_irq=true;slot_reject(7,1,member,second_base);media_irq=false;
+    authorized=false;slot_reject(7,1,member,second_base);authorized=true;
+    node[6]=1;slot_reject(7,1,member,second_base);node[6]=0;
+    icb_credit=15;slot_reject(7,1,member,second_base);icb_credit=16;
+    uint32_t *bad[]={&paths.conflicts,&credit_tail.conflict,&media_completions.returns,
+                     &terminal_source[0],&dispatch.returned[0],&handoff.late[0]};
+    for(unsigned i=0;i<sizeof(bad)/sizeof(*bad);++i) {
+        *bad[i]^=1u;
+        slot_reject(7,1,member,second_base);
+        *bad[i]^=1u;
+    }
+    slot_geometry(UINT16_MAX,0);
+    unsigned k=osal_irq_lock();
+    assert(hi3372_peer_media_slots_locked(7,1,member,second_base));
+    osal_irq_restore(k);
+    slot_reject(7,1,member,second_base);
+    slot_reject(7,1,member,second_base==300?301:300);
+    slot_geometry(second_base,320);
+}
+
+/* These diagnostic wrappers forward the original calls even on bad
+ * input. Only the call counts and malformed counters may advance. */
+static void slot_invalid(uint16_t psn)
+{
+    typeof(dispatch) d=dispatch;
+    typeof(handoff) h=handoff;
+    ++d.host_calls;++d.hci_calls;d.malformed+=2;
+    ++h.seen;++h.malformed;
+    unsigned tx=transport_calls;
+    visit_tx(psn,0);
+    assert(transport_calls==tx+1 && !memcmp(&d,&dispatch,sizeof(d)) &&
+           !memcmp(&h,&handoff,sizeof(h)) && !node[6] && icb_credit==16);
+}
+
+static bool slot_fault(uint16_t handle,uint32_t first)
+{
+    bool cross=!strcmp(restart_case,"cross"),err=!strcmp(restart_case,"error");
+    if(!strcmp(restart_case,"stale-return")) {
+        typeof(handoff) h=handoff;
+        ++h.conflict;
+        handoff_return(299,19);
+        assert(!memcmp(&h,&handoff,sizeof(h)) && !drained(handle,first,16));
+        return true;
+    }
+    if(!strcmp(restart_case,"gap")) {
+        const uint16_t bad[]={299,300,second_base-1,second_base+300,UINT16_MAX};
+        for(unsigned i=0;i<sizeof(bad)/sizeof(*bad);++i)slot_invalid(bad[i]);
+        assert(!drained(handle,first,16));
+        return true;
+    }
+    if(!cross && !err && strcmp(restart_case,"late"))return false;
+    if(err)path_mode=PATH_DROP_REMOVE;
+    cancel_during_handoff=!cross && !err;
+    restart_source(331);
+    visit_tx(second_base+31,0);
+    uint32_t bit=1u<<31;
+    assert(dispatch.host[10]==bit && dispatch.hci[10]==bit && dispatch.returned[10]==bit);
+    if(cross) {
+        assert(dispatch.missed==1 && dispatch.first_psn==second_base+31u &&
+               !handoff.entered[10] && handoff.entered[11]==1 && handoff.ok[11]==1);
+    } else {
+        assert(!dispatch.missed && handoff.entered[10]==bit);
+        assert(handoff.ok[10]==(err?0:bit) && handoff.error[10]==(err?bit:0));
+        assert(handoff.first_error_rc==(err?19u:0u) && handoff.late[10]==(err?0:bit));
+    }
+    assert(!tx_settled_locked(first+1,16,false));
+    assert(!drained(handle,first+1,16) && !restart_gate() && !paths.retired);
+    return true;
+}
+#endif
 
 static void restart_loss(bool terminal)
 {
@@ -1063,8 +1186,8 @@ static void restart_loss(bool terminal)
     if(terminal) {
         restart_source(599);
         assert(!lost_group_quiet_locked(7,1));
-        visit_tx(599,0);
-        assert(dispatch.first_psn==599 && dispatch.missed==1 && handoff.entered_count+1==restart_accepted);
+        visit_tx(restart_psn(599),0);
+        assert(dispatch.first_psn==restart_psn(599) && dispatch.missed==1 && handoff.entered_count+1==restart_accepted);
 #ifndef HI3372_RETIRE_HOST_DROP
         assert(!lost_group_quiet_locked(7,1));
         assert(!hi3372_peer_iso_group_retire(7,1) && !loss_removes && live);
@@ -1082,7 +1205,12 @@ static void restart_loss(bool terminal)
     if(terminal) {
         dispatch.first_psn=299;
         assert(!lost_group_quiet_locked(7,1));
-        dispatch.first_psn=599;
+        dispatch.first_psn=restart_psn(599);
+#ifdef HI3372_RESTART_SLOTS
+        dispatch.first_psn|=1u<<16;
+        assert(!lost_group_quiet_locked(7,1));
+        dispatch.first_psn=restart_psn(599);
+#endif
     }
     assert(lost_group_quiet_locked(7,1));
     assert(!hi3372_peer_iso_group_retire(7,1) && loss_removes==1 && !live);
@@ -1099,6 +1227,11 @@ static bool exercise_restart(uint16_t handle)
     terminal_case=authorized=dispatch_send=true;
     icb_credit=16;
     assert(!restart_gate());
+#ifdef HI3372_RESTART_SLOTS
+    second_base=!strcmp(restart_case,"full")?UINT16_MAX-300:
+                !strcmp(restart_case,"sparse")?300:347;
+    slot_geometry(0,0);
+#endif
     bool full=!strcmp(restart_case,"full") || !strcmp(restart_case,"late-return");
     if(!strcmp(restart_case,"inflight")) {
         restart_source(299);
@@ -1107,7 +1240,11 @@ static bool exercise_restart(uint16_t handle)
         visit_tx(299,0);
         inspect_loan=false;
         assert(active_checks==7 && restart_gate() && restart_first.accepted==1);
+#ifdef HI3372_RESTART_SLOTS
+        slot_bind(handle);
+#endif
         restart_window(300,true);
+        assert(first_order.a4[1].psn==second_base);
         return true;
     }
     restart_window(0,!full);
@@ -1131,8 +1268,11 @@ static bool exercise_restart(uint16_t handle)
         assert(!restart_gate() && !restart_first.accepted && !restart_first.credit);
         *bad[i]^=1u;
     }
+#ifdef HI3372_RESTART_SLOTS
+    slot_reject(7,1,handle,second_base); /* First credit ledger is settled, STOP gate has not run. */
+#endif
     if(!strcmp(restart_case,"future")) {
-        visit_tx(300,0);
+        visit_tx(second_base,0);
         assert(dispatch.malformed==2 && handoff.malformed==1 && !handoff.entered[10]);
         assert(!restart_gate() && !restart_first.accepted);
         return false;
@@ -1149,20 +1289,32 @@ static bool exercise_restart(uint16_t handle)
     assert(restart_gate() && restart_first.accepted==first && restart_first.credit==16);
     assert(!restart_gate() && paths.ready && !paths.retired && path_requests==2);
     assert(media_completions.member_events==events && media_completions.applied==first);
+#ifdef HI3372_RESTART_SLOTS
+    if(!strcmp(restart_case,"unbound")) {
+        slot_invalid(300);
+        slot_invalid(second_base);
+        slot_invalid(second_base+299);
+        slot_reject(7,1,handle,second_base);
+        assert(!drained(handle,first,16));
+        return false;
+    }
+    slot_bind(handle);
+    if(slot_fault(handle,first))return false;
+#endif
     if(!strcmp(restart_case,"loss") || !strcmp(restart_case,"terminal") ||
        !strcmp(restart_case,"late-return")) {
         restart_loss(!strcmp(restart_case,"terminal"));
         return false;
     }
     if(!strcmp(restart_case,"old") || !strcmp(restart_case,"over")) {
-        visit_tx(!strcmp(restart_case,"old")?299:600,0);
+        visit_tx(!strcmp(restart_case,"old")?299:second_base+300,0);
         assert(dispatch.malformed==2 && handoff.malformed==1 && handoff.entered_count==first);
         assert(!drained(handle,first,16));
         return false;
     }
     if(!strcmp(restart_case,"content") || !strcmp(restart_case,"duplicate")) {
         restart_visit(300);
-        if(!strcmp(restart_case,"duplicate"))visit_tx(300,0);
+        if(!strcmp(restart_case,"duplicate"))visit_tx(second_base,0);
         completed_event(handle,1,7,APPLY_COUNT);
         assert(handoff.conflict==corrupt_middle && handoff.duplicates==!corrupt_middle);
         assert(!drained(handle,first+1,16) && !restart_gate() && !paths.retired);
@@ -1172,6 +1324,10 @@ static bool exercise_restart(uint16_t handle)
     restart_window(300,!full);
     assert(restart_accepted==2*first && handoff.entered_count==2*first && handoff.returned_count==2*first);
     assert(handoff.entered[10]&1u && handoff.entered[19]&(1u<<11));
+    assert(!memcmp(terminal_source,dispatch.host,sizeof(terminal_source)) &&
+           !memcmp(terminal_source,dispatch.hci,sizeof(terminal_source)) &&
+           !memcmp(terminal_source,dispatch.returned,sizeof(terminal_source)) &&
+           !memcmp(terminal_source,handoff.ok,sizeof(terminal_source)));
     assert(media_completions.member_events==2*events && media_completions.returns==2*events);
     assert(!memcmp(&order,&first_order,sizeof(order)) && !memcmp(&a4,&first_tx,sizeof(a4)));
     assert(!drained(handle,first,16) && !drained(handle,2*first,15));

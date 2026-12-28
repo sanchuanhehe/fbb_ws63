@@ -41,6 +41,14 @@ for disposition in quarantine accounted; do
         "$out/restart-$disposition" "restart-$scenario" > "$out/restart-$disposition-$scenario.bin"
         echo "restart $disposition $scenario PASS"
     done
+    "${CC:-clang}" "${common[@]}" -DHI3372_NATIVE_HOST_SDU -DHI3372_PEER_CONTROL -DHI3372_NATIVE_MEDIA \
+        -DHI3372_TRACE_TX_DISPATCH -DHI3372_MEDIA_RESTART -DHI3372_RESTART_QUEUE=1 \
+        -DHI3372_CHECK_GROUP_INSTALL=1 -DHI3372_MEMBER_CLOCK=1 -DHI3372_RESTART_SLOTS=1 "${extra[@]}" "$p/sdu/pcm_path.c" -o "$out/slots-$disposition"
+    for scenario in full sparse inflight future cancel old over content duplicate terminal loss late-return \
+                    unbound gap cross error late stale-return; do
+        "$out/slots-$disposition" "restart-$scenario" > "$out/slots-$disposition-$scenario.bin"
+        echo "slots $disposition $scenario PASS"
+    done
 done
 for phase in before inside after; do
     "$out/first-tx" "dispatch-order-$phase" > "$out/order-$phase.bin"

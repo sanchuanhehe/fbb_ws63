@@ -560,7 +560,25 @@ enum { TX_WINDOW_FRAMES=300, TX_WINDOW_WORDS=(TX_WINDOW_FRAMES+31)/32,
        TX_PROBE_FRAMES=TX_PROBE_WINDOWS*TX_WINDOW_FRAMES,
        TX_PROBE_WORDS=TX_PROBE_WINDOWS*TX_WINDOW_WORDS };
 
-#ifdef HI3372_MEDIA_RESTART
+#ifdef HI3372_RESTART_SLOTS
+#if HI3372_RESTART_SLOTS != 1 || !defined(HI3372_MEDIA_RESTART) || !defined(HI3372_TRACE_TX_DISPATCH)
+#error "slot binding requires the retained two-window dispatch ledger"
+#endif
+/* One writer, the AS task. Once the first ledger closes, no packet belongs
+ * to the second window until the source publishes its immutable PSN base.
+ * The gap consumes no storage in either 300-bit ledger. */
+static uint16_t second_psn;
+static inline bool probe_invalid(uint32_t psn)
+{
+    if(!restart_first.accepted)return psn>=TX_WINDOW_FRAMES;
+    return !second_psn || psn-second_psn>=TX_WINDOW_FRAMES;
+}
+
+static inline uint32_t probe_position(uint32_t psn)
+{
+    return psn<TX_WINDOW_FRAMES?psn:TX_WINDOW_WORDS*32u+(psn-second_psn);
+}
+#elif defined(HI3372_MEDIA_RESTART)
 static inline bool probe_invalid(uint32_t psn)
 {
     return psn>=TX_PROBE_FRAMES || (psn>=TX_WINDOW_FRAMES)!=(restart_first.accepted!=0);
@@ -1125,8 +1143,13 @@ out:
     /* The buffer is still lent, before the original send. Check the entire
      * ramp outside the IRQ lock. No START can pass an outstanding handoff. */
     if(receipt!=UINT16_MAX) {
+#ifdef HI3372_RESTART_SLOTS
+        uint32_t first=receipt<TX_WINDOW_FRAMES?0x1001u+160u*receipt:
+                       0x1005u+160u*(receipt-second_psn);
+#else
         uint32_t first=receipt<TX_WINDOW_FRAMES?0x1001u+160u*receipt:
                        0x1005u+160u*(receipt-TX_WINDOW_FRAMES);
+#endif
         for(unsigned i=0;i<160;++i) {
             if(read16(wire+9+2*i)==first+i)continue;
             key=osal_irq_lock();
@@ -1141,9 +1164,19 @@ out:
 
 static void handoff_return(uint16_t psn,uint32_t rc)
 {
+#ifdef HI3372_RESTART_SLOTS
+    unsigned key=osal_irq_lock();
+    if(probe_invalid(psn)) {
+        handoff_inc(&handoff.conflict);
+        osal_irq_restore(key);
+        return;
+    }
+#endif
     unsigned i=probe_position(psn)/32;
     uint32_t bit=1u<<(probe_position(psn)%32);
+#ifndef HI3372_RESTART_SLOTS
     unsigned key=osal_irq_lock();
+#endif
     handoff_owner_locked(psn);
     if(rc && !handoff.first_error_rc)handoff.first_error_rc=rc;
     (rc?handoff.error:handoff.ok)[i]|=bit;
@@ -1244,6 +1277,13 @@ void __wrap_gle_hci_internal_imb_data_send(void *instance,uint8_t event,void *da
     __real_gle_hci_internal_imb_data_send(instance,event,data);
     if(psn==UINT16_MAX)return;
     unsigned key=osal_irq_lock();
+#ifdef HI3372_RESTART_SLOTS
+    if(probe_invalid(psn)) {
+        dispatch_inc(&dispatch.conflict);
+        osal_irq_restore(key);
+        return;
+    }
+#endif
     unsigned i=probe_position(psn)/32;
     uint32_t bit=1u<<(probe_position(psn)%32);
     if(!dispatch_current() || dispatch.returned[i]&bit)dispatch_inc(&dispatch.conflict);
@@ -1689,6 +1729,20 @@ bool hi3372_peer_media_restart_locked(uint32_t gen,uint16_t conn,uint16_t member
     restart_first.accepted=(uint16_t)accepted_first;
     return true;
 }
+#ifdef HI3372_RESTART_SLOTS
+bool hi3372_peer_media_slots_locked(uint32_t gen,uint16_t conn,uint16_t member,uint16_t base)
+{
+    uint32_t observed=0;
+    if(osal_in_interrupt() || !restart_first.accepted || second_psn ||
+       base<TX_WINDOW_FRAMES || base>UINT16_MAX-TX_WINDOW_FRAMES ||
+       !hi3372_peer_media_live_locked(gen,conn,paths.set,paths.member,member) ||
+       !hi3372_control_authorized_locked(gen,conn) ||
+       !hi3372_peer_media_drained_locked(gen,conn,member,restart_first.accepted,
+                                        restart_first.credit,&observed))return false;
+    second_psn=base;
+    return true;
+}
+#endif
 #endif
 
 /* The observed local 0x2811 group keeps its member handle on DOWN. The

@@ -4686,3 +4686,9 @@ joint.json。需要原开发树中的冻结原件。测试使用
 输入和 JSON 输出见 hi3372-interop.md 的 RQ01 静止复核。
 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_rq01_quiet`
 只用原件和主机夹具。
+
+`CC=/usr/bin/clang bash tools/ws63_audio/hi3372_peer/check_host_paths.sh <新目录>`
+还覆盖了 `HI3372_RESTART_SLOTS` 的两套 Host 状态机夹具。输入为现有 SDK
+头文件和本工程代码，生成 ASan/UBSan 主机二进制、位图回执及 JSON。
+`slots-*-terminal.bin` 使用真实传输 PSN，不能用 300 固定偏移解码。
+无实板操作。

@@ -13687,3 +13687,26 @@ SDK 见前节，309 源 22d2df89b、签名 c60655f9…，方格签名 f0982e6b�
 `artifacts/ws63-audio/hi3372-restart-queue-{quarantine,retirement}-20261228/`
 的 SHA256SUMS 依序为 1ba2d26573b80ccffd3c688ebd86830bcd268aa0a0579e0e573c2e61ab28af7d
 及 f7b9c1490f90186bc3e4ddb5106baace078e20004ff70cd4a8ddffa4c35c0267。
+
+### 2026-12-28 同成员传输序号与业务位置分离
+
+本机 T/XS 10003 V1.1.0 §7.5 图 6（PDF 15，b369695d…）给出同步 DLI 的 16 位包序号及周期无时间戳格式。
+T/XS 10002 V2.2.0 §6.5.3.2、§7.3.3.3（PDF 326–327，02c610f6…）
+另定义组内 SDU 的 5 位编号。前者没有给出此版本原厂 Host 跨 STOP 必须
+续号或缺号的契约。以实际 SDK 消费入口、成员事件和对端行为独立验证。
+不把此处 DLI 规则当作空口字段、ACK、加密计数或互通认证。
+
+HI3372_RESTART_SLOTS 默认关闭。peer_iso_group.c 在旧窗口确认排空、
+同一父代次、连接、成员、双向路径和服务授权仍有效、原始 credit 与
+分发账再次闭合后，一次性接受第二段的 16 位基数 B。B 在 [300,65235]，
+两段各 300 个位置，保留 65535 哨兵。旧 PSN、空隙和越界不得索引位图。
+B+i 反解为业务 i，Host、HCI、A4 与末笔取消仍查 320+i，同一 i 的 PCM
+样本仍为 0x1005+160i 起。原始 first_psn 不重写。观察包装器仍将原调用
+原样交给 SDK，异常输入的观测拒绝不能当作 Controller 的实际拒绝。
+
+`CC=/usr/bin/clang bash tools/ws63_audio/hi3372_peer/check_host_paths.sh <新目录>`
+在 Clang ASan/UBSan 下 146 项通过（含两种尾部策略各 18 项新场景），
+控制器、IRQ 和原厂回执为夹具。旧 120 份 bin/json 逐字节相同。见
+`artifacts/ws63-audio/hi3372-restart-slots-host-20261228/` 下 paths.log、
+compare-original.txt 和 slot-path.sha256。本次只验证所有权与映射，未据此
+宣称源时钟、SDK 实装、真实发送或正常释放通过。
