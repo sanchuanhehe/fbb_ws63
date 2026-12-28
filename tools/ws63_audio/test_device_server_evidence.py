@@ -105,7 +105,7 @@ class DeviceServerEvidence(unittest.TestCase):
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
             valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links, iv_last,
                      iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv,selector,stock,
-                     stock + ['--vendor-rx-guard'],bmic)
+                     stock + ['--vendor-rx-guard'],bmic,bmic + ['--vendor-flush-first'])
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
@@ -145,6 +145,10 @@ class DeviceServerEvidence(unittest.TestCase):
             reject(['--vendor-tx-retire'])
             reject(['--vendor-parent-iv'])
             reject(['--vendor-bmic-input'])
+            reject(['--vendor-flush-first'])
+            reject(stock+['--vendor-rx-guard','--vendor-flush-first'])
+            reject([arg for arg in bmic if arg!='--vendor-tx-retire']+['--vendor-flush-first'])
+            reject(bmic+['--vendor-flush-first','--vendor-receipt'])
             reject(stock + ['--vendor-bmic-input'])
             reject(bmic + ['--vendor-receipt'])
             reject(bmic + ['--vendor-parent-iv'])

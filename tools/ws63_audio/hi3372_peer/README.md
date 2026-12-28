@@ -4096,3 +4096,27 @@ PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_duplex_events
 是条件投影。g_psn 从 G 实收位图和 DLI 序号取得，空白不能解释为无线从未发射。
 t_retire_phase_ticks 相对本地实际归还事件，单位 125 µs。原始状态和调整时钟
 不能确定实际 TX 时间。保持原观察器的 FAIL，不输出受保护内容。
+
+### 309 首次在途时钟及回调位图
+
+仅限方格 G、309 T 的固定加密 BMIC_INPUT 三秒源。复用上轮 SDK 的 Python 环境，
+在仓库根 `python3 -B -` 运行以下代码。只构建，操作时检查同名输出尚不存在。
+不访问板卡、射频或串口。既有部署器仍固定旧镜像，禁止直接用于新候选。
+
+```python
+import json, pathlib, subprocess
+base = pathlib.Path("artifacts/ws63-audio")
+name = "build-fangge-media-309-bmic-input-20261228"
+argv = json.loads((base / "hi3372-bmic-input-host-20261228" / (name+".argv.json")).read_bytes())
+assert argv[1:3] == ["tools/ws63_audio/build_audio.py", name]
+argv[2] = "build-fangge-media-309-bmic-timing-20261228"
+argv.append("--vendor-flush-first")
+subprocess.run(argv, check=True)
+```
+
+构建器核对 QUERY_RX_MAP、TX_FLUSH_FIRST_SCOPE 与 BLOCK，清单另记版本。
+原 TX_RETIRE 的 12 词逐项保留。只有原退场证据完整才按相同行偏移核对新数据。
+每 32 笔一块，每笔 4 位十六进制。最高位为有效，次高位为首次观察相差 0 或 1 事件。
+低 14 位减 8192 得调整后时钟相对本笔 deadline 的有符号 tick 数。
+无效值 0 至 4 分别表示没有样本、身份或基准不符、事件越界、时差越界、原记录无效。
+从未命中首样、原记录不完整及缺失日志均不得按首事件已检查处理。

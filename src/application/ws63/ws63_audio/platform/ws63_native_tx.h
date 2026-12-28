@@ -1,6 +1,10 @@
 #ifndef WS63_NATIVE_TX_H
 #define WS63_NATIVE_TX_H
 #include "ws63_audio.h"
+#if defined(WS63_AUDIO_VENDOR_FLUSH_FIRST) && (WS63_AUDIO_VENDOR_FLUSH_FIRST != 1 || \
+    WS63_AUDIO_VENDOR_TX_RETIRE != 1 || WS63_AUDIO_VENDOR_TX_PD != 1 || WS63_AUDIO_PCM_SECURE != 1)
+#error First flush observation requires the isolated protected TX_RETIRE target
+#endif
 /* PRIVATE native periodic-PDU boundary, not a public ISO/PCM capability.
  * Two reserved TXPDs and EM buffers per open path; no per-PDU heap allocation.
  * Current implementation supports one owned IOB per Controller; secure builds
@@ -88,8 +92,14 @@ typedef struct {
     uint16_t clock_event;
     uint32_t coarse,shift,deadline;
     uint8_t clock_sampled;
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+    uint16_t first_flush; /* Tail padding in the pinned snapshot ABI. */
+#endif
 #endif
 } ws63_tx_pd_snapshot;
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+_Static_assert(sizeof(ws63_tx_pd_snapshot)==68u,"unexpected TX snapshot ABI");
+#endif
 #endif
 #if defined(WS63_AUDIO_PCM_TX_ENVELOPE) || defined(WS63_AUDIO_VENDOR_TX_PD)
 /* Diagnostic only, called AFTER the original START programmer, while the exact

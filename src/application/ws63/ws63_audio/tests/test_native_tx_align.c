@@ -81,6 +81,20 @@ static void capture_clock(uint16_t idx,unsigned i)
     uint32_t deadline=7;
     memcpy(aux[idx]+8,&deadline,sizeof(deadline));
     p16(env+84,8);clock_pc=(uintptr_t)evt_task_gle_iob_flush_and_free_txnode+WS63_TX_FLUSH_CLOCK_RETURN;
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+    if(i>=5 && i<=10) {
+        uint16_t event=(uint16_t)(65534u+i);
+        p16(env+148,(uint16_t)(event+(i==8?2u:0u)));
+        if(i==6)p16(env+84,9);
+        if(i==7)p16(aux[idx]+8,8);
+        if(i==9)p16(nodes[idx]+4,99);
+        if(i==10)p16(env+84,9000);
+        unsigned n=clock_reads;
+        irq=1;assert(__wrap_dts_gle_read_cur_clock()==0x3ffffffcu);irq=0;
+        assert(clock_reads==n+1u);
+        p16(env+148,(uint16_t)(event+1u));p16(env+84,8);p16(aux[idx]+8,7);p16(nodes[idx]+4,idx);
+    }
+#endif
     if(i==1)++clock_pc;
     unsigned before=clock_reads;
     irq=1;assert(__wrap_dts_gle_read_cur_clock()==0x3ffffffcu);irq=0;
@@ -100,12 +114,18 @@ static void retire_table(void)
              .coarse=0x3ffffffcu,.shift=8,.deadline=7,.clock_event=14,.retire_event=14,.clock_sampled=1,
              .program4=512,.offset=512,.pd4=512,.program24=324,.pd24=324}};
     char line[WS63_RETIRE_TEXT];
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+    r.pd.first_flush=0x9ffdu;
+#endif
     ws63_tx_retire_record(&t,&r,3,7,1);
     ws63_tx_retire_encode(&t,0,line);
     assert(!strcmp(line,"0001000d000e1f301f300085008800ff0000000400000007"));
     r.ticket=65537u;r.pd.head_end=0;r.pd.clock_sampled=0;r.result=AUDIO_E_CANCELLED;
     ws63_tx_retire_record(&t,&r,3,7,1);
     assert(t.rows[1][7]==0xf0u);
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+    ws63_tx_first_encode(&t,0,line);assert(!strcmp(line,"9ffd0004"));
+#endif
     for(unsigned i=2;i<WS63_TX_PD_LIMIT;i++)ws63_tx_retire_record(&t,&r,3,7,1);
     ws63_tx_retire_encode(&t,0,line);
     assert(strlen(line)==sizeof(line)-1u);
@@ -113,6 +133,15 @@ static void retire_table(void)
     ws63_tx_retire_encode(&t,t.used,line);assert(!line[0]);
     ws63_tx_retire_record(&t,&r,3,7,1);
     assert(t.omitted==1 && t.used==WS63_TX_PD_LIMIT && t.rows[0][7]==255u);
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+    ws63_tx_first_encode(&t,0,line);assert(strlen(line)==4u*WS63_FIRST_PER_LINE);
+    ws63_tx_first_encode(&t,t.used-1u,line);assert(!strcmp(line,"0004"));
+    ws63_tx_first_encode(&t,t.used,line);assert(!line[0]);
+    t.used=0;r.ticket=1;r.pd.head_end=r.pd.head;r.pd.clock_sampled=1;r.result=AUDIO_E_TX_UNCONFIRMED;
+    r.pd.first_flush=0xdffdu;r.pd.clock_event=r.pd.retire_event=13;
+    ws63_tx_retire_record(&t,&r,3,7,1);
+    assert(t.rows[0][7]==255 && t.first_flush[0]==1);
+#endif
 }
 #endif
 static void tx_pd_window(void)
@@ -147,6 +176,14 @@ static void tx_pd_window(void)
         assert(r.pd.armed && r.pd.index==idx && r.pd.pd==pd && r.pd.callback==19);
 #ifdef WS63_AUDIO_VENDOR_TX_RETIRE
         assert(r.pd.clock_sampled==(i==0 || i>=5));
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+        if(i==1)assert(!r.pd.first_flush);
+        else if(i==2 || i==3 || i==6 || i==7 || i==9)assert(r.pd.first_flush==1);
+        else if(i==8)assert(r.pd.first_flush==2);
+        else if(i==10)assert(r.pd.first_flush==1); /* Later base change invalidates the whole sample. */
+        else if(i==5)assert(r.pd.first_flush==0x9ffdu);
+        else assert(r.pd.first_flush==0xdffdu);
+#endif
         if(i==4)continue;
         if(r.pd.clock_sampled)assert(r.pd.deadline==7 && r.pd.shift==8 && r.pd.coarse==0x3ffffffcu);
 #endif

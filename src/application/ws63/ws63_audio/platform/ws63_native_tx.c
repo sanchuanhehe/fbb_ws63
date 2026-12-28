@@ -238,6 +238,23 @@ static int live(void)
 #error Only the authenticated vendor RX-base follower may sample TX descriptors
 #endif
 #ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+/* First matching flush clock while this ticket was armed. This precedes
+ * the native queue walk, so even a valid sample proves no head visit. */
+static inline void first_flush_sample(ws63_tx_pd_snapshot *d,uint32_t old_shift,uint32_t old_deadline)
+{
+    if(d->first_flush) {
+        if(d->shift!=old_shift || d->deadline!=old_deadline)d->first_flush=1;
+        return;
+    }
+    uint16_t age=(uint16_t)(d->clock_event-d->event);
+    uint32_t biased=(d->coarse+d->shift-d->deadline+8192u)&0x3fffffffu;
+    if(d->observed!=1)d->first_flush=1;
+    else if(age>1u)d->first_flush=2;
+    else if(biased>=16384u)d->first_flush=3;
+    else d->first_flush=(uint16_t)(0x8000u|((uint32_t)age<<14)|biased);
+}
+#endif
 /* The vendor compares a single coarse sample against every owned node it
  * pops in this call. No extra native clock read. Observe at most two slots
  * and retain neither the auxiliary pointer nor any link security material.
@@ -254,9 +271,20 @@ void ws63_native_tx_flush_clock(uint32_t coarse)
             if(s->state!=INFLIGHT || !d->armed)continue;
             d->clock_sampled=0;
             if(!s->node || !s->aux || pointer(s->node+12)!=s->aux ||
-               s->index!=d->index || u16(s->node+4)!=s->index)continue;
+               s->index!=d->index || u16(s->node+4)!=s->index) {
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+                d->first_flush=1; /* Never backfill a missed identity check. */
+#endif
+                continue;
+            }
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+            uint32_t old_shift=d->shift,old_deadline=d->deadline;
+#endif
             d->clock_event=event;d->coarse=coarse;d->shift=shift;
             d->deadline=u32(s->aux+8);d->clock_sampled=1;
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+            first_flush_sample(d,old_shift,old_deadline);
+#endif
         }
     }
     osal_irq_restore(k);

@@ -13,6 +13,9 @@ typedef struct {
     uint16_t rows[WS63_TX_PD_LIMIT][WS63_RETIRE_WORDS];
     uint32_t omitted;
     unsigned used;
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+    uint16_t first_flush[WS63_TX_PD_LIMIT];
+#endif
 } ws63_tx_retire_trace;
 
 static inline void ws63_tx_retire_record(ws63_tx_retire_trace *t,const ws63_native_tx_result *r,
@@ -39,6 +42,14 @@ static inline void ws63_tx_retire_record(ws63_tx_retire_trace *t,const ws63_nati
         (!(r->programmed_status8&128u) && !((d->pd8|d->pd10)&128u)?128u:0u));
     v[8]=(uint16_t)(adjusted>>16);v[9]=(uint16_t)adjusted;
     v[10]=(uint16_t)(d->deadline>>16);v[11]=(uint16_t)d->deadline;
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+    /* Join by immutable row offset. Reject incomplete legacy identity and
+     * clocks, and observations later than the release event. */
+    uint16_t w=d->first_flush;
+    if(v[7]!=255u)w=4;
+    else if((w&0x8000u) && (uint16_t)(v[2]-v[1])<((w>>14)&1u))w=1;
+    t->first_flush[t->used-1u]=w;
+#endif
 }
 
 enum { WS63_RETIRE_TEXT=WS63_RETIRE_PER_LINE*WS63_RETIRE_WORDS*4+1 };
@@ -53,4 +64,16 @@ static inline void ws63_tx_retire_encode(const ws63_tx_retire_trace *t,unsigned 
     }
     line[p]=0;
 }
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+enum { WS63_FIRST_PER_LINE=32 };
+_Static_assert(WS63_FIRST_PER_LINE*4u<WS63_RETIRE_TEXT,"first flush line overflow");
+static inline void ws63_tx_first_encode(const ws63_tx_retire_trace *t,unsigned first,
+                                       char line[WS63_RETIRE_TEXT])
+{
+    unsigned p=0;
+    for(unsigned i=first;i<t->used && i<WS63_TX_PD_LIMIT && i-first<WS63_FIRST_PER_LINE;i++)
+        for(unsigned n=4;n;n--)line[p++]="0123456789abcdef"[(t->first_flush[i]>>(4u*(n-1u)))&15u];
+    line[p]=0;
+}
+#endif
 #endif

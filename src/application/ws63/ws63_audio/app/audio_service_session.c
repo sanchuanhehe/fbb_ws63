@@ -2351,6 +2351,16 @@ static __attribute__((noinline)) void tx_retire_report(void)
         ws63_tx_retire_encode(t,i,line);
         osal_printk("[AUDIOPCM] TX_RETIRE_BLOCK offset=%u data=%s\r\n",i,line);
     }
+#ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
+    osal_printk("[AUDIOPCM] TX_FLUSH_FIRST_SCOPE version=1 parent=%u source=%u epoch=%u handle=%u count=%u capacity=%u overflow=%u words=1 head_hit=unknown irq=0\r\n",
+        channel.generation,channel.tx_started_generation,channel.native.epoch,channel.native.handle,
+        t->used,WS63_TX_PD_LIMIT,t->omitted);
+    for(unsigned i=0;i<t->used;i+=WS63_FIRST_PER_LINE) {
+        char line[WS63_RETIRE_TEXT];
+        ws63_tx_first_encode(t,i,line);
+        osal_printk("[AUDIOPCM] TX_FLUSH_FIRST_BLOCK offset=%u data=%s\r\n",i,line);
+    }
+#endif
 }
 #endif
 static __attribute__((noinline)) void tx_ledger_report(void)

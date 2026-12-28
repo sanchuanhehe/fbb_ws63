@@ -749,6 +749,10 @@ if("$ENV{WS63_AUDIO_VENDOR_AC1}" STREQUAL "1")
                         ${WS63_AUDIO_DIR}/platform/ws63_parent_auth.c
                  APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_AC1=1)
 endif()
+if("$ENV{WS63_AUDIO_VENDOR_FLUSH_FIRST}" STREQUAL "1" AND
+   NOT "$ENV{WS63_AUDIO_VENDOR_BMIC_INPUT}" STREQUAL "1")
+    message(FATAL_ERROR "First flush observation requires the single-window bmic follower")
+endif()
 if("$ENV{WS63_AUDIO_VENDOR_BMIC_INPUT}" STREQUAL "1")
     foreach(required VENDOR_INSTALL VENDOR_RX_GUARD VENDOR_AC2 VENDOR_CCM_SELECTOR VENDOR_IV_LAST
                      VENDOR_TX_RETIRE VENDOR_INSTALL_CHECK VENDOR_LINK_CHECK QUERY_MEDIA VENDOR_B2_MAP
@@ -980,6 +984,9 @@ if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
                                                 set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_IV_LAST=1)
                                                 if("$ENV{WS63_AUDIO_VENDOR_TX_RETIRE}" STREQUAL "1")
                                                     set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_TX_RETIRE=1)
+                                                    if("$ENV{WS63_AUDIO_VENDOR_FLUSH_FIRST}" STREQUAL "1")
+                                                        set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_FLUSH_FIRST=1)
+                                                    endif()
                                                 endif()
                                             endif()
                                         endif()
