@@ -411,6 +411,14 @@
     "installed_window_sha256": "662cdc3b176142955022926f767a785470926c15ff1d1032ab64973fa514cd36",
     "preserved_tail_sha256": "ad948f3d279d42aeebf35cfdca0a9692de056c8286104fc0c96fc728f61a9c07"
   },
+  "stock-native-media-same-member-309": {
+    "predecessor": "stock-native-media-member-events-309",
+    "predecessor_window_sha256": "662cdc3b176142955022926f767a785470926c15ff1d1032ab64973fa514cd36",
+    "signed_bytes": 1211312,
+    "signed_sha256": "d7d52052003cd76bda8be7ca5b608747299da0049ed87fe74470060d3931e861",
+    "installed_window_sha256": "c3cf4be3762582acaf6a1ab3a84827bd80d14b8230a093689c02040683c1760c",
+    "preserved_tail_sha256": "fd4926971abd21ea2b4f2663677554fa80133f61d9ed56565a9f855d0bd8024b"
+  },
   "stock-local-update-309": {
     "predecessor": "native-incoming-label-response-309",
     "predecessor_window_sha256": "198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0",

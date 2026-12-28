@@ -4342,3 +4342,17 @@ Only the first START can be reissued. TX retirement and callback bitmaps
 have independent completeness flags. Keep errors, missing samples and
 timeline uncertainty even when the owner has released all resources.
 A matched release does not establish the delivery rate or one-way delay.
+
+### Registered same-member FangGe image
+
+Run `loader_download.py` with the original application partition backup (ACPU partition
+0x21), the signed application in hi3372-same-member-g-sdk-20261228/linked,
+the previous controlled signature as `--from-controller-group`, then
+`prepare ../hi3372/headset <fresh-dir> --predecessor-readback <sealed-after.bin>`.
+Use the original path hi3372-member-events-20261228/flash3372/after.bin.
+The pinned profile is stock-native-media-same-member-309. Python 3 and the
+SDK packer produce a manifest, sector inventory and two complete FWPKGs.
+`prepare` is offline. `apply` changes the board and requires a live ROM
+loader, device ownership, predecessor proof and a separate frozen window.
+Do not pass `--verified-partial` for this release. Its restore package
+requires the full matching installed readback.

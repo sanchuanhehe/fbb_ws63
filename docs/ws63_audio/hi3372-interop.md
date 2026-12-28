@@ -13090,3 +13090,22 @@ qgcc-observe.log、qclang-observe.log 各 31/31，analyzer-fresh.log 为
 32/32。两组 C 夹具的每窗交付与消费各 300，第二窗额外旧序号单列。夹具
 额度 2，不能代替方格的 16 个真实额度。analyzer-legacy.json 复核两轮
 原单窗数据缺第一窗快照，复制单窗也不能满足双窗归属。未增加实板轮次。
+
+### 双窗两端候选与 G 恢复包复核
+
+T 选择 22d2df89b，目录 `build-fangge-media-309-retained-start-20261228`。
+签名 c60655f914cfa92ef9bf83575c8cc3c5d8ffced686a7c913c7da6ef33a57af05，
+ELF 5f2e172f3a6a9aa6373bdf2cd85802dcd75289d37c66e52aa4bfc4bbe48e2167，
+FWPKG ebd2bc2fe417d0f1d89f266be1604e1a9cade67bb22fe46add2ddfffd99a0725。
+1432 项归档匹配，533 个组件输入与该提交一致，47 项链接核对通过。
+复现命令见 hi3372-same-member-host-20261228 同名 argv.json。SDK 指令和
+脚本运行时均用同一版本 bmic-input，未增加标准 BODY 或改变保护条件。
+
+G 安装前复核见 `hi3372-same-member-setup-20261228` 的 t-inputs.json、
+pack-g.sh、loader-tests.log。从仓库根运行 pack-g.sh 的 prepare 命令，
+输出另选空目录。102 项离线回归通过。和独立准备副本的六项结果逐字节相同。
+`hi3372-same-member-g-install-20261228/verified-pack` 限制为原 296 页
+[0x2d000,0x155000)，末 1104 B 继承自 662cdc3b… 完整前像。安装包
+0e30425f72a37a05c27227857ecbaad1df4dd35c0fa3fd98eb7983d2596e5566，
+预期 c3cf4be3762582acaf6a1ab3a84827bd80d14b8230a093689c02040683c1760c。
+恢复包逐字节等于原安装包。仅此对不接受来源未核实的中间态。尚未实装。
