@@ -1578,15 +1578,15 @@ def media_ready(trial, output, live):
     """Arm just one encrypted READY/START after both application spans and peer owner verify."""
     import deploy_309 as dep
     import media_observe as g
-    if (trial!=g.RX_LABEL or trial not in dep.MEDIA_TRIALS or trial.resolve()!=trial
+    if (trial!=g.MEMBER or trial.resolve()!=trial
             or output!=trial/'observe' or output.resolve()!=output or not live):
         raise ValueError("wrong staging capture or scope")
-    verified = dep.media_receipt(trial)
+    verified = g.member.t_receipt(g)
     g.no_abort(trial)
     og = trial/'observed-3372'
     gate = dep.document(og/'tcl-preflight.json')
     now = time.monotonic_ns()
-    dep.match(gate, window=trial.name, flags=g.profile(trial).name, tcl_sha256=g.sha(g.profile(trial).tcl), signed=g.SIGNED,
+    dep.match(gate, window=trial.name, flags=g.profile(trial).name, tcl_sha256=g.sha(g.profile(trial).tcl), signed=g.g_signed(trial),
               stage='before-init', plan_sha256=g.sha(trial/'plan.json'))
     armed = dep.document(og/'armed')
     if type(armed) is not int or armed != gate['armed_ns'] or not 0 <= now-armed < 35_000_000_000:
@@ -1598,8 +1598,8 @@ def media_ready(trial, output, live):
 def capture(trial, output, label_status_parent_window=False):
     from passive_transition import MEDIA_TRIALS
     media = trial.name in MEDIA_TRIALS
-    if media or trial.name=='hi3372-rx-label-20261228':
-        if not media or trial!=ROOT/'artifacts/ws63-audio/hi3372-rx-label-20261228':
+    if media or trial.name in ('hi3372-rx-label-20261228','hi3372-member-events-20261228'):
+        if not media or trial!=ROOT/'artifacts/ws63-audio/hi3372-member-events-20261228':
             raise ValueError('archived or unregistered media capture cannot be repeated')
     if trial.name in (TX_WIRE_TRIAL, CCM_DUAL_TRIAL, *MEDIA_TRIALS):
         from passive_transition import require_armed

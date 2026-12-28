@@ -39,13 +39,13 @@ ELF = 'b837986bfa5ea649a6439216ce615e868e5dae2cfc0199bf03be166ea51448b5'
 MANIFEST = 'e6fdf6853ad50b00fee178ffdb883d6c2f0dab42cb3e19b1c097533ed13382d1'
 FLASHER_SHA = '27d051eeefca072824837f659b84486fae336161c4ed003efc0c3f1e24c906be'
 PINS = {
-    TOOLS/'hi3372_peer/observe_309.py': '90e2c35e42ca62bd011aff2a41f5f3fc521aceec3f5640a1a092f5a4dad9f99f',
+    TOOLS/'hi3372_peer/observe_309.py': '176678c77f531998a956418160082ee26e3d4838733f90b2a6fc335f04431490',
     TOOLS/'runtime_image.py': 'b02b55608c511870132230b87292304ef132693f0b40c0da5439aa2343447de3',
     TOOLS/'coupler_rf.py': '9328acd872cfda9b73652765cb3c2fe191cb2a9b0aaf694f1ddcc670d4577b01',
     TOOLS/'hardware_session.py': 'c3cf4883e44fb15871c09723c230d5adf82d7812f1b2ef14e51e84d42b2fe607',
     TOOLS/'configs/devices-coupler-rf.json': 'db3e47d2e7bd318d20bfe777050b67c508d05923639d798992777adf490d10fc',
     ROOT/'tools/iso_probe/serial_flash.py': '5b814cd713ae097add71ec473cef9f0aa188e296e6cc5e8270ae91fad47727e9',
-    IQ/'passive_transition.py': '401db108a2af3110e74c2cc5829cd4679d0e85b2ea4c90b000c8a2b046fb3ded',
+    IQ/'passive_transition.py': '5d2e97b99159d3e54d6d8579195bebdb54470e1579f1dbbacf3f5a7701311bd8',
     CDC/'check-owners.sh': '21dfa1e37421425f030dbece6add45306c1a919b852dd290700bf5e4e42942c7',
     CDC/'flash309/metadata.json': '9d3c792814f0886a4d6c00013a57bf8e40b9082055f0afde1375dbea633a3e2d',
     CDC/'readback309/result.json': '39e1963c2124fa2bcc1a8d84e7df45d9d2fe7b5da3ecf1e2e9f11f1c4386ad99',
@@ -235,6 +235,9 @@ def plan(trial):
         elif trial==RECEIPT:
             check(sha(read(trial/'plan.json'))==stock.RECEIPT_PLAN,'different archived RECEIPT')
             code=stock.RECEIPT_SETUP/'work'
+        elif trial==RX_LABEL:
+            check(sha(read(trial/'plan.json'))==g.member.OLD_PLAN,'different archived RX_LABEL')
+            code=stock.RX_LABEL_SETUP/'work'
         else:
             code=TOOLS
         match(record, media_t_deploy_sha256=sha(read(code/'hi3372_peer/deploy_309.py')),
@@ -569,7 +572,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('step', choices=['verify', 'preimage', 'install', 'reuse', 'check-g1', 'check-g0',
                                            'media-check', 'ac2-check', 'guard-check', 'receipt-check',
-                                           'rx-label-preimage', 'rx-label-install', 'rx-label-check'])
+                                           'rx-label-check'])
     step = parser.parse_args().step
     images()
     if step == 'verify':
@@ -601,14 +604,6 @@ def main():
         if step in ('receipt-check','rx-label-check'):
             trial = RECEIPT if step == 'receipt-check' else RX_LABEL
             print(json.dumps(media_receipt(trial), sort_keys=True))
-            return
-        if step.startswith('rx-label-'):
-            before = step == 'rx-label-preimage'
-            binding = ready(RX_LABEL, idle=not before)
-            absent(RX_LABEL/'readback309', RX_LABEL/'flash309', RX_LABEL/'boot309')
-            if not before:
-                serial_install(binding, RX_LABEL)
-            ap1(RX_LABEL, before, binding)
             return
         trial = G0 if step == 'reuse' else G1
         binding = ready(trial, idle=step != 'preimage')

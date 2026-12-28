@@ -3923,3 +3923,28 @@ python3 tools/ws63_audio/hi3372_peer/loader_download.py \
   prepare ../hi3372/headset "$a/member-events-pack-check" \
   --predecessor-readback "$a/hi3372-media-stages-20261217/flash3372/after.bin"
 ```
+
+### 同一受保护成员的交叉核验
+
+`member_events.py` 用已完成的 0x61、0x62 事件、同成员旧回执、双向
+0x280d 和首个 A4 验证控制字段。 `early_owner.py` 用 EO01 与已归属的
+history、lead 和发送位图复核空帧转带载的本地计数。按事件归属要求两读
+相同、所有者相同、计数闭合及相邻事件，歧义保留。两者仅读文件。
+在仓库根把目录加入 Python 模块搜索路径即可运行，测试夹具需要保留原始
+RX_LABEL 抓取。新增补充记录合成测试独立于板端记录。
+
+```bash
+export PYTHONPATH=tools/ws63_audio/hi3372_peer:tools/ws63_audio
+python3 -B -m unittest test_member_events test_early_owner
+```
+
+`member_window.py freeze` 在新的命名窗口生成绑定原固件、Tcl、设备、
+恢复包、原始运行证据和命令的清单。需要 Python、Bash、readelf、Tcl、
+OpenOCD 和保留的封存资料。只允许固定的一轮。历史目录禁止重开。
+`member_window.py readback` 在 309 正常运行时通过 AP1 整区读取。
+生成的 g-install.sh 使用 HSLink 复位方格及 P2 原厂安装，烧写并回读应用。
+`media_observe.py idle` 与 `retired` 短暂停核后释放，前者限于首次启动
+退场后，后者要求完整观察期结束和 T 退出证据。`member_window.py ready`
+离线验证现场回执。`observe.sh` 复位两板并调用一次 E310 双路被动接收。
+`media_observe.py check` 和 `decode` 离线输出原始证据及错误。旧 RX_LABEL
+仅保留封存读回、校验及离线重放，旧烧写命令见当次快照。

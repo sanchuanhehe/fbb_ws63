@@ -25,6 +25,7 @@ G = ART/'hi3372-media-boundary-sdk-20261217/locked'
 T = ART/'build-fangge-media-309-ccm-stages-20261217'
 sys.path[:0] = [str(PEER), str(TOOLS)]
 import media_ac2 as stock
+import member_window as member
 import observe_3372 as g
 import observe_309 as t
 import passive_transition as iq
@@ -62,6 +63,7 @@ AC2=stock.TRIAL
 GUARD=stock.GUARD
 RECEIPT=stock.RECEIPT
 RX_LABEL=stock.RX_LABEL
+MEMBER=member.WINDOW
 LEGACY_PLAN='2f3b9be085eb035aad603f2d00f39c1e7314492d58f0347317e4905621551a29'
 LEGACY_CODE=ART/'hi3372-media-stages-setup-20261217/work'
 LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
@@ -71,6 +73,8 @@ LEGACY=SimpleNamespace(build=T,signed=T_SIGN,elf=T_ELF,package=T_PKG,
 
 
 def profile(trial):
+    if trial==MEMBER:
+        return member.spec()
     if trial==RX_LABEL:
         stock.label_bound()
     if trial in stock.PROFILES:
@@ -92,7 +96,13 @@ def g_entry(trial):
     if trial==RECEIPT:
         need(sha(trial/'plan.json')==stock.RECEIPT_PLAN,'unexpected archived RECEIPT plan')
         return stock.RECEIPT_SETUP/'work/hi3372_peer/media_observe.py'
+    if trial==RX_LABEL:
+        return stock.RX_LABEL_SETUP/'work/hi3372_peer/media_observe.py'
     return SELF
+
+
+def g_signed(trial):
+    return member.SIGNED if trial==MEMBER else SIGNED
 
 
 def g_image(trial):
@@ -129,27 +139,30 @@ def outdir(trial,stage):
 
 def environment(trial,stage):
     return dict(PATH=os.environ['PATH'],LANG='C',LC_ALL='C',READOUT=str(outdir(trial,stage)),
-                PEER_STAGE=stage,MEDIA_SIGNED=SIGNED)
+                PEER_STAGE=stage,MEDIA_SIGNED=g_signed(trial))
 
 
 def preflight(trial,stage):
     result = subprocess.run(['tclsh',str(profile(trial).tcl)],env=dict(environment(trial,stage),MEDIA_PREFLIGHT='1'),
                             text=True,capture_output=True,timeout=5)
     need(result.returncode==0 and not result.stderr and
-         result.stdout.strip()==f'MEDIA_VALID {stage} 184','pre-init Tcl rejected')
+         result.stdout.strip()==f'MEDIA_VALID {stage} {4*len(layout(trial))}','pre-init Tcl rejected')
     return result.stdout.strip()
 
 
-def layout():
-    rows = re.findall(r'(?m)^ +([\w-]+) +(\w+) +(0x[0-9a-f]{8}) (\d+)$',read(TCL).decode())
+def layout(trial=None):
+    source=profile(trial).tcl if trial==MEMBER else TCL
+    rows = re.findall(r'(?m)^ +([\w-]+) +(\w+) +(0x[0-9a-f]{8}) (\d+)$',read(source).decode())
     names = {name for name,_ in g.records_for(g.CCM_SELECTOR_LAYOUT)} | {'tx-first-order'}
-    need(len(rows)==46 and {r[0] for r in rows}==names and len({r[1] for r in rows})==46,
+    if trial==MEMBER:
+        names.update(member.EXTRA)
+    need(len(rows)==len(names) and {r[0] for r in rows}==names and len({r[1] for r in rows})==len(names),
          'unexpected record set')
     return {name:(symbol,int(addr,16),int(size)) for name,symbol,addr,size in rows}
 
 
 def static_check(trial):
-    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER) and trial.resolve()==trial and g.ROOT==t.ROOT==iq.ROOT==ROOT and
          Path(iq.__file__).resolve()==TOOLS/'passive_transition.py','unexpected observer tree')
     spec=profile(trial)
     if trial in stock.PROFILES:
@@ -157,41 +170,48 @@ def static_check(trial):
     need(g.PROBE=='F35E19CFB4F465E2EED7E97A8CEE09F0' and t.SERIAL=='23121309','wrong board identities')
     for path,digest in PINS.items():
         need(hashlib.sha256(path.read_bytes()).hexdigest()==digest,'changed input '+str(path))
-    m = get(G/'manifest.json')
+    candidate=trial==MEMBER
+    build=member.BUILD if candidate else G
+    elf=member.ELF if candidate else ELF
+    if candidate:
+        member.verify_build(sys.modules[__name__])
+    m = get(build/'manifest.json')
     fields(m,connect_309=True,target_309_address_sdk_order=T_ADDRESS,native_controller_group_309=True,
            host_sdu=True,native_open_control_309=True,native_controller_group_opcode='0x2811')
     fields(m['rx_lead'],lead_us=400000,source_frames=300)
     fields(m['tx_first_order'],version=1,bytes=76,a4_entries=2,member_returns=1)
     fields(m['native_host_paths'],owner='member',directions=[0,1])
-    fields(m['tx_dispatch'],link_sha256=sha(G/'dispatch-link.json'))
-    fields(get(G/'dispatch-link.json'),elf_sha256=ELF)
+    fields(m['tx_dispatch'],link_sha256=sha(build/'dispatch-link.json'))
+    fields(get(build/'dispatch-link.json'),elf_sha256=elf)
     for item,digest in (('manifest.json',spec.manifest),('ws63-audio.elf',spec.elf),
                         ('ws63-audio-sign.bin',spec.signed),('ws63-audio-app.fwpkg',spec.package)):
         need(sha(spec.build/item)==digest,'wrong T build '+item)
     m=get(spec.build/'manifest.json')
     fields(m,query_media=True,vendor_ccm_selector_version=2,**spec.setting)
-    if trial in stock.PROFILES:
+    if trial in stock.PROFILES or candidate:
         fields(m,vendor_slot_trace_version=1)
         need('vendor_ac1_version' not in m and 'vendor_parent_iv_version' not in m,'mixed T suite')
-    need((G/'application_signed.bin').stat().st_size==1210736 and
+    need((build/'application_signed.bin').stat().st_size==(member.SIZE if candidate else 1210736) and
          (spec.build/'ws63-audio-sign.bin').stat().st_size==spec.length,'wrong image sizes')
-    refs=g.local_feature_image_witnesses(read(G/'application_signed.bin'),g.BMIC_CONTROLLER.read_bytes())
-    symbols=subprocess.check_output(['readelf','-sW',str(G/'application.elf')],text=True,timeout=15,
+    refs=g.local_feature_image_witnesses(read(build/'application_signed.bin'),g.BMIC_CONTROLLER.read_bytes())
+    symbols=subprocess.check_output(['readelf','-sW',str(build/'application.elf')],text=True,timeout=15,
                                     env=environment(trial,'idle'))
     entries=re.findall(r'(?m)^\s*\d+:\s+([0-9a-f]+)\s+(\d+)\s+OBJECT\s+\S+\s+\S+\s+\d+\s+(\S+)$',symbols)
-    objects=layout()
+    objects=layout(trial)
     for record,(sym,address,size) in objects.items():
         need([(int(a,16),int(b)) for a,b,s in entries if s==sym]==[(address,size)],
              'G ELF mismatch '+record)
     intervals=sorted((a,a+size) for _,a,size in objects.values())
     need(all(a[1]<=b[0] for a,b in zip(intervals,intervals[1:])), 'overlapping records')
-    return dict(trial=trial.name,signed=SIGNED,elf=ELF,controller=g.HI3372_CONTROLLER_PIN,
+    return dict(trial=trial.name,signed=g_signed(trial),elf=elf,controller=g.HI3372_CONTROLLER_PIN,
                 ws63_signed=spec.signed,ws63_elf=spec.elf,ws63_package=spec.package,objects=objects,
                 g_entry_sha256=sha(SELF),tcl_sha256=sha(spec.tcl),code_info={k:len(v) for k,v in refs.items()},
                 tcl=[preflight(trial,s) for s in ('idle','boot','retired')])
 
 
 def plan(trial):
+    if trial==MEMBER:
+        return member.verify_plan(sys.modules[__name__])
     row = get(trial/'plan.json')
     spec=profile(trial)
     if trial in stock.PROFILES:
@@ -205,8 +225,9 @@ def plan(trial):
                    ws63_extension_backup=stock.ORIGINAL,operator=sha(stock.RX_LABEL_SETUP/'receiver-once.py'),
                    observer_sha256=sha(stock.RX_LABEL_SETUP/'observe.sh'),guard_decoder_sha256=sha(PEER/'rx_edge.py'),
                    rf_gate='Single passive dual observation. No comparison command or inferred MIC.',
-                   t_entry_sha256=sha(PEER/'observe_309.py'),media_t_deploy_sha256=sha(PEER/'deploy_309.py'),
-                   iq_entry_sha256=sha(TOOLS/'passive_transition.py'))
+                   t_entry_sha256=sha(stock.RX_LABEL_SETUP/'work/hi3372_peer/observe_309.py'),
+                   media_t_deploy_sha256=sha(stock.RX_LABEL_SETUP/'work/hi3372_peer/deploy_309.py'),
+                   iq_entry_sha256=sha(stock.RX_LABEL_SETUP/'work/passive_transition.py'))
             need('rf_selection_sha256' not in row,'expired comparison profile')
             iq.check_auxiliary(row,required=True)
         elif trial==RECEIPT:
@@ -253,6 +274,8 @@ def plan(trial):
 
 
 def prior(trial=TRIAL):
+    if trial==MEMBER:
+        return member.prior(sys.modules[__name__])
     if trial in stock.PROFILES:
         return stock.prior(sys.modules[__name__],trial)
     absent(G0,'mode-abort.json')
@@ -271,14 +294,15 @@ def g_install(trial):
     before,after=read(proof/'before.bin'),read(proof/'after.bin')
     for p in (proof/'events.jsonl',proof/'rx.uart',proof/'tx.uart',boot/'tx.bin',boot/'rx.uart',boot/'result.json'):
         iq._file(p)
-    image=read(G/'application_signed.bin')
+    image=read((member.BUILD if trial==MEMBER else G)/'application_signed.bin')
+    previous,full=(FULL,member.FULL) if trial==MEMBER else (PREVIOUS,FULL)
     need(len(after)==len(before)==G_SIZE and after==image+before[len(image):] and
-         sha(proof/'before.bin')==PREVIOUS and sha(proof/'after.bin')==FULL,'G flash identity or tail mismatch')
+         sha(proof/'before.bin')==previous and sha(proof/'after.bin')==full,'G flash identity or tail mismatch')
     g.verify_loader_receipt(proof,before,after,G_SIZE)
-    boot_rx=g.normal_boot(boot,proof,SimpleNamespace(full=FULL,span=G_SIZE,layout=g.CCM_SELECTOR_LAYOUT))
+    boot_rx=g.normal_boot(boot,proof,SimpleNamespace(full=full,span=G_SIZE,layout=g.CCM_SELECTOR_LAYOUT))
     fields(get(boot/'result.json'),same_session_install_readback=True,reset_issued=True,reset_acknowledged=True,
            capture_full=False)
-    return dict(flash_sha256=FULL,previous_sha256=PREVIOUS,signed=SIGNED,boot_rx=boot_rx,
+    return dict(flash_sha256=full,previous_sha256=previous,signed=g_signed(trial),boot_rx=boot_rx,
                 boot_sha256=sha(boot/'result.json'),events_sha256=sha(proof/'events.jsonl'))
 
 
@@ -318,9 +342,9 @@ def log_proof(folder,stage):
     else:
         need('PMU=' not in text and len(re.findall('(?m)^AFTER'+good,text))==1,
              'G post-read return to running unconfirmed')
-        sizes=[72,72]+[z for _,_,z in layout().values()]
+        sizes=[72,72]+[z for _,_,z in layout(folder.parent).values()]
         dumps=re.findall(r'(?m)^dumped (\d+) bytes in (\d+(?:\.\d+)?)s ',text)
-        need([int(r[0]) for r in dumps]==sizes and text.splitlines().count('Dump image success!')==48,
+        need([int(r[0]) for r in dumps]==sizes and text.splitlines().count('Dump image success!')==len(sizes),
              'unverified G code or object extents')
         if stage=='retired':
             early=read(outdir(folder.parent,'idle')/'records.log').decode()
@@ -349,13 +373,16 @@ def raw_witness(trial,stage):
         live=out/(core+'-live-code-info.bin')
         need(read(live)==read(out/(core+'-expected-code-info.bin'))==data,'live G code mismatch '+core)
         hashes[core+'_live_code_info_sha256']=sha(live)
-    for name,(_,_,z) in layout().items():
+    for name,(_,_,z) in layout(trial).items():
         item=out/(name+'.bin')
         need(iq._file(item).stat().st_size==z and item.stat().st_nlink==1,'missing or shared G record '+name)
         hashes[name+'_sha256']=sha(item)
     if stage=='idle':
         g.read_objects(out,g.CCM_SELECTOR_LAYOUT)
         idle_state(out)
+        if trial==MEMBER:
+            for name,(_,size) in member.EXTRA.items():
+                need(read(out/(name+'.bin'))==bytes(size),'stale '+name)
     else:
         # A verified dump can document a failed teardown. Require a positive parent
         # witness separately, and leave path, member and credit retirement to the decoder.
@@ -388,7 +415,7 @@ def snapshot(trial,stage,info):
                                                          g.BMIC_CONTROLLER.read_bytes()).items():
             with (out/(name+'-expected-code-info.bin')).open('xb') as f:
                 f.write(data)
-        for name in layout():
+        for name in layout(trial):
             absent(out,name+'.bin')
         args=g.probe_command(out/'records.log',profile(trial).tcl)
         with (out/'records-console.log').open('xb') as log:
@@ -449,10 +476,10 @@ def marker_info(trial,armed,gate):
     g.accept_marker(mark,armed,seen)
     uart=read(trial/'observe/23121309.uart.bin')
     pos=mark['uart_offset']
-    if trial==RX_LABEL:
+    if trial in (RX_LABEL,MEMBER):
         t.public_kats(uart)
     import ac2_evidence
-    expected=(ac2_evidence.READY if trial in stock.PROFILES else
+    expected=(ac2_evidence.READY if trial in stock.PROFILES or trial==MEMBER else
               b'[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0')
     need(type(pos) is int and 0<=pos<len(uart)<=65536 and uart.startswith(t.ANNOUNCE,pos)
          and uart.count(t.BOOT)==uart.count(t.ANNOUNCE)==1 and uart.index(t.BOOT)<pos
@@ -485,7 +512,7 @@ def observe(trial,info):
             g.collect(fd,before,0)
             iq.require_armed(trial)
             armed=time.monotonic_ns()
-            gate=dict(window=trial.name,flags=profile(trial).name,tcl_sha256=sha(profile(trial).tcl),signed=SIGNED,
+            gate=dict(window=trial.name,flags=profile(trial).name,tcl_sha256=sha(profile(trial).tcl),signed=g_signed(trial),
                       stage='before-init',armed_ns=armed,plan_sha256=info['plan_sha256'])
             once(og/'boot-operation.json',state|gate)
             once(og/'tcl-preflight.json',gate)
@@ -571,11 +598,11 @@ def window_witness(trial,info,uart,offset):
     ot=trial/'observe'
     gate=get(og/'tcl-preflight.json')
     armed=get(og/'armed')
-    fields(gate,armed_ns=armed,stage='before-init',flags=profile(trial).name,signed=SIGNED,
+    fields(gate,armed_ns=armed,stage='before-init',flags=profile(trial).name,signed=g_signed(trial),
            window=trial.name,tcl_sha256=sha(profile(trial).tcl),plan_sha256=info['plan_sha256'])
     row=get(og/'window.json')
     marker=get(ot/'announce-request.json')
-    if trial==RX_LABEL:
+    if trial in (RX_LABEL,MEMBER):
         t.public_kats(uart[offset:])
     fields(row,**info,stage='boot',confirmed=True,boot_exit=0,marker=marker,
            vendor_install_boot_sha256=log_proof(og,'boot'),uart_sha256=sha(og/'uart.bin'))
@@ -802,8 +829,14 @@ def decode(trial,info):
         verified=True
     need(not any(token in uart[:offset] for token in
              (b'CCM_SELECTOR_RETIRED',b'CCM_PD ',b'CCM_BLOCK ',b'QUERY_SUITE_')),'T metadata before reset')
-    result=analyse(lambda name:read(og/(name+'.bin')),uart[offset:],ac2=trial in stock.PROFILES)
-    if trial==RX_LABEL and verified:
+    def fetch(name):
+        return read(og/(name+'.bin'))
+    result=analyse(fetch,uart[offset:],ac2=trial in stock.PROFILES or trial==MEMBER)
+    if trial==MEMBER:
+        from early_owner import observe_peer
+        result.update(observe_peer(fetch,uart[offset:],result,result))
+        result['errors'].update(result['peer_errors'])
+    if trial in (RX_LABEL,MEMBER) and verified:
         try:
             need('record_decode_error' not in receipt,'incomplete retired G snapshot')
             result['rx_labels']=bind_labels(uart,offset,get(trial/'plan.json'),result.get('tx_selection'))
@@ -818,7 +851,7 @@ def decode(trial,info):
 
 
 def operation(trial,stage):
-    need(trial==RX_LABEL or stage in ('check','decode'),'closed hardware window')
+    need(trial==MEMBER or stage in ('check','decode'),'closed hardware window')
     proof=static_check(trial)
     if stage=='check':
         if (trial/'plan.json').exists():
@@ -849,8 +882,8 @@ def main():
     cli.add_argument('trial',type=Path)
     args=cli.parse_args()
     trial=args.trial.absolute()
-    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL) and trial.resolve()==trial,'wrong media trial')
-    need(trial==RX_LABEL or args.stage in ('check','decode'),'archived windows are read only')
+    need(trial in (TRIAL,AC2,GUARD,RECEIPT,RX_LABEL,MEMBER) and trial.resolve()==trial,'wrong media trial')
+    need(trial==MEMBER or args.stage in ('check','decode'),'archived windows are read only')
     if args.stage in ('check','decode'):
         result=operation(trial,args.stage)
     else:
