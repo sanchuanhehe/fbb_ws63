@@ -1,5 +1,5 @@
-/* Included only by the pinned, one-member AS task. No BT-core stop, bus
- * writes, transport, or use of this record as a protocol decision. */
+/* Included only by the pinned, one-member AS task. No BT-core stop or
+ * Controller writes. RS01 reads live timing separately from the observers. */
 #ifndef HI3372_PEER_INSTALL_CHECK_H
 #define HI3372_PEER_INSTALL_CHECK_H
 
@@ -414,6 +414,95 @@ static __attribute__((noinline)) void restart_idle(uint32_t gen,uint16_t conn,ui
     p->end=hi3372_media_now_us();
     p->valid=stable && p->end>p->begin && p->end-p->begin<2000 && p->end<due;
 }
+
+#ifdef HI3372_RESTART_SLOTS
+/* One protected G, two 300-frame bursts, BN=1. No group/PSN rollover in
+ * this bounded experiment. The installed group, keys and counters stay live.
+ * Never use a parked RQ01 sample to authorize or schedule a packet. */
+static struct {
+    uint32_t magic;
+    uint16_t status,origin;
+    uint64_t begin,end;
+    uint32_t generation,member,event,scheduled,window,base,offset,psn,target;
+    uint16_t starts,ends;
+} slots __asm__("hi3372_restart_slots") __attribute__((used));
+_Static_assert(sizeof(slots)==64 && FRAMES==300 && PERIOD_US==10000,"RS01 profile");
+
+static uint16_t next_slots(const restart_read *r,uint64_t gap)
+{
+    const member_counters *c=&r->counts;
+    const queue_read *q=&r->queue;
+    const uint16_t *e=c->events;
+    if(q->stage!=3 || q->psn || q->base<q->offset || q->base>=0x40000000u ||
+       c->route || c->insert_failed || e[2] || e[3] || e[4] || q->heads>e[0] ||
+       r->event>=0x40000000u || c->scheduled>=0x40000000u || c->window>=0x40000000u ||
+       e[1]>r->event || ((c->window+80u*e[1]-c->scheduled)&0x3fffffffu)>=80)return 0;
+    /* The first END after a statistics reset belongs to the preceding
+     * START. Do not advance twice when START is visible but END is not. */
+    unsigned reset=e[1]<r->event;
+    if(e[1]<reset)return 0;
+    unsigned paired=e[1]-reset;
+    if(e[0]-paired>1 || (unsigned)c->rx[1]+c->rx[3]+c->rx[4]!=paired)return 0;
+    uint32_t anchor=q->base-q->offset;
+    uint32_t unseen=r->event+(e[0]-paired);
+    if(q->target!=anchor+FRAMES-1 || unseen<anchor)return 0;
+    uint32_t elapsed=unseen-anchor;
+    /* Cross-check against this task's two absolute source origins. Allow
+     * one edge at each bracket, never turn the local clock into the anchor. */
+    uint64_t nominal=(uint64_t)elapsed*PERIOD_US;
+    if(elapsed<FRAMES-1 || elapsed>=UINT16_MAX-FRAMES ||
+       (gap>nominal ? gap-nominal : nominal-gap)>=2*PERIOD_US)return 0;
+    return (uint16_t)(elapsed+1);  /* Leave the first unseen START unused. */
+}
+
+static __attribute__((noinline)) bool bind_restart_slots(uint32_t gen,uint16_t conn,
+                                                        uint64_t base,uint16_t *origin)
+{
+    if(osal_in_interrupt() || slots.magic)return false;
+    slots.magic=0x31305352;slots.status=2;
+    slots.begin=hi3372_media_now_us();
+    slots.generation=gen;slots.member=stats.member;
+    if(!gen || conn!=1 || !current(gen,conn) || proof.set!=8 || proof.slot ||
+       proof.member!=0xa2 || stats.member!=proof.member || first_stats.member!=stats.member ||
+       stats.generation!=gen || stats.conn!=conn || stats.streaming!=BOTH ||
+       stats.generated || stats.accepted || first_stop_epoch!=3 || !first_stats.stopped ||
+       first_stats.generation!=gen || first_stats.conn!=conn || first_stats.accepted!=FRAMES ||
+       !first_stats.source_begin || base<=first_stats.source_begin || !lead.opened ||
+       base!=lead.due || slots.begin<lead.observed || base>UINT64_MAX-PERIOD_US)return false;
+    slots.status=3;
+    uint32_t m=BMIC_U32(0xfe74),g=BMIC_U32(0x10314);
+    restart_read a={0},b={0};
+    if(!install_owner(m,g))return false;
+    a.event=BMIC_U32(m+92);
+    queue_fields(m,g,first_stats.accepted,&a.queue);
+    member_read(m,&a.counts);
+    if(!install_owner(m,g))return false;
+    member_read(m,&b.counts);
+    queue_fields(m,g,first_stats.accepted,&b.queue);
+    b.event=BMIC_U32(m+92);
+    slots.event=a.event;slots.scheduled=a.counts.scheduled;slots.window=a.counts.window;
+    slots.base=a.queue.base;slots.offset=a.queue.offset;slots.psn=a.queue.psn;slots.target=a.queue.target;
+    slots.starts=a.counts.events[0];slots.ends=a.counts.events[1];
+    if(!install_owner(m,g) || memcmp(&a,&b,sizeof(a)) || !current(gen,conn))return false;
+    slots.status=4;
+    uint16_t psn=next_slots(&a,base-first_stats.source_begin);
+    if(!psn)return false;
+    slots.status=5;
+    slots.end=hi3372_media_now_us();
+    if(slots.end<=slots.begin || slots.end-slots.begin>=2000 || slots.end>=base+PERIOD_US)return false;
+    slots.status=6;
+    unsigned key=osal_irq_lock();
+    bool bound=media_live_locked(gen,conn) &&
+        hi3372_peer_media_slots_locked(gen,conn,proof.member,psn);
+    if(bound) {
+        slots.origin=psn;
+        *origin=psn;
+        slots.status=1;
+    }
+    osal_irq_restore(key);
+    return bound;
+}
+#endif
 #endif
 
 #ifdef HI3372_MEMBER_HISTORY

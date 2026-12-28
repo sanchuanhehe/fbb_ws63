@@ -6,7 +6,7 @@
 #include <string.h>
 
 enum { BOTH=3, MEMBER=0x12000, GROUP=0x14000 };
-static struct { uint32_t member,streaming,accepted; } stats;
+static struct { uint32_t member,streaming,accepted,generation,conn,generated; } stats;
 static struct { uint32_t set,slot,member; } proof;
 static uint16_t parent[38],child[38];
 static unsigned fault,reads,owners,event_reads,clock_us;
@@ -68,11 +68,45 @@ static uint64_t hi3372_media_now_us(void) { return ++clock_us; }
 #ifdef HI3372_RESTART_QUEUE
 static uint32_t first_stop_epoch;
 #endif
+#ifdef HI3372_RESTART_SLOTS
+enum { PERIOD_US=10000, FRAMES=300 };
+static struct { unsigned generation,conn,member,stopped,accepted; uint64_t source_begin; } first_stats;
+static struct { uint64_t due,observed;unsigned opened; } lead;
+static unsigned irq,commits;
+static unsigned osal_irq_lock(void) { assert(!irq);return ++irq; }
+static void osal_irq_restore(unsigned v) { assert(irq && irq==v);irq=0; }
+static bool media_live_locked(uint32_t g,uint16_t c) { assert(irq && g==9 && c==1);return fault!=30; }
+static bool hi3372_peer_media_slots_locked(uint32_t g,uint16_t c,uint16_t m,uint16_t b)
+{
+    assert(irq && g==9 && c==1 && m==0xa2 && b==360);
+    if(fault==31)return false;
+    ++commits;
+    return true;
+}
+#endif
 #if defined(HI3372_MEMBER_QUEUE) || defined(HI3372_RESTART_QUEUE)
 static unsigned total_reads,extra_reads,head_reads;
 static uint32_t observed(unsigned a,unsigned width)
 {
     ++total_reads;
+#ifdef HI3372_RESTART_SLOTS
+    if(first_stats.accepted && !stats.accepted) {
+        switch(a) {
+            case MEMBER+92: return 410;
+            case MEMBER+124: return 83240;
+            case MEMBER+148: return 82546;
+            case MEMBER+196: return 0x90008;
+            case MEMBER+204: return 0;
+            case MEMBER+152: return 0x30005;
+            case MEMBER+156: return 0;
+            case MEMBER+160: return 5;
+            case MEMBER+354: return 1;
+            case GROUP+71: return fault!=9;
+            case MEMBER+40: return 3;
+            case MEMBER+376:return 350;
+        }
+    }
+#endif
 #ifdef HI3372_RESTART_QUEUE
     if(fault==14 && a==GROUP+108 && owners==2)clock_us+=1999;
     if(first_stop_epoch && stats.accepted && fault!=5) {
@@ -299,6 +333,51 @@ static void test_restart_queue(void)
 }
 #endif
 
+#ifdef HI3372_RESTART_SLOTS
+static void test_restart_slots(void)
+{
+    restart_read a={.event=410,.counts={.scheduled=83240,.window=82546,.events={8,9},
+        .rx={5,3,0,0,5}},.queue={.stage=3,.base=54,.offset=3,.psn=0,.target=350}};
+    const unsigned gap=3590889;
+    assert(next_slots(&a,gap)==360);
+    /* E409 already started. An END from the previous statistics interval
+     * is counted, but its START is deliberately absent. */
+    a.event--;a.counts.events[1]--;a.counts.scheduled-=80;a.counts.rx[4]--;
+    assert(next_slots(&a,gap)==360);
+    restart_read b=a;
+    b.counts.window=(b.counts.window-83000u)&0x3fffffffu;
+    b.counts.scheduled-=83000u;
+    assert(next_slots(&b,gap)==360);
+    assert(next_slots(&a,3570001)==360 && !next_slots(&a,3570000));
+    assert(next_slots(&a,3609999)==360 && !next_slots(&a,3610000));
+#define BAD(field,val) do { b=a;b.field=(val);assert(!next_slots(&b,gap)); } while(0)
+    BAD(queue.target,351);BAD(queue.psn,1);BAD(queue.offset,55);BAD(queue.stage,2);
+    BAD(counts.events[0],9);BAD(counts.events[0],6);BAD(counts.events[1],0);
+    BAD(counts.events[2],1);BAD(counts.events[3],1);BAD(counts.events[4],1);
+    BAD(counts.rx[1],4);BAD(counts.route,1);BAD(counts.insert_failed,1);
+    BAD(counts.window,82600);BAD(queue.heads,9);BAD(event,0x40000000u);
+#undef BAD
+    b=a;b.event+=65235-360;
+    assert(next_slots(&b,652340000)==65235);
+    b.event++;assert(!next_slots(&b,652350000));
+    for(unsigned i=0;i<12;i++) {
+        const unsigned why[]={0,2,4,7,9,10,11,13,14,30,31,6};
+        reset(why[i]);commits=0;
+        memset(&slots,0,sizeof(slots));
+        stats.generation=9;stats.conn=1;stats.generated=0;
+        first_stats=(__typeof__(first_stats)){9,1,0xa2,1,300,1000000};
+        first_stop_epoch=3;
+        lead.due=lead.observed=clock_us=1000000+gap;lead.opened=1;
+        uint16_t origin=0;
+        bool bound=bind_restart_slots(9,1,lead.due,&origin);
+        assert(bound==(i==0) && commits==bound && !irq);
+        assert((slots.status==1)==bound && origin==(bound?360:0));
+        assert(!bind_restart_slots(9,1,lead.due,&origin) && commits==bound && !irq);
+    }
+    puts("RS01 task, single bind, elapsed and rollover boundaries passed");
+}
+#endif
+
 int main(void)
 {
     reset(0);
@@ -392,6 +471,9 @@ int main(void)
 #endif
 #ifdef HI3372_RESTART_QUEUE
     test_restart_queue();
+#endif
+#ifdef HI3372_RESTART_SLOTS
+    test_restart_slots();
 #endif
     puts("Local installation guard and bounded relation fixture passed");
 }

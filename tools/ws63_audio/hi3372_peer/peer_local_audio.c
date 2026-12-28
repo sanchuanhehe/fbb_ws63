@@ -10,6 +10,9 @@
 #include <stddef.h>
 #include <string.h>
 
+#if defined(HI3372_RESTART_SLOTS) && (HI3372_RESTART_SLOTS != 1 || HI3372_RESTART_QUEUE != 1)
+#error "RS01 needs the pinned retained-member task and queue observations"
+#endif
 #if defined(HI3372_CCM_SELECTOR) && (HI3372_CCM_SELECTOR != 1 || HI3372_MEMBER_AUTH != 1 || HI3372_MEMBER_QUEUE != 1)
 #error "CCM1 requires the authenticated G member queue"
 #endif
@@ -237,7 +240,9 @@ _Static_assert(sizeof(stats)==960 && offsetof(__typeof__(stats),before_start)==9
 static __typeof__(stats) first_stats __asm__("hi3372_first_media_record") __attribute__((used));
 static uint32_t first_stop_epoch;
 #define WINDOW_OFFSET (first_stop_epoch ? 4u : 0u)
+#ifndef HI3372_RESTART_SLOTS
 #define PSN_OFFSET (first_stop_epoch ? FRAMES : 0u)
+#endif
 #else
 #define WINDOW_OFFSET 0u
 #define PSN_OFFSET 0u
@@ -592,6 +597,15 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
     base=lead.due;
 #endif
     stats.source_begin=base;
+#ifdef HI3372_RESTART_SLOTS
+    uint16_t origin=0;
+    if(first_stop_epoch && !bind_restart_slots(gen,conn,base,&origin)) {
+        stats.source_end=hi3372_media_now_us();
+        return false;
+    }
+#else
+    uint16_t origin=PSN_OFFSET;
+#endif
     unsigned i=0;
     for(unsigned poll=0;poll<6000 && current(gen,conn);++poll) {
         uint64_t now=hi3372_media_now_us();
@@ -614,7 +628,7 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
             stats.last_generated=generated;
             if(generated-base>=i*PERIOD_US) { ++stats.expired;continue; }
             struct hi3372_pcm_tx_receipt ack=hi3372_pcm_media_submit(&r,gen,current(gen,conn),
-                tx,(uint16_t)(PSN_OFFSET+index),endpoint.tx,PCM_SIZE);
+                tx,(uint16_t)(origin+index),endpoint.tx,PCM_SIZE);
             if(ack.accepted) {
                 ++stats.accepted;
                 (void)mark(stats.tx,index);

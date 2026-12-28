@@ -118,7 +118,9 @@ def checked_owner_route(read, symbols):
 
 def check(elf, tools, paths=False, media=False, start_response=False, native_media=False, first_tx=False,
           fault_group=False, tx_handoff=False, tx_dispatch=False, retire_host_drop=False, media_restart=False,
-          restart_queue=False):
+          restart_queue=False, restart_slots=False):
+    if restart_slots and not restart_queue:
+        raise ValueError("restart slots require the retained queue audit")
     if restart_queue and not media_restart:
         raise ValueError("queue observations require the retained member audit")
     if media_restart and not retire_host_drop:
@@ -142,6 +144,8 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
     symbols = {parts[2]: int(parts[0], 16)
                for row in read("llvm-nm", "--defined-only").splitlines()
                if len(parts := row.split()) == 3}
+    if restart_slots != ("hi3372_restart_slots" in symbols):
+        raise ValueError("restart slots profile and linked witness disagree")
     rows = []
     for kind, expected in (("icb", "__wrap_hci_tl_gle_recv_icb_data_proc"),
                            ("imb", "hci_tl_gle_recv_imb_data_proc")):
@@ -238,6 +242,11 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                     edges["channel_method"] = ("hi3372_control_media_restart_locked",)
                     if restart_queue:
                         expected_records.append(("hi3372_restart_queue",648))
+                        if restart_slots:
+                            expected_records.append(("hi3372_restart_slots",64))
+                            edges["hi3372_local_duplex"] += ("bind_restart_slots",)
+                            edges["bind_restart_slots"] = ("queue_fields", "hi3372_peer_media_slots_locked")
+                            edges["hi3372_peer_media_slots_locked"] = ("hi3372_peer_media_drained_locked",)
                         edges["hi3372_local_duplex"] += ("restart_idle",)
                         edges["restart_idle"] = ("queue_fields",)
                         edges["hi3372_control_media_restart_locked"] = ("reverse_reply_locked",)
@@ -327,10 +336,12 @@ if __name__ == "__main__":
     parser.add_argument("--tx-dispatch", action="store_true", help="verify both pre-A4 FSM callbacks")
     parser.add_argument("--media-restart", action="store_true", help="check the retained-member edges and v2 ledgers")
     parser.add_argument("--restart-queue", action="store_true", help="verify the RQ01 task sampler and second reverse reply gate")
+    parser.add_argument("--restart-slots", action="store_true", help="verify the second START slot witness")
     parser.add_argument("--retire-host-drop", action="store_true", help="check local cancellation owner and credit fence")
     parser.add_argument("--fault-group", action="store_true", help="require the fault retirement owner and guard calls")
     parser.add_argument("--start-response", action="store_true", help="also require the SSF START response path")
     args = parser.parse_args()
     print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response,
                            args.native_media, args.first_tx, args.fault_group, args.tx_handoff,
-                           args.tx_dispatch, args.retire_host_drop, args.media_restart, args.restart_queue), indent=2))
+                           args.tx_dispatch, args.retire_host_drop, args.media_restart, args.restart_queue,
+                           args.restart_slots), indent=2))

@@ -25,6 +25,19 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _restart_slot_profile(signed):
+    # The partition bounds are a build check only. The old release and its
+    # approved erase/readback window must never expand as a side effect.
+    from flash_span import PARTITION_SIZE, PRODUCT_VERSION, SECTOR, START, signed_image
+    if not 0 < len(signed) <= PARTITION_SIZE:
+        raise ValueError("restart slots exceed the FangGe ACPU partition")
+    signed_image(signed, False, PRODUCT_VERSION)
+    sectors = (len(signed)+SECTOR-1)//SECTOR
+    return dict(version=1, bytes=64, window=2, psn_base="runtime", diagnostic_only=True,
+                partition_start=START, partition_bytes=PARTITION_SIZE, signed_bytes=len(signed),
+                sector_bytes=SECTOR, sectors=sectors, tail_bytes=sectors*SECTOR-len(signed))
+
+
 def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, discover=False,
           capabilities=False, configure=False, publish_source=False, configure_sink=False, native_parent=False,
           native_group=False, native_controller_group=False, native_fixed_group=False, native_open_control=False,
@@ -35,7 +48,10 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
           retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
           member_history=False, member_queue=False, member_auth=False, ccm_selector=False,
-          parent_protection=None, member_events=False, media_restart=False, restart_queue=False):
+          parent_protection=None, member_events=False, media_restart=False, restart_queue=False,
+          restart_slots=False):
+    if restart_slots and not restart_queue:
+        raise ValueError("restart slots require the observed restart queue profile")
     if restart_queue and not (media_restart and member_remote_features and check_group_install
                               and tx_dispatch and rx_lead and retire_host_drop):
         raise ValueError("restart queue requires the retained, observed G member and guarded retirement")
@@ -358,6 +374,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                     restart = "#define HI3372_MEDIA_RESTART 1\n" if media_restart else ""
                     if restart_queue and name == "peer_local_audio":
                         restart += "#define HI3372_RESTART_QUEUE 1\n"
+                    if restart_slots and name in ("peer_local_audio", "peer_iso_group"):
+                        restart += "#define HI3372_RESTART_SLOTS 1\n"
                     src.write_text("#define HI3372_NATIVE_MEDIA 1\n" + lead + restart + src.read_text())
                 if check_group_install:
                     shutil.copyfile(HERE / "peer_install_check.h", main / "peer_install_check.h")
@@ -407,7 +425,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
                  peer_control, native_media, rx_lead, tx_dispatch, retire_host_drop, check_group_install, member_clock,
                  member_remote_features, member_history, member_queue, member_auth, ccm_selector, parent_protection,
-                 member_events, media_restart, restart_queue)
+                 member_events, media_restart, restart_queue, restart_slots)
 
 
 def compile_in(main):
@@ -446,7 +464,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
              retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
              member_history=False, member_queue=False, member_auth=False, ccm_selector=False, parent_protection=None,
-             member_events=False, media_restart=False, restart_queue=False):
+             member_events=False, media_restart=False, restart_queue=False, restart_slots=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -462,7 +480,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                                 str(llvm), "--native-media", "--first-tx", "--fault-group",
                                 "--tx-handoff", "--tx-dispatch"] + (["--retire-host-drop"] if retire_host_drop else [])
                                + (["--media-restart"] if media_restart else [])
-                               + (["--restart-queue"] if restart_queue else []),
+                               + (["--restart-queue"] if restart_queue else [])
+                               + (["--restart-slots"] if restart_slots else []),
                                stdout=link,check=True)
         except subprocess.CalledProcessError:
             # The temporary SDK disappears on exit. Preserve the rejected
@@ -483,6 +502,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
     raw = (built / "application.bin").read_bytes()
     if len(signed) < 768 + len(raw) or signed[768:768+len(raw)] != raw:
         raise ValueError("signed ACPU body disagrees with the candidate")
+    if restart_slots:
+        slot_profile = _restart_slot_profile(signed)
     if publish_source:
         mapping = (built / "application.map").read_text()
         symbols = ["hi3372_source_identity_start", "hi3372_source_identity_record", "hi3372_source_identity_wait"]
@@ -522,6 +543,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                                 "hi3372_peer_media_restart_locked", "hi3372_local_rearm"))
                 if restart_queue:
                     symbols.append("hi3372_restart_queue")
+                    if restart_slots:
+                        symbols.append("hi3372_restart_slots")
         if configure_sink:
             symbols.extend(("hi3372_configure_sink", "hi3372_pcm_sink_config_record"))
         if native_parent:
@@ -612,6 +635,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         sources.append(HERE / "peer_member_events.h")
     if member_clock:
         sources.append(HERE / "peer_media_rate.h")
+    if restart_slots:
+        sources.extend((HERE / "sdu/check_link.py", HERE / "flash_span.py", HERE / "fota.py"))
     copied = stage / "application/melody/demo_bmic_rx/main"
     manifest = {"target": "demo_bmic_rx", "command": cmd, "sdk": {
         str(f.relative_to(stage)): sha(f) for f in files}, "output": {
@@ -667,6 +692,10 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                         manifest["restart_queue"] = {"version": 1, "bytes": 648, "windows": 2,
                                                      "accepted": [1, 9], "min_slack_us": 2000,
                                                      "diagnostic_only": True}
+                    if restart_slots:
+                        # No constant or historical second-window transport PSN.
+                        manifest["media_restart"].update(version=2, tx_psn_base=[0, None])
+                        manifest["restart_slots"] = slot_profile
                 manifest["tx_first_order"] = {"version": 1, "bytes": 76, "diagnostic_only": True,
                                               "a4_entries": 2, "member_returns": 1}
                 if retire_host_drop:
@@ -789,6 +818,8 @@ if __name__ == "__main__":
                    help="two 300-frame windows, one retained protected member, terminal RELEASE once")
     p.add_argument("--restart-queue", action="store_true",
                    help="record only four idle-time queue observations over two retained starts")
+    p.add_argument("--restart-slots", action="store_true",
+                   help="diagnostic only: separate second START transport PSN from the PCM ramp index")
     p.add_argument("--native-media", action="store_true",
                    help="one authenticated dual START, 300 x 320B at 10ms, STOP and RELEASE")
     p.add_argument("--rx-lead", action="store_true",
@@ -824,4 +855,4 @@ if __name__ == "__main__":
           a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media, a.rx_lead,
           a.tx_dispatch, a.retire_host_drop, a.check_group_install, a.member_clock, a.member_remote_features,
           a.member_history, a.member_queue, a.member_auth, a.ccm_selector, a.parent_protection, a.member_events,
-          a.media_restart, a.restart_queue)
+          a.media_restart, a.restart_queue, a.restart_slots)

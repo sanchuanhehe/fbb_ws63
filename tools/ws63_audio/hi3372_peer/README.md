@@ -4692,3 +4692,17 @@ joint.json。需要原开发树中的冻结原件。测试使用
 头文件和本工程代码，生成 ASan/UBSan 主机二进制、位图回执及 JSON。
 `slots-*-terminal.bin` 使用真实传输 PSN，不能用 300 固定偏移解码。
 无实板操作。
+
+#### RS01 同一成员二次 START
+
+在仓根运行 `CC=/usr/bin/clang bash tools/ws63_audio/hi3372_peer/check_peer_control.sh <新目录>`
+及 `python3 -B -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_restart_slots_build.py`。
+后者用封存 RQ01 的 SDK 产物作夹具，缺件明确跳过。前者用 ASan/UBSan 核对
+双读、统计区间翻转、时钟回绕、序号边界与旧成员拒绝。均不访问设备。
+
+`bash tools/ws63_audio/hi3372_peer/build_restart_slots.sh <新输出目录> [提交]`
+需要 git、tar、Python 3、已有 ../hi3372/headset SDK 及其编译签名环境。固定 RQ01
+基底加指定提交（默认 HEAD）的有限覆盖，打印清单，输出签名应用、ELF、map、
+dispatch-link.json 和 manifest.json。--restart-slots 默认关闭，第二段
+tx_psn_base 为 null，只有实际绑定见证与同次记录才提供 B。此命令不接触板子，
+分区检查本身不给出扩大擦写范围的许可。
