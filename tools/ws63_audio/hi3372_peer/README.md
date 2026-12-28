@@ -4913,3 +4913,19 @@ ELF、map、镜像、哈希和二次链接核验。两者均不烧录、不打�
 T 原像未变、串口及探针独占后执行，会 nRESET、串口烧录 411 页、监听和全 412 页复读。
 `check` 只复核安装回执。无自动重试或自动回写，输出在 artifacts/ws63-audio 下
 hi3372-ft2-p0-309-install-20261228。TURN 的未注销监听单列，不继承会话。
+
+`ft2_p0_window.py` 只用于同一预先指定的 G 方格／T 309 窗口，无 IQ、无自动重试。
+使用 `"$V" -IB "$F/ft2_p0_window.py" <阶段>`，每次单独执行。需要独占两块板和
+既有 HSLink、J-Link、两路串口、stock P2 下载工具、OpenOCD 及 tclsh。
+静态复核 `static`，在 T 维护完成后用 `contract` 检查应用、SDK、保护和配置。
+`freeze` 仅创建新计划、Tcl 和散列清单。`check` 与 `before-g` 离线重放。
+`install-g` 会引导方格下载器、整读前像、仅更新应用、整读核验和启动。
+`installed` 只重放回执。`idle` 短暂停核读 G 启动记录并恢复，`ready` 离线重验。
+`window` 会按标记复位和启动两端、记录两路 UART 并消耗唯一机会。
+`retired` 在两端退出、连接边界齐全且 T 静止时才短暂停核读 G 的 52 个对象。
+任一步失败保留原始目录并停止，不能复用故障读或再启动。
+
+`review` 用 `ft2_p0_media.review(fetch,raw)` 读取本轮 52 个对象与 T 复位边界后的
+原始 UART。输出区分本地配置、原生身份、生命周期、内容、消费、资源和未知项。
+`ft2_p0_group` 独立报告 G 命令、成员与本地路径。原始窗口在 artifacts/ws63-audio/
+hi3372-ft2-p0-20261228，同级 setup、g-install、309-install、result 分存绑定和分析。
