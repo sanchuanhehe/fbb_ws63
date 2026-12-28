@@ -12,6 +12,7 @@
 _Static_assert(WS63_TX_STORAGE_ALIGNMENT==4u,"RF trial requires the existing aligned path");
 #include "ws63_rf_receipt.h"
 #include "ws63_rf_engine_private.h"
+#include "ws63_rf_public_long_private.h"
 
 static ws63_rf_receipts rf;
 static uint32_t rf_checked,rf_selected,rf_unchanged,rf_late;
@@ -67,9 +68,14 @@ int ws63_rf_proof_boot(void)
     rf_started=1;
     uint32_t status=rf_measure(1);
     rf_wipe(&rf_work,sizeof(rf_work));
-    rf_ready=(uint8_t)(status==RF_PUBLIC_OK);
     osal_printk("[AUDIOCTRL] RF_KAT version=1 status=%u passed=%u scope=public-Annex-F-AES irq=0\r\n",
-        (unsigned)status,rf_ready);
+        (unsigned)status,(unsigned)(status==RF_PUBLIC_OK));
+    if(status!=RF_PUBLIC_OK)return 0;
+    rf_public_check c=rf_public_long();
+    rf_ready=(uint8_t)rf_public_passed(&c);
+    osal_printk("[AUDIOCTRL] RF_MEDIA_KAT version=1 status=%u body=%u tag=%u body_sha=%u frame_sha=%u cleared=%u passed=%u irq=0\r\n",
+        (unsigned)c.status,(unsigned)c.body,(unsigned)c.tag,(unsigned)c.body_sha,
+        (unsigned)c.frame_sha,(unsigned)c.cleared,(unsigned)rf_ready);
     return rf_ready;
 }
 

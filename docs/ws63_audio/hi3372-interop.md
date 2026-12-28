@@ -12013,3 +12013,22 @@ F=tools/ws63_audio/hi3372_peer
 python3 -B "$F/media_observe.py" decode artifacts/ws63-audio/hi3372-media-receipt-20261217
 python3 -B "$F/media_stages_exit.py" verify --receipt
 ```
+
+### 2026-12-28 309 启动时独立核验 320 B 公开帧
+
+短向量只有 21 B 摘要，无法代表完整的 320 B 及 324 B 分块输入。将
+55ce51b81 的固定合成票 32 主机夹具原样提到私有头。其 160 个 LE16 样本
+是 0x9362 至 0x9401，使用附录 F 公开材料和不同的公开测试输入。该长向量
+是工程夹具。它不属于标准附录的原始示例，也不取自现场连接。
+仅在 --vendor-receipt 的无父链启动时，短向量成功后复用原 rf_measure(0)，
+分别检查 320 B 正文、4 B 标签、正文与整帧两个 SHA-256 及固定工作区清零。
+判据要求 status=0、四个比较和 cleared 全部为 1。任一失败禁止开始业务。
+不改变 radio 初始化或运行中的计数、配置和比较次数。仅保留非敏感状态。
+
+主机 GCC 全组 1890/1890 及独立 GCC、Clang ASan/UBSan 夹具通过。
+夹具新增 15 个 API 失败、8 个清理失败、4 个输出不符和擦除判据。
+SDK 调用由固定公开响应替身提供。外部 AESCCM 独立复算与原夹具一致。
+命令为 python3 -B tools/ws63_audio/test_host.py 新目录名 --temporary-build
+及 ctest -R isolated_rf_receipt_public_vectors。见 artifacts/ws63-audio/
+hi3372-public-long-host-20261228、hi3372-public-long-setup-20261228 下的
+test-gcc.log、test-clang.log、vector-input-check.log。309 实板结果另记。
