@@ -4017,3 +4017,16 @@ setup/observe.sh。脚本会复位两端、正常建链并被动采样，不刷�
 默认输出严格的首位置判据，缺证返回 1。加 `--counts` 只输出主格
 CRC 视图、轨限和位置统计，成功退出只表示统计完成。两种用法均不
 访问板子或仪器，不生成对比请求。NumPy 与早期双路脚本共用。
+
+### bmic 安装输入的离线核对
+
+仓库根目录、Python 3、配套 Hi3372 SDK BiSheng llvm-objdump，
+依赖已封存的 IOB setter、SELECT、MEMBER_EVENTS、309 ROM、AC2_ORDER
+实装回读以及公开 DTS 表示报告。仅读程序字节、普通状态和固定位置标签，
+不连接设备、不更改设置。默认在标准输出给出位置和核对范围。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+python3 -B tools/ws63_audio/hi3372_peer/bmic_input.py
+python3 -B -m unittest test_bmic_input test_audit_iob_install test_ccm_selector_g test_ccm_selector_follower
+```
