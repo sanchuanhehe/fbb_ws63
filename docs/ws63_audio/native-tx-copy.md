@@ -3531,3 +3531,26 @@ artifacts/ws63-audio/。签名应用和补 FF 至 [0x230000,0x3e6000) 的整区 
   接收偏差、内容、消费、补零与额度原判据。无 RF，不访问方格和 309。
   只在 DUE 旧签名、整区、重复末页、历史、静止和恢复包均核实后写入上述应用区。
   身份或资源不符即停止，零重试。单轮不支持单因素归因，不证明 AUTO 或长期性能。
+
+#### PAIRS 板前停止，未烧录、未启动
+
+冻结 941773b3f。实际 G305 设备 7-1.4、串口 7-1.1，T301 为 7-1.3、
+7-1.2。原守卫在 G 的 before-quiet 核验后以 changed retired fields 退出。
+未在 T 请求停核。G 抽查镜像一致，已恢复运行，静止项合格，但与 DUE 退出时
+的 60 项有 9 项变化。worker_serial、allocated、deleted、freed 均从 1 到 0，
+source_owner_lease、endpoint_source_lease 从 2 到 0，source_account_owner、
+parent、generation 从 1、1、2 到 0。与 DUE 原配对前 admit 和 ready 各 60 个值及
+布局相同，不能借此声称本次已经观测到一次完整启动。保留失败，零重跑。
+relay-pairs-window-20261228/ 的 build/prepare.log、board/before-quiet/23121305/，
+清单 6fae8d6d718e9b0a1e44ff8bdd9d5bebc85bcf4e7605241565636172ddbac3f2。
+
+独立 AP1 只读复核记录位于 relay-pairs-post-guard-ap1-20261228/，
+清单 b991798edbb8fffb9528ea0381cbb136c4e4a5467e7a3e2ba5a5212d6dc8ec46。
+保留每端命令、完整数据和 read.json。两端运行中，分区、原 DUE 应用
+1794048 B 和重复读末页均相同。0x400000a0 前后实读 G 0x1a、T 0x18，
+上轮结束两端皆 0x18。reboot_porting.c:93 将新增 0x02 定义为 SYS_SOFT_RST_HIS。
+未调用会清位的 getter。没有归因复位时间、来源或次数，不假设发现已停止。
+
+已封存的窗口不再启动。下一阶段需独立取得新启动、两端发现退场、资源和
+原镜像证据后另建基线。源时长、回调和消费在此轮均未测，不把预检失败写成
+无线丢帧。无方格、309 及 E310 操作。
