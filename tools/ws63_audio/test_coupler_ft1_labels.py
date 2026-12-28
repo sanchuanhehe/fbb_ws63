@@ -1,13 +1,33 @@
 """Synthetic local ordering and public ADC alignment only. No device or capture required."""
 from copy import deepcopy
+import json
 import struct
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import coupler_ft1_labels as lab
+import coupler_ft1_order as order
+from test_coupler_ft1_first import fixture
 
 
 class Labels(unittest.TestCase):
+    def test_public_counts_keep_adjacent_slots_and_channel_duplicates(self):
+        def row(ch,s,f=2440):
+            return dict(channel=ch,start=s,centre_mhz=f,status='crc24',reserved=False,
+                        empty=False,length=324,crc24=dict(installed=True),rail_words=ch==1)
+        views=[row(2,9),row(1,10),row(1,15),row(2,15),row(1,16,2442),
+               dict(row(1,17),status='empty_control',empty=True)]
+        with patch.object(order.receipt,'selected_rows') as selection:
+            result=order.grid_counts(views)
+            selection.assert_not_called()
+        self.assertEqual(result['exact_positions'],4)
+        self.assertEqual(result['dual_positions'],1)
+        self.assertEqual(result['adjacent'],[(9,10,2440)])
+        self.assertEqual(result['rx1']['rail_views'],3)
+        self.assertEqual(result['rx2']['crc_views'],2)
+        self.assertNotIn('observation_ok',result)
+
     def test_protected_window_only(self):
         p = dict(ws63_deployment=lab.NAME, media_stages_version=5, vendor_rx_label_version=1,
                  vendor_receipt_version=1, vendor_receipt_long_version=1,
@@ -213,3 +233,94 @@ class MemberEvents(unittest.TestCase):
         self.assertIsNone(lab.opportunity_counts(dict(slots=[]),table,{},owner)['by_conditional_role'])
         peer['early_owner']['bound'] = False
         self.assertEqual(lab.public_owner(peer)['intervals'],[])
+
+
+class Ac2Order(unittest.TestCase):
+    def test_independent_pins_before_access(self):
+        for p,s in ((None,None),('a'*64,None),(None,'b'*64),('a'*64,'a'*64),
+                    ('a'*64,lab.MEMBER_SEAL),(lab.PLAN,'b'*64),('a'*64,'x'*64)):
+            with patch.object(order,'ORDER_PLAN',p),patch.object(order,'ORDER_SEAL',s), \
+                    patch.object(order.receipt,'regular') as opened,patch.object(lab.stage,'operation') as operation:
+                self.assertEqual(order.review(),dict(observation_ok=False,reason='seal'))
+                opened.assert_not_called()
+                operation.assert_not_called()
+
+    def test_plan_and_standalone_installation(self):
+        t = SimpleNamespace(signed='d1ebba3f'+'a'*56,version=7,full='b'*64,package='c'*64,elf='d'*64)
+        pin = 'e'*64
+        p = dict(fixture()['plan'],media_stages_version=7,ws63_deployment=order.INSTALL,
+                 hi3372_original_deployment=lab.MEMBER_NAME,prior_window=lab.MEMBER_NAME,
+                 ws63_signed=t.signed,ws63_elf=t.elf,ws63_package=t.package,readback_309_expected=t.full,
+                 prior_t_verified=pin,rf_selection_sha256=lab.ft.sha(lab.receipt.regular(order.first.__file__)))
+        order._plan(p,t)
+        for change in (dict(media_stages_version=6),dict(vendor_receipt_ac2_order_version=True),
+                       dict(prior_window=lab.NAME),dict(ws63_deployment=order.first.TRIAL),
+                       dict(ws63_signed='d'*64),dict(rf_selection_sha256='e'*64)):
+            with self.assertRaises(ValueError):
+                order._plan(p|change,t)
+        a = SimpleNamespace(root=lab.stage.TRIAL.parent/order.first.TRIAL)
+        actual = dict(trial=order.INSTALL,original_309_deployment=order.INSTALL,serial='23121309',
+                      scope=[0x230000,0x3c8000],bytes_read=0x198000,sha256_read=t.full,whole_range_matches=True,
+                      same_signed_image=True,erased_pad=True,cpu_running_before_and_after=True,openocd_exit=0)
+        installed = dict(t_result_sha256=pin,t_signed_sha256=t.signed,t_flash_sha256=t.full)
+        obs = dict(image=t.signed,package_sha256=t.package,readback_sha256=t.full)
+        with patch.object(lab.stage,'t_install',return_value=installed) as verify, \
+                patch.object(lab.receipt,'regular') as file,patch.object(lab.ft,'sha',return_value=pin):
+            file.return_value.stat.return_value.st_nlink = 1
+            file.return_value.read_bytes.return_value = json.dumps(actual).encode()
+            order._installed(a,p,obs)
+            verify.assert_called_once_with(a.root)
+            file.assert_called_once_with(lab.stage.TRIAL.parent/order.INSTALL/'readback309/result.json')
+            for change in (dict(trial=order.first.TRIAL),dict(whole_range_matches=False),dict(bytes_read=1)):
+                file.return_value.read_bytes.return_value = json.dumps(actual|change).encode()
+                with self.assertRaises(ValueError):
+                    order._installed(a,p,obs)
+
+    def test_all_three_public_checks(self):
+        short = b'[AUDIOCTRL] RF_KAT version=1 status=3855 passed=1 scope=public-Annex-F-AES irq=0'
+        long = b'[AUDIOCTRL] RF_MEDIA_KAT version=1 status=0 body=1 tag=1 body_sha=1 frame_sha=1 cleared=1 passed=1 irq=0'
+        def raw(*rows):
+            return b'\r\n'.join((*rows,lab.stage.t.BOOT))
+        order._kats(raw(short,order.IMPORT,long))
+        for data in (raw(short,long),raw(short,order.IMPORT,order.IMPORT,long),
+                     raw(short,long,order.IMPORT),raw(short,order.IMPORT.replace(b'ac2=1',b'ac2=0'),long)):
+            with self.assertRaises(ValueError):
+                order._kats(data)
+
+    def test_single_physical_check_and_no_export(self):
+        for failure in ('','timing','dual','schedule'):
+            context = fixture()
+            groups,controls = context.pop('rows'),context.pop('empty')
+            ref = context['proof']
+            context['proof'] = {k:ref[k] for k in ('trial','plan_sha256','sealed','public_kats','retired',
+                'authenticated','receiver_verified','restored','scans','rate_hz','check_time')}
+            groups[0]['views'][0]['opaque_sha256'] = 'deliberately excluded'
+            if failure=='timing':
+                context['proof']['check_time'] = []
+            if failure=='schedule':
+                controls.pop(4)
+            def check_view(iq,v,ident,*,control):
+                if not control:
+                    self.assertEqual(v['start'],13035831)
+                    return [int(failure=='dual' and iq==2)],None
+            def verify(**data):
+                self.assertNotIn('opaque_sha256',str(data['rows']))
+                return select(**data)
+            select = order.first.select
+            with patch.object(lab.ft,'dual_scan',return_value=controls) as scan, \
+                    patch.object(lab.receipt,'selected_rows',return_value=groups) as positions, \
+                    patch.object(lab.receipt,'check_view',side_effect=check_view) as checked, \
+                    patch.object(lab.media,'following_window',return_value=ref['rx1']) as following, \
+                    patch.object(order.first,'select',side_effect=verify), \
+                    patch.object(lab.receipt,'_hashes',side_effect=AssertionError):
+                result = order._primary({1:1,2:2},dict(sync=0),context)
+                scan.assert_called_once_with({1:1,2:2},dict(sync=0),2)
+                positions.assert_called_once()
+                count = 0 if failure=='schedule' else 2
+                self.assertEqual(following.call_count,count)
+                self.assertEqual(checked.call_count,len(controls)+count)
+            if failure:
+                self.assertEqual(result,dict(observation_ok=False,reason=failure))
+            else:
+                self.assertEqual(result,dict(observation_ok=True,conditional_event=17,ticket=4,
+                                 digital_mhz=2436,empty_control_scan=13009935,scan=13035831))

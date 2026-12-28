@@ -4011,3 +4011,9 @@ setup/observe.sh。脚本会复位两端、正常建链并被动采样，不刷�
 后四个 media_observe.py 子命令均取同一固定 trial 目录。
 `hi3372-ac2-order-20261228` 保存设备原件，`-setup-` 和 `-result-` 目录
 分别保存准备记录和解码。失败不重入。不得复用之前窗口的计划或设备状态。
+
+从仓库根按上述 PYTHONPATH，设置 OPENBLAS_NUM_THREADS=1。
+`python3 -B tools/ws63_audio/coupler_ft1_order.py` 仅读取封存的 v7 原件，
+默认输出严格的首位置判据，缺证返回 1。加 `--counts` 只输出主格
+CRC 视图、轨限和位置统计，成功退出只表示统计完成。两种用法均不
+访问板子或仪器，不生成对比请求。NumPy 与早期双路脚本共用。

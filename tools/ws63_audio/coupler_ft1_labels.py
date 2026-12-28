@@ -45,6 +45,10 @@ class LabelArchive(media.Archive):
             require(self.root == stage.TRIAL.parent/NAME and self.root.resolve() == self.root and
                     stage.profile(self.root) is stage.stock.RX_LABELLED, 'different RX_LABEL window')
         self.guard = self.ac2 = True
+        self.verify_seal(206 if member_events else 193)
+
+    def verify_seal(self, expected_count):
+        """Verify a caller-pinned seal and every indexed file before the stage decoder runs."""
         manifest = receipt.regular(self.root/'SHA256SUMS')
         require(ft.sha(manifest) == self.seal and manifest.stat().st_nlink == 1, 'unsealed observation')
         self.checked, self.index = set(), {}
@@ -54,7 +58,8 @@ class LabelArchive(media.Archive):
                     and name[2:] not in self.index and media.cdc.HASH.fullmatch(digest),
                     'invalid entry')
             self.index[name[2:]] = digest
-        require(len(self.index)==(206 if member_events else 193) and self.index.get('plan.json')==self.plan_sha,
+        require((expected_count is None or len(self.index)==expected_count) and
+                self.index.get('plan.json')==self.plan_sha,
                 'different observation plan')
         # The operator decode reopens raw records. Verify its entire sealed tree first.
         for name in self.index:
@@ -181,9 +186,14 @@ def member_anchors(a, p, pair, raw, obs):
     fields(obs,image=p['ws63_signed'],package_sha256=p['ws63_package'],readback_sha256=p['readback_309_expected'])
     a.file('flash3372/before.bin',stage.FULL)
     a.file('flash3372/after.bin',p['fangge_after'])
+    return peer_anchors(a,p,pair,raw,obs,a.index['readback309/result.json'])
+
+
+def peer_anchors(a,p,pair,raw,obs,t_receipt):
+    """Bind the common G image, both snapshots and a verified T installation."""
     for prefix, phase in ((media.IDLE,'idle'),(media.G,'retired')):
         snapshot = a.row(prefix+'result.json')
-        fields(snapshot,trial=MEMBER_NAME,plan_sha256=MEMBER_PLAN,stage=phase,confirmed=True,
+        fields(snapshot,trial=a.root.name,plan_sha256=a.plan_sha,stage=phase,confirmed=True,
                snapshot_exit=0,snapshot_verified=True,signed=MEMBER_SIGNED,serial=stage.g.PROBE,
                flash_sha256=p['fangge_after'],hi3372_signed_sha256=MEMBER_SIGNED,hi3372_elf_sha256=p['elf'])
         for core, digest in (('acpu',MEMBER_ACPU_CODE),('bt',receipt.CODE['bt'])):
@@ -199,7 +209,7 @@ def member_anchors(a, p, pair, raw, obs):
     fields(g,g_phase='disconnected',t_quiet='connected_then_disconnected',g_parent_down=True,
            same_boot_reuse=False,boot_exit=0,marker=marker,idle_sha256=a.index[media.IDLE+'result.json'],
            t_signed_sha256=p['ws63_signed'],t_flash_sha256=p['readback_309_expected'],
-           t_result_sha256=a.index['readback309/result.json'],t_window_sha256=a.index[media.T+'result.json'])
+           t_result_sha256=t_receipt,t_window_sha256=a.index[media.T+'result.json'])
     cleared = [s for s in raw.splitlines() if s.startswith(b'[AUDIOCTRL] PARENT_MATERIAL_RETIRED generation=1 ')]
     require(stage.quiet_t(raw)==g['t_quiet'] and len(cleared)==1 and
             cleared[0].endswith(b' cleared=1 scope=private-copy-only irq=0'), 'not retired')
