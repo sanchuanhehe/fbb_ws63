@@ -40,3 +40,26 @@ capture-before 后跟独立核准的计划摘要，只用原 OpenOCD 经 AP1 读
 verify-before 可离线复核。仅在前置一致且另有真实停扫记录时才考虑
 plan-after、capture-after 和 verify-after。冲突返回 3 并保留现场。
 不发 UART、不复位、不停核、不烧录。观察成功不授予写入许可。
+
+## 旧 DUE G305 的停扫回执
+
+仅限旧 23121305 的故障发现现场。依赖 Linux x86_64、Python 3、fuser、
+已审核的 discovery.py 前样及原设备映射。根目录离线运行如下。
+
+```sh
+p=tools/ws63_audio/relay_idle
+python3 -B -m unittest discover -s "$p"
+python3 -I -B "$p/stopscan.py" plan
+python3 -I -B "$p/stopscan.py" verify
+python3 -I -B "$p/stopscan.py" pair
+```
+
+只有 `send-once <已审核的计划摘要>` 实际打开 G 的 UART0。它不会复位、烧录、
+启动 OpenOCD 或发送探测命令。端口锁、前后设备占用、115200 8N1 读回、
+一秒安静期均满足后，单次写入 AT+SLESTOPSCAN 加 CR，收三秒并恢复原终端参数。
+不主动设置 DTR、RTS，驱动开关端口的自动控制线行为另看实际接线。
+只在上述设备的原有实验授权与排他窗口内使用。任何失败或短写保留原件，不重送。
+材料在 artifacts/ws63-audio/relay-due-g305-stopscan-20261228/。
+verify 仅复算串口过程。pair 需另行完成发现后样，核对同一启动、调度、UART 计数、
+命令分发、管理器及应用回调。非独立 OK 仍返回 3。旧 stage 99 故障、
+watch 归还、正常退出、设备恢复及新实验准入分别判定。
