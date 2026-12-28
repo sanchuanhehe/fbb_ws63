@@ -4810,3 +4810,14 @@ hi3372-turn-20261228、hi3372-turn-setup-20261228（预先建立 setup）。
   缺帧、截断或错位时分别保留原始 UART、旧账本及新证据失败，
   不据此替其他层判定成败。按任务上下文运行，不连接 RF。
 * 主机回归使用 `PYTHONPATH=tools/ws63_audio/hi3372_peer:tools/ws63_audio:tools/iso_probe python3 -B -m unittest test_turn_window test_restart_turn test_restart_slots_ledger`。
+
+### TURN 故障后保全
+
+仅适用于 TURN 已封存的 309 双启动后异常。先核对结果目录
+`fault-before-retired.sha256`（首次故障后、方格 AP0 读取前的完整文件清单）。
+`python3 -IB tools/ws63_audio/hi3372_peer/turn_fault.py check` 和
+`eligible` 只读验证原始双启动、旧成员清退、故障位置、方格正常断开与捕获结束。
+`snapshot` 在核对全部条件后使用冻结的 Tcl 对方格短暂停核读取一次、恢复运行，
+不复位、不烧录、不访问 309。命令消耗该次读证机会。`review` 只读复核输出的
+50 个对象及收据。即使取证成功也保留 failed_window，不能把快照当正常退出、
+设备复用许可或 PCM 通过。依赖同上，主机回归增加 test_turn_fault。
