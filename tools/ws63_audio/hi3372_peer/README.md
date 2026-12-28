@@ -3952,3 +3952,14 @@ T 退出证据，也会短暂停核和释放。`member_window.py ready`
 离线验证现场回执。`observe.sh` 复位两板并调用一次 E310 双路被动接收。
 `media_observe.py check` 和 `decode` 离线输出原始证据及错误。旧 RX_LABEL
 仅保留封存读回、校验及离线重放，旧烧写命令见当次快照。
+
+**MEMBER_EVENTS 故障退出。** 从仓库根目录用 Python 3.11 以上离线执行
+`python3 -I -B tools/ws63_audio/hi3372_peer/member_exit.py check --review-sha256 "$mark"`。
+mark 是 `hi3372-member-exit-review-20261228/SHA256SUMS` 自身的已审定 SHA256，
+见互通记录。默认 layout 只查表，check 另核本次部署、退场原件和故障账。
+仅独立审核后可把动作换为 reread 一次，依赖已锁定的 HSLink、OpenOCD、
+轮次和现场所有权。会短暂停方格主核并释放，读两段代码身份与 48 份
+原记录，遇差异停止。不刷写、不复位、不触发通信。输出固定在
+`artifacts/ws63-audio/hi3372-member-events-isolation-20261228/`，封存后只用
+verify 离线复查。相同快照不代表正常 RELEASE，不再复用故障启动。
+`python3 -B -m unittest test_member_exit` 从本工具目录运行，仅用离线输入。
