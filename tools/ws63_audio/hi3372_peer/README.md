@@ -4980,3 +4980,11 @@ AS 任务，另用 F2P2 观察同步字。四个原安装点和 RQ01 仍按旧�
   覆盖回执、自动重试或自动恢复。分阶段输出留在精确核验目录外。T 不重新烧录，无 IQ。
 * `ft2_phase_origin.read_origin` 消费同次 536 B PH01、双段交付记录、成员绑定和事件映射。
   重放用 `test_ft2_phase_{window,release,origin}.py`，仅主机测试，不操作串口或调试器。
+
+PH01 退场回放用同目录 `ft2_phase_result.py` 及 `ft2_phase_tally.py --events`。
+在仓库根目录用 SDK Python 的 `-IB` 运行。依赖已封存的 230 份输入、
+`hi3372-ft2-phase-result-20261228/{input.sha256,conditions.json}`、原厂 bmic、
+旧 P0 及本机证据解析器。标准输出为 JSON。前者核对应用回调、失败断点、
+预约边沿、同步字及资源，后者复算原始 342 张票和 431 次事件。
+两个入口都不访问设备或重写原件。第二次方格源未生成，不能补填第二 PSN。
+`observations.json` 是加入 57 段原像核对前的同份实测，`joint.json` 是带原像校验的结果。
