@@ -248,7 +248,11 @@ static int refreshable_projection(const ws63_native_channel *c)
     return c->state==WS63_CHANNEL_OPENING && c->fault==AUDIO_OK && !c->owned &&
         !c->stop_requested && !c->needs_parent_close && c->preflight.checks==1 &&
         c->preflight.result==AUDIO_E_STALE && c->parent.reference.role==1 &&
+#ifdef WS63_AUDIO_VENDOR_FT2
+        cfg->phy_profile==WS63_IOB_PHY_FT2_2M_MCS6 && cfg->role==1 &&
+#else
         cfg->phy_profile==WS63_IOB_PHY_GFSK2M && cfg->role==1 &&
+#endif
         c->crypto_epoch && c->crypto_epoch==c->epoch && cfg->crypto_epoch==c->epoch &&
         b->generation==c->generation && b->native_status!=0 && b->admission==AUDIO_E_STALE &&
         b->installed && !b->scheduler_called && !b->retained && !b->crypto_consumed &&

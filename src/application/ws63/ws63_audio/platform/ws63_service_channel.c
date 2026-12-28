@@ -1822,6 +1822,11 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
      * deadline, including T's received proposal before native construction. */
     uint64_t now=uapi_tcxo_get_us();
     if(now>=s->deadline_us)return fail(s,AUDIO_E_TIMEOUT);
+#ifdef WS63_AUDIO_VENDOR_FT2
+    /* Stock T only. A standard indication arriving before B0/B2 must not
+     * substitute the local FT2 template for the guarded stock transaction. */
+    if(!s->role || s->received)return fail(s,AUDIO_E_UNSUPPORTED);
+#endif
     if(!s->role && !s->sent) {
         r=send_proposal(s,&p,now);if(r!=AUDIO_OK)return r;
     }

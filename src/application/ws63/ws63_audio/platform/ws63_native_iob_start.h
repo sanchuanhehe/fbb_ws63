@@ -6,7 +6,7 @@
 
 /* Private M1 integration candidate, not a public capability advertisement.
  * Native profile: G first, shared PID/CRC24, catalog-resolved symmetric
- * GFSK1M or explicitly built PSK4M/MCS10 association,125us gaps,
+ * GFSK1M, GFSK2M, PSK4M/MCS10 or isolated stock T FT2/2M/MCS6,125us gaps,
  * periodic SDUs, one new packet/flush1. T acquisition advances500us; the full
  * front guard precedes that actual reservation. Accounting is conservative;
  * actual native SDU/PDU adaptation and RF admission still require validation.

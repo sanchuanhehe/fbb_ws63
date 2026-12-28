@@ -60,8 +60,39 @@ static void bind_case(unsigned mode,uint8_t role)
     if(mode>=12 && mode<=17)assert(!model_child_secure_checks);
     irq=0;tid=15;
 }
+#ifdef WS63_AUDIO_VENDOR_FT2
+/* The fixture asserts if any of these paths reaches native construction. */
+static unsigned vendor_calls;
+audio_result ws63_vendor_open_plan(uint16_t acb,uint32_t gen,uint32_t epoch,uint64_t queued,
+    const audio_as_configuration ap[2],audio_iob_wire *w)
+{
+    assert(acb==0 && gen && epoch && queued && ap && w);
+    ++vendor_calls;
+    return AUDIO_E_BUSY;
+}
+static void stock_open_gate(void)
+{
+    static ws63_service_channel s;
+    audio_as_owner o;
+    for(unsigned mode=0;mode<3;mode++) {
+        setup(&s,&o,(uint8_t)(mode!=0),5u+mode);method(&o,2,0);
+        if(mode==1){
+            assert(ws63_service_channel_event(&s,o.generation,WS63_LLCP_RX,AUDIO_IOB_ESTABLISH,&sent,AUDIO_OK)==AUDIO_OK);
+            assert(s.received);
+        }
+        audio_result r=ws63_service_channel_poll(&s);
+        if(mode<2)assert(r==AUDIO_E_UNSUPPORTED && s.fault==r && s.needs_parent_close && !vendor_calls);
+        else assert(r==AUDIO_E_BUSY && !s.fault && !s.received && vendor_calls==1);
+        assert(!sends && !opens && !tx_opens && !s.ready && !s.vendor_open_epoch);
+    }
+    puts("G and early standard indication rejected, stock T awaits the same vendor pair");
+}
+#endif
 int main(int argc,char **argv)
 {
+#ifdef WS63_AUDIO_VENDOR_FT2
+    if(argc==2 && !strcmp(argv[1],"vendor-ft2")) { stock_open_gate();return 0; }
+#endif
     (void)method;assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);assert(mode<20);
     for(uint8_t role=0;role<2;role++)bind_case(mode,role);
     puts("Secure retained-channel rebind: actual C, modeled native/crypto boundary only");return 0;

@@ -402,14 +402,45 @@ static int security_ok(const uint8_t *env,uint16_t handle,uint32_t generation)
     (void)generation;return !encrypt_is_tx_mic_en(handle);
 #endif
 }
+#ifdef WS63_AUDIO_VENDOR_FT2
+#if WS63_AUDIO_VENDOR_FT2 != 1 || !defined(WS63_AUDIO_VENDOR_FT2_PILOT) || \
+    !defined(WS63_AUDIO_PCM_TX_MCS_FROM_SED) || WS63_AUDIO_PCM_TX_MCS_FROM_SED != 1 || \
+    WS63_AUDIO_PCM_SECURE!=1 || WS63_AUDIO_PARENT_AUTH!=1 || WS63_AUDIO_VENDOR_INSTALL!=1 || \
+    defined(WS63_AUDIO_VENDOR_GFSK2M) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG) || \
+    defined(WS63_AUDIO_PCM_PSK4M) || defined(WS63_AUDIO_PCM_BODY_PSK4M)
+#error "FT2 requires the isolated T MCS6 constructor"
+#endif
+_Static_assert(WS63_AUDIO_VENDOR_FT2_PILOT==0 || WS63_AUDIO_VENDOR_FT2_PILOT==2,
+               "only symmetric pilot 4:1 or 16:1");
+#elif defined(WS63_AUDIO_VENDOR_FT2_PILOT)
+#error "missing FT2 profile"
+#endif
 #ifdef WS63_AUDIO_PCM_TX_MCS_FROM_SED
-/* Controller017a ACB set_txpd_phy_info copies SED92[14:13] and SED126[3:2]
- * to TXPD18[1:0]/[3:2]. IOB fill_txpd instead forces low6=2 for frame2.
- * Validate the ONE admitted MCS10 profile before any legacy reconfiguration,
- * counter burn or queue publication. No arbitrary PHY mode is inferred here. */
+/* Controller017a ACB/IMB copy SED92[14:13] and SED126[3:2] to TXPD18[3:0].
+ * IOB fill_txpd instead forces low6=2 for frame2. Only one profile per image. */
+#ifdef WS63_AUDIO_VENDOR_FT2
+static audio_result ft2_tx_control(uint8_t *control)
+{
+    uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*path.handle;
+    if(!path.env || u16(path.env+40)!=path.handle || offset>g_em_size || g_em_size-offset<196u)
+        return AUDIO_E_DATA;
+    const volatile uint8_t *s=(const volatile uint8_t *)(EM_BASE+offset);
+    const uint16_t format=u16(s+92),coding=u16(s+126),mode=u16(s+154),frame=u16(s+168);
+    if(path.env[42]!=1 || path.env[60]!=2 || path.env[61]!=2 || path.env[62]!=1 || path.env[63]!=1 ||
+       (format&0x6707u)!=0x4101u || (mode&0xe000u)!=0x4000u || (frame&0x0c00u)!=0x0800u ||
+       (coding&0x003fu)!=(WS63_AUDIO_VENDOR_FT2_PILOT==0 ? 0x002au : 0x003bu))
+        return AUDIO_E_UNSUPPORTED;
+    *control=(uint8_t)(((format>>13)&3u)|(coding&12u));
+    return *control==10u ? AUDIO_OK : AUDIO_E_DATA;
+}
+#endif
 static audio_result prepare_tx_phy(void)
 {
     path.phy_ready=0;
+#ifdef WS63_AUDIO_VENDOR_FT2
+    audio_result r=ft2_tx_control(&path.phy_control);
+    if(r!=AUDIO_OK)return r;
+#else
     uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*path.handle;
     if(!path.env || u16(path.env+40)!=path.handle || offset>g_em_size || g_em_size-offset<196u)
         return AUDIO_E_DATA;
@@ -419,6 +450,7 @@ static audio_result prepare_tx_phy(void)
        (u16(s+126)&0x003fu)!=0x003bu)return AUDIO_E_UNSUPPORTED;
     path.phy_control=(uint8_t)(((u16(s+92)>>13)&3u)|(u16(s+126)&12u));
     if(path.phy_control!=11u)return AUDIO_E_DATA;
+#endif
     path.phy_ready=1;++path.stats.phy_checked;return AUDIO_OK;
 }
 void evt_task_gle_iob_fill_txpd(void *env,void *node)
@@ -433,11 +465,33 @@ void evt_task_gle_iob_fill_txpd(void *env,void *node)
         if(!path.phy_ready || s->state!=INFLIGHT) {
             ++path.stats.phy_faults;ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_STATE);return;
         }
+#ifdef WS63_AUDIO_VENDOR_FT2
+        /* A void native constructor may still publish this ticket on fault.
+         * Never patch an unexpected owner, native mode or changed SED. */
+        const uint32_t off=(uint32_t)g_em_comm_txpd_desc_offset+28u*s->index;
+        const uint32_t sed_off=(uint32_t)g_em_comm_sed_offset+196u*path.handle;
+        if(u16((const volatile uint8_t *)node+4)!=s->index || off>g_em_size || g_em_size-off<28u ||
+           (off<sed_off+196u && sed_off<off+28u)) {
+            ++path.stats.phy_faults;ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_DATA);return;
+        }
+        volatile uint8_t *pd=(volatile uint8_t *)(EM_BASE+off);
+        const uint8_t before=pd[18];uint8_t control;
+        path.stats.phy_before=before;
+        if((before&0x3fu)!=2u || ft2_tx_control(&control)!=AUDIO_OK || control!=path.phy_control) {
+            path.stats.phy_after=before;
+            ++path.stats.phy_faults;ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_DATA);return;
+        }
+        const uint8_t expected=(uint8_t)((before&0xf0u)|control);
+        pd[18]=expected;
+        path.stats.phy_after=pd[18];++path.stats.phy_applied;
+        if(path.stats.phy_after!=expected) {
+#else
         volatile uint8_t *pd=(volatile uint8_t *)(EM_BASE+g_em_comm_txpd_desc_offset+28u*s->index);
         path.stats.phy_before=pd[18];
         pd[18]=(uint8_t)((pd[18]&0xf0u)|path.phy_control);
         path.stats.phy_after=pd[18];++path.stats.phy_applied;
         if((pd[18]&15u)!=path.phy_control) {
+#endif
             /* Construction has begun: retain resources and fault the owner.
              * This is not an admission rollback or a successful cancellation. */
             ++path.stats.phy_faults;ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_DATA);
@@ -1513,6 +1567,18 @@ void evt_task_gle_iob_prog_hci_data(void *env)
             s->result.packet_counter=counter;s->state=INFLIGHT;++path.stats.programmed;
             evt_task_gle_iob_prog_tx_node(env,s->node);
             const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+g_em_comm_txpd_desc_offset+28u*s->index);
+#ifdef WS63_AUDIO_VENDOR_FT2
+            /* Back from the original list insertion. A missing alias or
+             * changed control byte is a fault with this ticket still owned. */
+            if(!path.stats.phy_faults) {
+                const uint8_t queued=pd[18];
+                if(path.stats.phy_applied!=path.stats.programmed || queued!=path.stats.phy_after ||
+                   (queued&0x3fu)!=path.phy_control) {
+                    path.stats.phy_after=queued;
+                    ++path.stats.phy_faults;ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_DATA);
+                }
+            }
+#endif
             s->result.wire_sequence=(uint8_t)(u16(pd+2)&31u);
             s->result.programmed_status8=u16(pd+8);
             s->result.wire_counter=evt_task_gle_iob_get_base(path.handle,0)+s->result.wire_sequence;

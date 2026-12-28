@@ -112,8 +112,13 @@ audio_result ws63_native_iob_start_into(const audio_iob_wire *w,const ws63_iob_p
     if(refresh_case) {
         assert(crypto==1 && w->instant==51720 && current->polling);
         plan->config.crypto_epoch=crypto;
+#ifdef WS63_AUDIO_VENDOR_FT2
+        plan->config.phy_profile=refresh_case==18?WS63_IOB_PHY_GFSK2M:WS63_IOB_PHY_FT2_2M_MCS6;
+        plan->config.role=(uint8_t)(refresh_case==19?0:p->reference.role);
+#else
         plan->config.phy_profile=WS63_IOB_PHY_GFSK2M;
         plan->config.role=p->reference.role;
+#endif
         if(starts==1) {
             if(refresh_case!=4)++parent.reference.sequence;
             parent.reference.remote_tick+=80;
@@ -293,7 +298,12 @@ static void initial_plan_history(void)
  * subsequent parent capture are model inputs, not measured drift. */
 static void vendor_mapping_refresh(void)
 {
-    for(int scenario=1;scenario<=17;++scenario) {
+#ifdef WS63_AUDIO_VENDOR_FT2
+    enum { cases=19 }; /* also reject another PHY or config role */
+#else
+    enum { cases=17 };
+#endif
+    for(int scenario=1;scenario<=cases;++scenario) {
         ws63_native_channel c;reset(&c);
         audio_iob_wire request=wire;request.instant=51720;
         parent.reference=(audio_radio_reference){.generation=11,.sequence=166,.remote_tick=51520,

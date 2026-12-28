@@ -6,6 +6,12 @@
 #include "ws63_native_iob_config.h"
 #include "ws63_vendor_turn.h"
 #include "audio_iob_syncword.h"
+#ifdef WS63_AUDIO_VENDOR_FT2
+#include "audio_ws63_profile.h"
+#if !defined(WS63_AUDIO_LLCP) || WS63_AUDIO_PCM_TX_MCS_FROM_SED != 1
+#error "FT2 requires the original LLCP owner and the checked TX descriptor"
+#endif
+#endif
 #include "audio_sync_watch.h"
 #include "soc_osal.h"
 #include "tcxo.h"
@@ -225,17 +231,48 @@ void ws63_native_cancel_enqueue(void *node)
     es_move_to_cancel_list(node);
 }
 #endif
-/* Pinned native fields: IMB init_phy_sed/config_mcs plus factory enums.
- * Only the explicit symmetric MCS10 candidate intersects the verified
- * standard3/4 and native3/4 encoding. No arbitrary MCS/8:1 conversion. */
+#ifdef WS63_AUDIO_VENDOR_FT2
+/* This image is one fixed T profile. The original B0/B2 owner must bind
+ * the observed residual and the first map before LM construction. */
+static int ft2_configured(const ws63_native_iob_config *c)
+{
+#if WS63_AUDIO_VENDOR_FT2_PILOT==0 && defined(WS63_AUDIO_VENDOR_FT2_GAP_US)
+    const ws63_first_map *m=&c->first_map;uint8_t map[10];
+    return c->phy_profile==WS63_IOB_PHY_FT2_2M_MCS6 && c->role==1 && c->follow_parent==1 &&
+        c->map_valid==1 && c->guard && c->crypto_epoch && c->event_count==1 && c->group_ticks==80 &&
+        c->first_offset_ticks==11 && c->event_ticks==22 && c->reservation_ticks==26 &&
+        m->valid==1 && m->acb==c->parent_acb && m->generation==c->generation && m->span_us==3500 &&
+        ws63_iob_child_map(c,m->sed_map,map)==AUDIO_OK && !memcmp(map,c->sed_map,sizeof(map));
+#else
+    (void)c;return 0; /* P2 and unbound profiles never reach LM. */
+#endif
+}
+static int ft2_env(const uint8_t *e)
+{ return e[42]==1 && e[60]==2 && e[61]==2 && e[62]==1 && e[63]==1; }
+#endif
+/* Controller017a native fields: IMB init_phy_sed/config_mcs and factory enums. */
 static void install_phy(binding *b,volatile uint16_t *s)
 {
+#ifdef WS63_AUDIO_VENDOR_FT2
+    /* The stock IOB update clears TX rate and writes its fixed sync words.
+     * It leaves the pilot/coding bits untouched after zero-initialization.
+     * Accept only that pinned intermediate shape, never repair a new mode. */
+    if(b->failed || b->config.phy_profile!=WS63_IOB_PHY_FT2_2M_MCS6 || !ft2_env(b->env) ||
+       (s[46]&0x6707u)!=0x0101u || (s[77]&0xe000u)!=0x4000u || (s[84]&0x0c00u)!=0x0800u ||
+       (s[63]&0x003fu)!=(b->installed?0x002au:0u) ||
+       s[91]!=0x0014u || s[92]!=0x7800u || s[89]!=0xc4bdu || s[90]!=0x6a28u) {
+        b->failed=1;return;
+    }
+    s[46]=(uint16_t)(s[46]|0x4000u);
+    s[63]=(uint16_t)((s[63]&0xffc0u)|0x002au);
+#else
     if(b->config.phy_profile!=WS63_IOB_PHY_PSK4M_MCS10)return;
     b->env[60]=b->env[61]=2;b->env[62]=b->env[63]=4;
     s[46]=(uint16_t)((s[46]&0x98f8u)|0x6404u); /* BW4/4,TX8PSK */
     s[84]=(uint16_t)((s[84]&0xf3ffu)|0x0800u);
     s[77]=(uint16_t)((s[77]&0x9fffu)|0x4000u);
     s[63]=(uint16_t)((s[63]&0xffc0u)|0x003bu); /* TX/RXpilot16,TXpolar3/4 */
+#endif
     s[91]=(uint16_t)b->psk_syncword[0];s[92]=(uint16_t)(b->psk_syncword[0]>>16);
     s[89]=(uint16_t)b->psk_syncword[1];s[90]=(uint16_t)(b->psk_syncword[1]>>16);
 }
@@ -272,17 +309,28 @@ static int phy_matches(const binding *b,const volatile uint16_t *s,ws63_iob_phy_
         o->sed92=format;o->sed126=coding;o->sed154=mode;o->sed168=bandwidth;
         o->sync[0]=tx_low;o->sync[1]=tx_high;o->sync[2]=rx_low;o->sync[3]=rx_high;
     }
+#ifdef WS63_AUDIO_VENDOR_FT2
+    return b->config.phy_profile==WS63_IOB_PHY_FT2_2M_MCS6 && b->config.role==1 && e[42]==1 &&
+        tx==2 && rx==2 && tx_bw==1 && rx_bw==1 &&
+        (format&0x6707u)==0x4101u && (bandwidth&0x0c00u)==0x0800u &&
+        (mode&0xe000u)==0x4000u && (coding&0x003fu)==0x002au &&
+#else
     return b->config.phy_profile==WS63_IOB_PHY_PSK4M_MCS10 &&
         tx==2 && rx==2 && tx_bw==4 && rx_bw==4 &&
         (format&0x6707u)==0x6404u && (bandwidth&0x0c00u)==0x0800u &&
         (mode&0xe000u)==0x4000u && (coding&0x003fu)==0x003bu &&
+#endif
         tx_low==(uint16_t)b->psk_syncword[0] && tx_high==(uint16_t)(b->psk_syncword[0]>>16) &&
         rx_low==(uint16_t)b->psk_syncword[1] && rx_high==(uint16_t)(b->psk_syncword[1]>>16);
 }
 #if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
 static inline void vendor_crc_sample(binding *b,volatile uint16_t *s,const void *event_info,unsigned side)
 {
+#ifdef WS63_AUDIO_VENDOR_FT2
+    if(!s || b->config.phy_profile!=WS63_IOB_PHY_FT2_2M_MCS6)return;
+#else
     if(!s || b->config.phy_profile!=WS63_IOB_PHY_GFSK2M)return;
+#endif
     ws63_iob_phy_observation *o=&phy_observed[b-slots];
     const uint32_t crc=s[5]|((uint32_t)(s[6]&255u)<<16);
     o->vendor_crc=crc;
@@ -342,7 +390,11 @@ audio_result ws63_native_iob_phy_read(uint16_t handle,uint32_t generation,ws63_i
 static void slot_sample(binding *b,uint32_t installation,unsigned side,int result)
 {
     const ws63_native_iob_config *c=&b->config;
+#ifdef WS63_AUDIO_VENDOR_FT2
+    if(c->role!=1 || c->phy_profile!=WS63_IOB_PHY_FT2_2M_MCS6)return;
+#else
     if(c->role!=1 || c->phy_profile!=WS63_IOB_PHY_GFSK2M)return;
+#endif
     ws63_iob_phy_observation *o=&phy_observed[b-slots];
     ws63_iob_slot_trace *s=&o->slot;
     if(!s->before && side==1) {
@@ -992,6 +1044,10 @@ void evt_task_gle_iob_init_sed(void *opaque)
         put32(env+100,c->group_ticks);
         put32(env+104,c->reservation_ticks); put32(env+108,c->reservation_ticks);
         put16(env+74,c->first_offset_ticks); put16(env+76,c->event_ticks);
+#ifdef WS63_AUDIO_VENDOR_FT2
+        /* Require LM to have consumed legacy +23 and +32 correctly. */
+        if(!ft2_env(env)) { b->failed=1;osal_irq_restore(key);return; }
+#else
         if(c->phy_profile!=WS63_IOB_PHY_GFSK2M) {
             const int psk=c->phy_profile==WS63_IOB_PHY_PSK4M_MCS10;
             env[60]=env[61]=(uint8_t)(psk?2:0);
@@ -999,6 +1055,7 @@ void evt_task_gle_iob_init_sed(void *opaque)
         }
         /* GFSK2M arrives through the stock legacy bandwidth fields.
          * Let stock SED construction consume them and check the result. */
+#endif
         env[119]=0; put32(env+120,c->shared_crc24);
         env[351]=env[352]=env[353]=env[354]=1;
     }
@@ -1008,8 +1065,12 @@ void evt_task_gle_iob_init_sed(void *opaque)
      * checks readback before the very first scheduler call. */
     key=osal_irq_lock();
     if (b && owned(env)==b) {
+#ifndef WS63_AUDIO_VENDOR_FT2
         volatile uint16_t *s=sed(b->handle);
         if(s)install_phy(b,s);else b->failed=1;
+#endif
+        /* For FT2 the wrapped update is the only writer. The end of native
+         * initialization is an independent check for later overwrites. */
         /* Geometry is initialized here, but a child key/IV is not consumed
          * until the pure publication guard succeeds below. A parent reference
          * can advance between these original constructor callbacks. */
@@ -1021,6 +1082,16 @@ void evt_task_gle_iob_init_sed(void *opaque)
 
 void evt_task_gle_iob_update_sed(void *env)
 {
+#ifdef WS63_AUDIO_VENDOR_FT2
+    unsigned before=osal_irq_lock();binding *prior=owned(env);
+    if(prior && prior->installed && !phy_matches(prior,sed(prior->handle),NULL)) {
+        (void)observe_phy(prior);prior->failed=1;
+        prior->map_status.fault=AUDIO_E_DATA;
+        if(prior->scheduler_called)ws63_native_iob_fail(prior->handle,prior->config.generation,AUDIO_E_DATA);
+        osal_irq_restore(before);return;
+    }
+    osal_irq_restore(before);
+#endif
     native_evt_task_gle_iob_update_sed(env);
     unsigned key=osal_irq_lock(); binding *b=owned(env);
     if (b) {
@@ -1029,6 +1100,14 @@ void evt_task_gle_iob_update_sed(void *env)
         else {
             s[3]=(uint16_t)b->syncword; s[4]=(uint16_t)(b->syncword>>16);
             install_phy(b,s);
+#ifdef WS63_AUDIO_VENDOR_FT2
+            if(b->failed || !phy_matches(b,s,NULL)) {
+                b->failed=1;b->map_status.fault=AUDIO_E_DATA;
+                if(b->installed) (void)observe_phy(b);
+                if(b->scheduler_called)ws63_native_iob_fail(b->handle,b->config.generation,AUDIO_E_DATA);
+                osal_irq_restore(key);return;
+            }
+#endif
             if(b->config.map_valid) {
                 write_map(s,b->config.sed_map);
             }
@@ -2683,6 +2762,10 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
         !c->event_ticks || !c->first_offset_ticks || c->first_offset_ticks>511 ||
         !c->reservation_ticks || c->reservation_ticks>c->group_ticks || !c->event_count ||
         c->shared_crc24>0xffffffu) { return AUDIO_E_ARGUMENT; }
+#ifdef WS63_AUDIO_VENDOR_FT2
+    if(!ft2_configured(c))return AUDIO_E_UNSUPPORTED;
+    const uint8_t packed_bandwidth=0x05,psk=1;
+#else
     uint8_t packed_bandwidth;
     switch(c->phy_profile) {
     case WS63_IOB_PHY_GFSK1M: packed_bandwidth=0;break;
@@ -2695,6 +2778,7 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     default:return AUDIO_E_UNSUPPORTED;
     }
     const uint8_t psk=(uint8_t)(c->phy_profile==WS63_IOB_PHY_PSK4M_MCS10);
+#endif
 #ifndef WS63_AUDIO_PARENT_AUTH
     if(c->crypto_epoch)return AUDIO_E_UNSUPPORTED;
 #endif

@@ -24,7 +24,8 @@
  * A post-publication failure MUST retain native resources, not unwind/free an
  * already published task. user is borrowed only until start returns. */
 typedef audio_result (*ws63_native_iob_guard)(void *user,uint16_t handle,int published);
-enum { WS63_IOB_PHY_GFSK1M=0, WS63_IOB_PHY_PSK4M_MCS10=1, WS63_IOB_PHY_GFSK2M=2 };
+enum { WS63_IOB_PHY_GFSK1M=0, WS63_IOB_PHY_PSK4M_MCS10=1, WS63_IOB_PHY_GFSK2M=2,
+       WS63_IOB_PHY_FT2_2M_MCS6=3 };
 typedef struct {
     uint32_t checks,stage,expected_reference,current_reference,anchor,clock,lead;
     uint32_t expected_coarse,projected_coarse;
@@ -61,7 +62,9 @@ typedef struct {
  * Keep this conversion out of the LLCP witness and first-map identity. */
 static inline int ws63_iob_uses_child_centres(const ws63_native_iob_config *c)
 {
-#if defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
+#if defined(WS63_AUDIO_VENDOR_FT2) && defined(WS63_AUDIO_VENDOR_CHILD_MAP)
+    return c->role==1 && c->follow_parent && c->phy_profile==WS63_IOB_PHY_FT2_2M_MCS6;
+#elif defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
     return c->role<=1 && c->follow_parent && c->phy_profile==WS63_IOB_PHY_GFSK2M;
 #elif defined(WS63_AUDIO_VENDOR_CHILD_MAP) && defined(WS63_AUDIO_VENDOR_GFSK2M)
     return c->role==1 && c->follow_parent && c->phy_profile==WS63_IOB_PHY_GFSK2M;
@@ -403,7 +406,7 @@ typedef struct {
 #endif
 
 /* Bounded task readback, no secret material. For GFSK2M sync[0:2] is the
- * shared GFSK word low/high; for PSK4M sync[] is TX low/high then RX low/high.
+ * shared GFSK word low/high; for PSK4M and FT2/2M sync[] is TX low/high then RX low/high.
  * Counters/last registers survive
  * retirement until slot reuse; generation is checked. Checked before/after
  * native START, never an application callback or proof of peer delivery. */

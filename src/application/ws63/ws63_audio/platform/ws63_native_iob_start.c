@@ -71,11 +71,28 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
      * individually legal directions must not silently share a compile-time
      * PHY. Reject before exact parent-phase admission or installation. */
     if(tx_radio!=rx_radio)return AUDIO_E_UNSUPPORTED;
+#ifdef WS63_AUDIO_VENDOR_FT2
+    /* Only the armed FangGe receiver. The catalog also has a base GFSK row.
+     * Resolve both directions above, then refuse fallback, a swapped role or
+     * another geometry. plan_build checked each PID with its STANDARD frame
+     * (1 for FT2). Keep the logical PID for the native owner, never a derived
+     * frame-0 sequence or a truncated physical PSK synchronization word. */
+#if WS63_AUDIO_VENDOR_FT2_PILOT!=0 || !defined(WS63_AUDIO_VENDOR_FT2_GAP_US)
+    return AUDIO_E_UNSUPPORTED;
+#endif
+    if(tx_radio!=AUDIO_WS63_RADIO_FT2_2M_MCS6 || r->role!=1 || p.plan.local_first ||
+       !v->first_id || ((v->first_crc|v->second_crc)&0xff000000u) ||
+       v->first_sdu!=AUDIO_WS63_PCM_BYTES || v->second_sdu!=AUDIO_WS63_PCM_BYTES ||
+       v->first_max_time!=AUDIO_WS63_FT2_SLOT_TICKS || v->second_max_time!=AUDIO_WS63_FT2_SLOT_TICKS ||
+       v->event_interval!=2u*AUDIO_WS63_FT2_SLOT_TICKS || v->events!=1 || v->group_interval!=80)
+        return AUDIO_E_UNSUPPORTED;
+#else
     /* The private GFSK2M installer is CRC24-only. The standard plan exposes
      * CRC24 masked to 24 bits, so compare the negotiated inputs here before
      * a wider vendor seed could be mistaken for an equivalent CRC24 seed. */
     if(tx_radio==AUDIO_WS63_RADIO_GFSK2M && ((v->first_crc|v->second_crc)&0xff000000u))
         return AUDIO_E_UNSUPPORTED;
+#endif
     /* Native consumers have only one syncword/CRC, fixed G-first order and
      *125us gaps. Reject rather than silently erase negotiated differences. */
     if(v->receiver_order!=1 || v->first_id!=v->second_id ||
@@ -97,9 +114,13 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
         .before_us=AUDIO_WS63_GUARD_BEFORE_US,.after_us=AUDIO_WS63_GUARD_AFTER_US};
     audio_iob_parent_budget budget;result=audio_iob_parent_measure(&window,&budget);
     if(result!=AUDIO_OK)return result;
+#ifdef WS63_AUDIO_VENDOR_FT2
+    const uint8_t phy=WS63_IOB_PHY_FT2_2M_MCS6;
+#else
     uint8_t phy=WS63_IOB_PHY_GFSK1M;
     if(tx_radio==AUDIO_WS63_RADIO_PSK4M_MCS10)phy=WS63_IOB_PHY_PSK4M_MCS10;
     else if(tx_radio==AUDIO_WS63_RADIO_GFSK2M)phy=WS63_IOB_PHY_GFSK2M;
+#endif
     p.config=(ws63_native_iob_config){.generation=r->generation,.crypto_epoch=crypto_epoch,.shared_pid=v->first_id,
         .shared_crc24=p.plan.tx.crc_initial,.group_ticks=p.plan.group_ticks,
         .event_ticks=p.plan.event_ticks,.first_offset_ticks=(uint16_t)v->first_max_time,
@@ -133,7 +154,13 @@ static __attribute__((noinline)) audio_result first_map_capture(const startup *s
     audio_result result=ws63_native_llcp_first_map(s->parent->acb,p->config.generation,begin,
         (uint32_t)p->config.reservation_ticks*125u+250u,out);
 #ifdef WS63_AUDIO_VENDOR_INSTALL
+#ifdef WS63_AUDIO_VENDOR_FT2
+    /* No generic first-map path in the stock FT2 image. Check the same
+     * B0/B2 owner before construction and on both sides of publication. */
+    if(result==AUDIO_OK)
+#else
     if(result==AUDIO_OK && p->config.phy_profile==WS63_IOB_PHY_GFSK2M)
+#endif
         result=ws63_vendor_first_guard(s->parent->acb,p->config.generation,p->config.crypto_epoch,
             &p->plan.negotiated,out);
 #endif

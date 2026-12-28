@@ -1,4 +1,9 @@
 #include "ws63_native_llcp.h"
+#ifdef WS63_AUDIO_VENDOR_FT2
+#if !defined(WS63_AUDIO_QUERY_VENDOR_CONTEXT) || !defined(WS63_AUDIO_QUERY_NATIVE_OPEN)
+#error "stock FT2 requires the complete stock T ingress"
+#endif
+#endif
 #ifdef WS63_AUDIO_VENDOR_B2_WAKE
 #include "ws63_native_work.h"
 #endif
@@ -500,6 +505,19 @@ static __attribute__((noinline)) int vendor_enqueue(binding *b,uint16_t op,const
     return 0;
 }
 
+#ifdef WS63_AUDIO_VENDOR_FT2
+/* Only the fixed symmetric stock T experiment. Neither B0 nor B2 selects MCS.
+ * The local catalog and independently checked G configuration must pin MCS6. */
+_Static_assert(AUDIO_WS63_FRAME==1 && AUDIO_WS63_BANDWIDTH==1 && AUDIO_WS63_PILOT==WS63_AUDIO_VENDOR_FT2_PILOT &&
+    AUDIO_WS63_MIC_BYTES==4 && AUDIO_WS63_PCM_BYTES==320 && AUDIO_WS63_PCM_PDU_BYTES==327 &&
+    AUDIO_WS63_PCM_PERIOD_US==10000 && AUDIO_WS63_GAP_US==125 && AUDIO_WS63_T_ADVANCE_TICKS==4,
+    "stock FT2 requires the protected 2 MHz 320 B/10 ms service profile");
+enum { VENDOR_SLOT_TICKS=AUDIO_WS63_FT2_SLOT_TICKS,
+       VENDOR_B0_PHY=AUDIO_WS63_PILOT==0?0x05:0xa5 };
+#else
+enum { VENDOR_SLOT_TICKS=13 };
+#endif
+
 /* p starts four bytes after the B0 opcode. Both directions share packed
  * bytes, so masks must precede validation. Offsets are for the pinned bmic
  * image's single-member layout. */
@@ -518,18 +536,25 @@ static audio_result vendor_precursor_radio(const uint8_t *p,uint16_t ticks,ws63_
     const uint16_t pdus[2]={(u16(p+49)>>2)&0x1fffu,(u32(p+50)>>7)&0x1fffu};
     const uint16_t slots[2]={(u16(p+52)>>4)&0x1ffu,u16(p+54)&0x1ffu};
     const uint32_t group_us=(uint32_t)ticks*AUDIO_RADIO_TICK_US;
+#ifdef WS63_AUDIO_VENDOR_FT2
+    /* Check both directions before unpacking. Native pilot aliases are not
+     * interchangeable. Keep actual slot widths for budget/refusal evidence. */
+    if(frames!=0x11 || phy!=VENDOR_B0_PHY)return AUDIO_E_UNSUPPORTED;
+#else
     /* Only symmetric GFSK with the stock pilot selector. Keep the historical
      * 1 MHz control exact. For the 2 MHz control the peer supplies both exact
      * offsets and the existing airtime model checks their minimums. */
     if(frames || bandwidth>1 || ((phy>>2)&3u)!=bandwidth || (phy>>4)!=15u)
         return AUDIO_E_UNSUPPORTED;
+#endif
     if(!pid || pid!=reverse_pid || periods[0]!=group_us || periods[1]!=group_us ||
        pdus[0]!=327 || pdus[1]!=327 || !slots[0] || !slots[1] ||
        (!bandwidth && (slots[0]!=24 || slots[1]!=24)))return AUDIO_E_UNSUPPORTED;
     if(crc_selectors || crc_g!=crc_t)return AUDIO_E_UNSUPPORTED;
     *out=(ws63_vendor_radio_report){.shared_pid=pid,.period_us={periods[0],periods[1]},
         .crc_raw={crc_g,crc_t},.crc_initial=crc_g&0xffffffu,.crc_type=0,
-        .pdu_bytes={pdus[0],pdus[1]},.slot_ticks={slots[0],slots[1]},.bandwidth=bandwidth,.pilot=3};
+        .pdu_bytes={pdus[0],pdus[1]},.slot_ticks={slots[0],slots[1]},
+        .frame=(uint8_t)(frames&15u),.bandwidth=bandwidth,.pilot=(uint8_t)(phy>>4&3u)};
     return AUDIO_OK;
 }
 
@@ -586,13 +611,13 @@ static int vendor_apply(binding *b,const ingress *q)
     return 0;
 }
 
-/* Conditional comparison against the current secure GFSK PCM profile. B0's
+/* Conditional comparison against the selected secure PCM profile. B0's
  * live PHY/CRC programming and B2's final clock adjustment still need board
  * evidence. No projection here can authorize installation or a reply. */
 static audio_result vendor_radio_measure(const ws63_vendor_context_report *r,ws63_vendor_radio_report *radio)
 {
     radio->stage=WS63_VENDOR_RADIO_PROFILE;
-    audio_result checked=audio_iob_syncword_validate(radio->shared_pid,0);
+    audio_result checked=audio_iob_syncword_validate(radio->shared_pid,radio->frame);
     if(checked!=AUDIO_OK)return checked;
     audio_iob_slot_request slots={.group_ticks=r->group_ticks,.events=1};
     for(unsigned i=0;i<2;i++) {
@@ -600,7 +625,11 @@ static audio_result vendor_radio_measure(const ws63_vendor_context_report *r,ws6
             .pilot=radio->pilot,.crc_type=radio->crc_type,.crc_initial=radio->crc_initial,.feedback=i?7:26,
             .pdu_max=radio->pdu_bytes[i],.storage_bytes=(uint16_t)(radio->pdu_bytes[i]+4u)};
         audio_iob_slot_direction *slot=&slots.direction[i];
+#ifdef WS63_AUDIO_VENDOR_FT2
+        checked=audio_ws63_radio_airtime(NULL,&direction,&slot->frame_us);
+#else
         checked=audio_iob_gfsk_airtime(NULL,&direction,&slot->frame_us);
+#endif
         if(checked!=AUDIO_OK)return checked;
         slot->gap_us=AUDIO_WS63_GAP_US;
         slot->offset_ticks=radio->slot_ticks[i];
@@ -659,6 +688,9 @@ static audio_result vendor_radio_measure(const ws63_vendor_context_report *r,ws6
     return AUDIO_OK;
 }
 
+#ifdef WS63_AUDIO_VENDOR_FT2
+static int vendor_layout(const vendor_context *c);
+#endif
 static __attribute__((noinline)) void vendor_radio_compare(uint16_t acb,uint32_t generation)
 {
     ws63_vendor_context_report snapshot;
@@ -668,12 +700,29 @@ static __attribute__((noinline)) void vendor_radio_compare(uint16_t acb,uint32_t
     unsigned k=osal_irq_lock();
     binding *b=find(acb);
     if(b && b->generation==generation && !b->closing && b->vendor.report.proposal &&
-       b->vendor.report.instant==snapshot.instant && live(b) && vendor_protected(b))
+       b->vendor.report.instant==snapshot.instant && live(b) && vendor_protected(b)) {
+#ifdef WS63_AUDIO_VENDOR_FT2
+        /* Preserve an earlier parent, geometry or map error. Report structural
+         * and unbound candidates separately through the retired radio record. */
+        if(snapshot.radio.result==AUDIO_OK) {
+            if(!vendor_layout(&b->vendor)) {
+                snapshot.radio.stage=WS63_VENDOR_RADIO_FT2_LAYOUT;
+                snapshot.radio.result=AUDIO_E_UNSUPPORTED;
+            }
+#ifndef WS63_AUDIO_VENDOR_FT2_GAP_US
+            else {
+                snapshot.radio.stage=WS63_VENDOR_RADIO_FT2_UNBOUND;
+                snapshot.radio.result=AUDIO_E_UNSUPPORTED;
+            }
+#endif
+        }
+#endif
         b->vendor.report.radio=snapshot.radio;
+    }
     osal_irq_restore(k);
 }
 #ifdef WS63_AUDIO_VENDOR_INSTALL
-/* Only the single-member 2 MHz bmic layout observed on this pair. Check
+/* Only the pinned single-member 2 MHz bmic layout for this build. Check
  * unmodelled bytes too. Two variable PIDs and two seeds have already been
  * decoded and checked for equality by vendor_precursor_radio(). */
 static int vendor_layout(const vendor_context *c)
@@ -681,12 +730,33 @@ static int vendor_layout(const vendor_context *c)
     const uint8_t *p=c->precursor;
     static const uint8_t head[]={8,0,80,0,0x24};
     static const uint8_t timing[]={0x10,0x27,0,0x71,2,0x11,1,1};
+#ifdef WS63_AUDIO_VENDOR_FT2
+    /* bmic 52602/52918..52988 and 59182..591fe. Full B0 +35 is u16,
+     * +37/+39 are independent u16 residuals. For one symmetric member,
+     * ticks=ceil((A+125)/125) implies 125 <= ticks*125-A <= 249.
+     * The opaque stock integer A cannot be derived from the local model. */
+    const uint16_t gap=u16(p+33);
+    const uint32_t total=2u*VENDOR_SLOT_TICKS*AUDIO_RADIO_TICK_US;
+    if(u32(p+27)!=0x10000u || u16(p+31)!=total || gap<125 || gap>=250 ||
+       u16(p+35)!=gap || p[37]!=1 || (u32(p+38)&0xffffffu)!=total ||
+       (u32(p+41)&0xffffffu)!=total)return 0;
+#ifdef WS63_AUDIO_VENDOR_FT2_GAP_US
+    if(gap!=WS63_AUDIO_VENDOR_FT2_GAP_US)return 0;
+#endif
+    /* Including padding and both 9-bit slots. The public trace retains
+     * the complete B0 even when the geometric budget alone would fit. */
+    enum { tail_at=44 };
+    static const uint8_t tail[]={0x11,VENDOR_B0_PHY,0x40,1,0x28,0x1c,0x85,0xa3,
+        VENDOR_SLOT_TICKS<<4,0,VENDOR_SLOT_TICKS,0};
+#else
+    enum { tail_at=27 };
     static const uint8_t tail[]={0,0,1,0,0xb2,0x0c,0xf8,0,0xf8,0,1,0xb2,0x0c,0,0xb2,0x0c,0,
         0,0xf5,0x40,1,0x28,0x1c,0x85,0xa3,0xd0,0,0x0d,0};
+#endif
     static const uint8_t padding[15]={0};
-    _Static_assert(27+sizeof(tail)==VENDOR_PRECURSOR_BODY,"pinned bmic tail");
+    _Static_assert(tail_at+sizeof(tail)==VENDOR_PRECURSOR_BODY,"pinned bmic tail");
     return !memcmp(p,head,sizeof(head)) && !memcmp(p+11,timing,sizeof(timing)) &&
-        !memcmp(p+27,tail,sizeof(tail)) && !c->proposal[7] &&
+        !memcmp(p+tail_at,tail,sizeof(tail)) && !c->proposal[7] &&
         !memcmp(c->proposal+18,padding,sizeof(padding));
 }
 
@@ -746,13 +816,30 @@ static audio_result vendor_active(binding *b,uint32_t generation,uint32_t epoch,
     if(!c->report.proposal || b->used)return AUDIO_E_BUSY;
     const ws63_vendor_radio_report *r=&c->report.radio;
     if(r->result!=AUDIO_OK)return r->result;
-    if(r->stage!=WS63_VENDOR_RADIO_MATCH || r->phase_us!=5000 || r->reservation_ticks!=30 ||
+    if(r->stage!=WS63_VENDOR_RADIO_MATCH || r->phase_us!=5000 ||
+       r->reservation_ticks!=2u*VENDOR_SLOT_TICKS+AUDIO_WS63_T_ADVANCE_TICKS ||
        !vendor_layout(c))return AUDIO_E_UNSUPPORTED;
     const volatile uint16_t *sed=(const volatile uint16_t *)(EM_BASE+g_em_comm_sed_offset+196u*b->acb);
     if(sed[77]&0x8000u)return AUDIO_E_UNSUPPORTED;
     *crc=sed[5]|((uint32_t)(sed[6]&255u)<<16);
     return AUDIO_OK;
 }
+
+#ifdef WS63_AUDIO_VENDOR_FT2
+/* Validate the selected local template before publication and again under
+ * the first-map guard. Never repair a mismatched template from B0. */
+static int vendor_ft2_wire(const audio_iob_wire *w)
+{
+    return w->first_frame==1 && w->second_frame==1 && w->first_bw==1 && w->second_bw==1 &&
+        w->first_pilot==AUDIO_WS63_PILOT && w->second_pilot==AUDIO_WS63_PILOT &&
+        !w->first_crc_type && !w->second_crc_type &&
+        w->first_max_time==VENDOR_SLOT_TICKS && w->second_max_time==VENDOR_SLOT_TICKS &&
+        w->event_interval==2u*VENDOR_SLOT_TICKS && w->events==1 && w->receiver_order==1 &&
+        w->first_period_us==10000 && w->second_period_us==10000 && w->intra_us==125 && w->inter_us==125 &&
+        w->first_feedback==26 && w->second_feedback==7 && !w->first_adaptation && !w->second_adaptation &&
+        w->first_flush==1 && w->second_flush==1 && w->first_new_packets==1 && w->second_new_packets==1;
+}
+#endif
 
 audio_result ws63_vendor_open_plan(uint16_t acb,uint32_t generation,uint32_t epoch,uint64_t queued,
     const audio_as_configuration ap[2],audio_iob_wire *out)
@@ -770,14 +857,20 @@ audio_result ws63_vendor_open_plan(uint16_t acb,uint32_t generation,uint32_t epo
     audio_iob_wire w;
     rc=audio_ws63_pcm_proposal(ap,1,r->shared_pid,report.instant,&w);
     if(rc!=AUDIO_OK)return rc;
-    if(w.set_id!=report.group || w.group_id!=report.label || w.first_frame || w.second_frame ||
+    if(w.set_id!=report.group || w.group_id!=report.label ||
+       w.first_frame!=r->frame || w.second_frame!=r->frame ||
        w.first_sdu!=report.sdu_g || w.second_sdu!=report.sdu_t || w.group_interval!=report.group_ticks ||
        w.first_pdu!=r->pdu_bytes[0] || w.second_pdu!=r->pdu_bytes[1] ||
        w.first_pilot!=r->pilot || w.second_pilot!=r->pilot)return AUDIO_E_UNSUPPORTED;
+#ifdef WS63_AUDIO_VENDOR_FT2
+    if(!vendor_ft2_wire(&w) || w.first_bw!=r->bandwidth || w.first_max_time!=r->slot_ticks[0] ||
+       w.second_max_time!=r->slot_ticks[1])return AUDIO_E_UNSUPPORTED;
+#else
     w.first_bw=w.second_bw=r->bandwidth;
-    w.first_crc=w.second_crc=crc;
     w.first_max_time=r->slot_ticks[0];w.second_max_time=r->slot_ticks[1];
     w.event_interval=w.first_max_time+w.second_max_time;
+#endif
+    w.first_crc=w.second_crc=crc;
     uint32_t fresh=0;
     key=osal_irq_lock();b=find(acb);
     rc=vendor_active(b,generation,epoch,&fresh);
@@ -798,8 +891,13 @@ audio_result ws63_vendor_first_guard(uint16_t acb,uint32_t generation,uint32_t e
         if(r->epoch!=epoch || r->live_crc!=crc || wire->instant!=r->instant ||
            wire->first_id!=v->shared_pid || wire->second_id!=v->shared_pid || wire->set_id!=r->group ||
            wire->group_id!=r->label || wire->first_crc!=crc || wire->second_crc!=crc ||
+#ifdef WS63_AUDIO_VENDOR_FT2
+           !vendor_ft2_wire(wire) ||
+#else
            wire->first_bw!=1 || wire->second_bw!=1 || wire->first_max_time!=13 || wire->second_max_time!=13 ||
-           wire->event_interval!=26 || wire->group_interval!=r->group_ticks || wire->events!=1 ||
+           wire->event_interval!=26 ||
+#endif
+           wire->group_interval!=r->group_ticks || wire->events!=1 ||
            wire->first_sdu!=r->sdu_g || wire->second_sdu!=r->sdu_t ||
            wire->first_pdu!=v->pdu_bytes[0] || wire->second_pdu!=v->pdu_bytes[1] ||
            !first->valid || first->generation!=generation || first->acb!=acb ||

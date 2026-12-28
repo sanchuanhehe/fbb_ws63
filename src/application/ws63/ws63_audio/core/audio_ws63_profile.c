@@ -7,6 +7,9 @@
 
 static const audio_ws63_radio_entry radio_catalog[]={
     {AUDIO_WS63_RADIO_GFSK1M,0,0,3,0},
+#ifdef WS63_AUDIO_VENDOR_FT2
+    {AUDIO_WS63_RADIO_FT2_2M_MCS6,AUDIO_WS63_FRAME,AUDIO_WS63_BANDWIDTH,AUDIO_WS63_PILOT,0},
+#endif
 #ifdef WS63_AUDIO_PCM_PSK4M
     {AUDIO_WS63_RADIO_PSK4M_MCS10,1,2,2,0},
 #endif
@@ -37,6 +40,17 @@ audio_result audio_ws63_radio_airtime(void *user,const audio_iob_direction *d,ui
     if(user || !out)return AUDIO_E_ARGUMENT;
     audio_ws63_radio_kind kind;audio_result r=audio_ws63_radio_resolve(d,&kind);
     if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_VENDOR_FT2
+    if(kind==AUDIO_WS63_RADIO_FT2_2M_MCS6) {
+        /* One protected 327 B ceiling in both directions. Do not turn a
+         * shorter media descriptor into an admission budget. */
+        if(d->pdu_max!=AUDIO_WS63_PCM_PDU_BYTES ||
+           d->storage_bytes!=AUDIO_WS63_PCM_PDU_BYTES+AUDIO_WS63_MIC_BYTES ||
+           (d->feedback!=26 && d->feedback!=7))return AUDIO_E_UNSUPPORTED;
+        const audio_iob_psk2_mode mode={1,6};
+        return audio_iob_psk2_airtime((void *)&mode,d,out);
+    }
+#endif
     if(kind!=AUDIO_WS63_RADIO_PSK4M_MCS10)return audio_iob_gfsk_airtime(NULL,d,out);
 #ifdef WS63_AUDIO_PCM_PSK4M
     const audio_iob_psk2_mode mode={1,10};
@@ -120,7 +134,12 @@ static audio_result profile_budget(const audio_iob_wire *w,audio_iob_slot_budget
         if(i)d->extra_ticks=4;
 #endif
     }
-    return audio_iob_slots_measure(&request,out);
+    audio_result result=audio_iob_slots_measure(&request,out);
+#ifdef WS63_AUDIO_VENDOR_FT2
+    if(result==AUDIO_OK && (out->offset_ticks[0]!=AUDIO_WS63_FT2_SLOT_TICKS ||
+       out->offset_ticks[1]!=AUDIO_WS63_FT2_SLOT_TICKS))return AUDIO_E_UNSUPPORTED;
+#endif
+    return result;
 }
 
 static const audio_iob_wire *profile(const audio_pcm_format *f)

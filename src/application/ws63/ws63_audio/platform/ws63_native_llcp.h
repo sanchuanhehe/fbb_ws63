@@ -182,7 +182,11 @@ typedef enum {
     WS63_VENDOR_RADIO_PROJECT,
     WS63_VENDOR_RADIO_WINDOW,
     WS63_VENDOR_RADIO_MAP,
-    WS63_VENDOR_RADIO_MATCH
+    WS63_VENDOR_RADIO_MATCH,
+#ifdef WS63_AUDIO_VENDOR_FT2
+    WS63_VENDOR_RADIO_FT2_LAYOUT, /* stock timing or unmodelled bytes differ */
+    WS63_VENDOR_RADIO_FT2_UNBOUND /* no independently pinned stock airtime */
+#endif
 } ws63_vendor_radio_stage;
 typedef struct {
     uint32_t shared_pid,period_us[2],local_begin,map_revision,map_instant,phase_us;

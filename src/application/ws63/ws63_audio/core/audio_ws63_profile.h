@@ -148,7 +148,13 @@ enum { AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000,
 #endif
        };
 #elif defined(WS63_AUDIO_PCM_SECURE)
-#ifdef WS63_AUDIO_PCM_GFSK2M_DIAG
+#ifdef WS63_AUDIO_VENDOR_FT2
+#if WS63_AUDIO_VENDOR_FT2_PILOT==0
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-ft2-2m-mcs6-p0-v1-secure-experimental"
+#else
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-ft2-2m-mcs6-p2-v1-secure-experimental"
+#endif
+#elif defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk2m-v1-secure-diagnostic"
 #else
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v4-secure-experimental"
@@ -176,7 +182,27 @@ enum { AUDIO_WS63_NATIVE_BUFFER_BEFORE_MIC=AUDIO_MAX_SDU };
  * explicit diagnostic policy in audio_ws63_profile.c, never duplicated slot
  * constants here. Selected radio row, shared by proposal and native translation. High-rate
  * is an explicit isolated candidate, not a deployed or AUTO capability. */
-#ifdef WS63_AUDIO_PCM_GFSK2M_DIAG
+#if !defined(WS63_AUDIO_VENDOR_FT2) && (defined(WS63_AUDIO_VENDOR_FT2_PILOT) || defined(WS63_AUDIO_VENDOR_FT2_GAP_US))
+#error "stock FT2 options require an explicit FT2 profile"
+#endif
+#ifdef WS63_AUDIO_VENDOR_FT2
+/* All consumers must agree on the same stock T row. The LLCP owner alone
+ * checks QUERY_NATIVE_OPEN, QUERY_VENDOR_CONTEXT and the raw stock pair. */
+#if WS63_AUDIO_VENDOR_FT2!=1 || !defined(WS63_AUDIO_VENDOR_FT2_PILOT) || \
+    (WS63_AUDIO_VENDOR_FT2_PILOT!=0 && WS63_AUDIO_VENDOR_FT2_PILOT!=2) || \
+    WS63_AUDIO_PCM_SECURE!=1 || WS63_AUDIO_PARENT_AUTH!=1 || WS63_AUDIO_VENDOR_INSTALL!=1 || \
+    WS63_AUDIO_VENDOR_CHILD_MAP!=1 || WS63_AUDIO_VENDOR_B2_MAP!=1 || defined(WS63_AUDIO_VENDOR_GFSK2M) || \
+    defined(WS63_AUDIO_PCM_GFSK2M_DIAG) || defined(WS63_AUDIO_PCM_PSK4M) || defined(WS63_AUDIO_PCM_BODY_TRANSPORT) || \
+    defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_IOB_MEDIA_UPDATE)
+#error "stock FT2 requires one isolated authenticated 2 MHz MCS6 PCM profile"
+#endif
+#ifdef WS63_AUDIO_VENDOR_FT2_GAP_US
+_Static_assert(WS63_AUDIO_VENDOR_FT2_GAP_US>=125 && WS63_AUDIO_VENDOR_FT2_GAP_US<250,
+    "stock FT2 single-event rounding residual");
+#endif
+enum { AUDIO_WS63_FRAME=1, AUDIO_WS63_BANDWIDTH=1, AUDIO_WS63_PILOT=WS63_AUDIO_VENDOR_FT2_PILOT,
+       AUDIO_WS63_FT2_SLOT_TICKS=AUDIO_WS63_PILOT==0?11:10 };
+#elif defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
 /* Both WS63 peers use the same protected ESTABLISH row. The private
  * installer/catalog is shared, but no FangGe LLCP or BODY owner is present. */
 #if WS63_AUDIO_PCM_GFSK2M_DIAG != 1 || !defined(WS63_AUDIO_VENDOR_GFSK2M) || WS63_AUDIO_VENDOR_GFSK2M != 1 || \
@@ -230,20 +256,26 @@ audio_result audio_ws63_pcm_compatible_configuration(const audio_as_configuratio
 audio_result audio_ws63_pcm_pair(const audio_as_configuration ap[2]);
 /* Pinned local radio catalog, independent of the selected PCM service row.
  * ESTABLISH frame/BW/pilot fields do not themselves negotiate arbitrary MCS.
- * PSK resolves only to the existing versioned MCS10 association, when built;
+ * PSK resolves only to the single versioned association in this build;
  * the caller must still establish the SAME association with the peer. This
  * is not discovery, a BENCH/proof bit, or permission to change a live link. */
 typedef enum {
     AUDIO_WS63_RADIO_GFSK1M,
     AUDIO_WS63_RADIO_PSK4M_MCS10,
-    AUDIO_WS63_RADIO_GFSK2M
+    AUDIO_WS63_RADIO_GFSK2M,
+#ifdef WS63_AUDIO_VENDOR_FT2
+    AUDIO_WS63_RADIO_FT2_2M_MCS6
+#endif
 } audio_ws63_radio_kind;
 /* Stable candidate ID = kind + 1. A build can omit the middle row, so an
  * ID is never an index into the compiled catalog or a retained review. */
 typedef struct {
     uint8_t kind,frame,bandwidth,pilot,crc_type;
 } audio_ws63_radio_entry;
-#ifdef WS63_AUDIO_VENDOR_GFSK2M
+#ifdef WS63_AUDIO_VENDOR_FT2
+/* Never replay the same candidate ID against the other pilot's version. */
+enum { AUDIO_WS63_RADIO_CATALOG_VERSION=AUDIO_WS63_PILOT==0?3:4 };
+#elif defined(WS63_AUDIO_VENDOR_GFSK2M)
 enum { AUDIO_WS63_RADIO_CATALOG_VERSION=2 };
 #else
 enum { AUDIO_WS63_RADIO_CATALOG_VERSION=1 };
@@ -253,12 +285,15 @@ audio_result audio_ws63_radio_resolve(const audio_iob_direction *,audio_ws63_rad
 /* Complete standard oracle for ONLY those exact local catalog tuples. Null
  * user required. Failure leaves output unchanged; no heap/device/state access. */
 audio_result audio_ws63_radio_airtime(void *,const audio_iob_direction *,uint32_t *);
-#ifdef WS63_AUDIO_VENDOR_GFSK2M
+#if defined(WS63_AUDIO_VENDOR_GFSK2M) || defined(WS63_AUDIO_VENDOR_FT2)
 enum { AUDIO_WS63_VENDOR_BW_MASK=1u<<1 };
 #else
 enum { AUDIO_WS63_VENDOR_BW_MASK=0 };
 #endif
-#ifdef WS63_AUDIO_PCM_PSK4M
+#ifdef WS63_AUDIO_VENDOR_FT2
+enum { AUDIO_WS63_RADIO_FRAME_MASK=3, AUDIO_WS63_RADIO_BW_MASK=1|AUDIO_WS63_VENDOR_BW_MASK,
+       AUDIO_WS63_RADIO_PILOT_MASK=8|(1u<<AUDIO_WS63_PILOT) };
+#elif defined(WS63_AUDIO_PCM_PSK4M)
 enum { AUDIO_WS63_RADIO_FRAME_MASK=3, AUDIO_WS63_RADIO_BW_MASK=5|AUDIO_WS63_VENDOR_BW_MASK,
        AUDIO_WS63_RADIO_PILOT_MASK=12 };
 #else
