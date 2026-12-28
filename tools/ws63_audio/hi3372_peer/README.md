@@ -4068,3 +4068,11 @@ t=$PWD/artifacts/ws63-audio/hi3372-bmic-input-20261228。按先后顺序执行�
   不重启失败窗口。确认两端退出后，同入口 `retired` 读取方格原固定范围。原始文件留在 t。
 * 同入口 `check` 和 `decode` 只做离线证据检查。不能按进程退出码判断媒体通过。
   历史 v7 按本轮 setup/install-release 中原始操作文件核对，旧观察与读取入口已关闭。
+
+### BMIC_INPUT 退场复核
+
+`python3 -I -B tools/ws63_audio/hi3372_peer/bmic_exit.py check` 仅检查已归档
+原观察失败、双端结束和 309 正常 stage 98。相同命令的 `verify` 复核方格退场
+快照，不访问设备。输入是上述固定窗口目录，输出为 JSON。唯一 `snapshot`
+已执行，它仅在原读点从未启动时短暂停核读取同一公开集合并恢复，
+无复位、无写 Flash、无第二次媒体或 RF。保留原观察器的 FAIL。
