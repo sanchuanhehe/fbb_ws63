@@ -45,8 +45,15 @@ extern uint16_t g_em_comm_txpd_desc_offset,g_em_gle_tx_buff_data_size;
 extern uint16_t g_em_comm_sed_offset;
 #endif
 #ifdef WS63_AUDIO_PCM_TX_MCS_FROM_SED
-#if !defined(WS63_AUDIO_NATIVE_TEST) && (!defined(WS63_AUDIO_PCM_BODY_PSK4M) || !defined(WS63_AUDIO_PCM_SECURE))
+#ifndef WS63_AUDIO_NATIVE_TEST
+#if defined(WS63_AUDIO_VENDOR_FT2)
+#if WS63_AUDIO_VENDOR_TURN!=1 || WS63_AUDIO_VENDOR_AC2!=1 || WS63_AUDIO_VENDOR_B2_MAP!=1 || \
+    WS63_AUDIO_VENDOR_TX_PD!=1 || WS63_AUDIO_VENDOR_FT2_PILOT!=0 || WS63_AUDIO_VENDOR_FT2_GAP_US!=223
+#error Per-PDU FT2 MCS requires the pinned protected P0 follower
+#endif
+#elif !defined(WS63_AUDIO_PCM_BODY_PSK4M) || !defined(WS63_AUDIO_PCM_SECURE)
 #error Per-PDU MCS requires the explicit secure PSK4M BODY candidate
+#endif
 #endif
 extern void native_evt_task_gle_iob_fill_txpd(void *,void *);
 #endif
