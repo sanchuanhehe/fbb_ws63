@@ -3660,3 +3660,26 @@ relay-due-g305-sysinfo-20261228 的清单为
 e02ddaac263a5ecea267b28d082bc29bc4148134b66b0e8dbd1aa87d2e56b6d6。
 现按应用的两个动态十进制字段及固定总量核对。其它字段、心跳间隔和静默条件不变；
 所有旧原件都要证明零写入。原始两条心跳重放一致，54 项主机测试通过。
+
+### 2026-12-28　DUE 停扫与时基复核
+
+b305a60fc 对 23121305 写入一次 15 B 停扫命令，19 B 回显与 OK。
+在 `artifacts/ws63-audio/` 中重放 `relay-due-g305-command-20261228`
+及 `relay-due-g305-discovery-after-20261228`。清单 SHA-256 分别为
+`5e422c1a4d409bd5e162d0965ad8c04fdca5dcad19acd140f3c4c23e46c492c8` 和
+`aebe2d48d94013ae2c33c5143e2e4a5a3471a8c74d7fd083eda6dc3f0d06dec2`。
+后样 active 1→0、stop 0→1、received 0→15、stop_entry=1。
+G 的 stage=99、watch=1 未退，保留 needs_review。原 discovery verify-after
+的 32768 Hz 时钟检查失败，退出码 3，不重发命令或更改原判据。
+
+该区间 129484002 tick 与约 4032 至 4035 s 主机包络相符的频率约为
+32090 至 32113 Hz。两次较早的 G305 启动记录分别为 32099、32103 Hz，
+T301 为 31749、31748 Hz。两个 G 值同时落入两段旧观测的范围，32768 均不在。
+DUE 签名应用中 app_main 经 systick_clock_set 再报告 boot clock，
+G 0x2890b2/0x2890b8，T 0x289132/0x289138。旧启动值只用于尺度复核。
+
+追加独立的只读隔离审计。固定 G 一个故障点、T 最多三点，比较上次所有者投影，
+检查 181 个字段及各自 boot_hz、clock_count 和 ready。每点 179 次读取合计
+1005 B，区别延迟到达、任务归属、仍持有的资源与未清的历史位。任一不一致时
+保留失败，不重复读取。主机运行 65 项测试及两份原 ELF 离线复核，
+命令见 tools/ws63_audio/relay_idle/README.md。只读样本不授予烧写或复位许可。

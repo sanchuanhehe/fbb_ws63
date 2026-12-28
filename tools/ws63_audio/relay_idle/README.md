@@ -71,3 +71,26 @@ at_recv 为零、无日志活动、已用和空闲合计 173508 B。旧的逐字
 verify 仅复算串口过程。pair 需另行完成发现后样，核对同一启动、调度、UART 计数、
 命令分发、管理器及应用回调。非独立 OK 仍返回 3。旧 stage 99 故障、
 watch 归还、正常退出、设备恢复及新实验准入分别判定。
+
+## DUE 两端故障隔离读数
+
+只针对 2026-12-28 停扫回执后的 23121305 G、23121301 T，不能套用到重启后的设备。
+从仓库根目录运行。依赖原有 DUE 封存件、系统 Python 3、GDB 和 tkinter 测试环境。
+`fields.py` 只从历史 ELF/DWARF 和签名应用提取公开字段及代码见证。
+`isolation.py` 依赖 `artifacts/ws63-audio/relay-due-calibrated-review-20261228/layout.json`。
+
+```sh
+r=tools/ws63_audio/relay_idle
+python3 -I -B "$r/fields.py" | cmp - artifacts/ws63-audio/relay-due-calibrated-review-20261228/layout.json
+python3 -I -B "$r/isolation.py" offline
+python3 -B -m unittest discover -s "$r"
+python3 -I -B "$r/isolation.py" plan 23121305
+python3 -I -B "$r/isolation.py" verify 23121305
+python3 -I -B "$r/isolation.py" verify 23121301
+```
+
+生成计划、重放与测试均不访问板卡。仅 `capture <序号> --reviewed-read-plan <计划摘要>`
+会通过指定 OpenOCD 访问 AP1，校验六节点占用及运行态，不发 AT、不复位、不停核或烧录。
+一次性输出目录为 `artifacts/ws63-audio/relay-due-isolation-<序号>-20261228/`。
+用首尾主机时刻和板上启动自校准值核对 RTC 低字，保留固定 32768 Hz 的旧结果。
+两种读数均不证明连续运行、回调静止或绑定释放。G 的残留 watch 仍是原始失败。
