@@ -114,3 +114,27 @@ G 核对 25 个函数，T 保持 19 个。输出到 stdout，核对存档
 `artifacts/ws63-audio/relay-due-watch-routing-20261228/review.json`。
 `PYTHONPATH=tools/ws63_audio/relay_idle python3 -B -m unittest test_isolation` 回归三个模式。
 不连接设备。预绑定仍在时，队列空和静止查询成功都不能解除原任务的所有权。
+
+## DUE 两端 Host 进展的补充读数
+
+仅用于旧 DUE 未经后续复位的 G305、T301。依赖前节封存件、系统 Python3、
+tkinter.Tcl 与原只读 OpenOCD。复用 isolation 的固定地址，在两个读点分别夹读
+Host 发布、执行、退还、队列头状态和时钟。额外读数不能解除旧会话持有。
+
+从仓库根运行 `python3 -IB tools/ws63_audio/relay_idle/test_due_watch.py` 只测存档和夹具。
+按如下方式导入（无设备访问），每端分别计算只读计划摘要。
+
+```python
+from pathlib import Path
+import sys
+sys.path.insert(0,str((Path.cwd()/'tools/ws63_audio/relay_idle').resolve()))
+import due_watch as w
+for serial in (w.G,w.T):
+    spec,_=w.plan(serial)
+    print(serial,w.sha(w.js(spec)))
+```
+
+仅在设备独占、旧启动未变且读数计划已独立核对后，才用系统 Python3 -IB 单独调用
+`w.capture(serial, reviewed_sha256)`。每次只读一端，一次进程，两点，不自动重试。
+不触发复位、停核、发送、写设备或打开 UART。输出到 artifacts/ws63-audio 下
+relay-due-worker-序号-20261228。随后 `w.check(serial)` 离线重放，保留所有未决项。
