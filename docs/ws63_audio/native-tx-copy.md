@@ -3710,3 +3710,27 @@ G 0x2890b2/0x2890b8，T 0x289132/0x289138。旧启动值只用于尺度复核。
 G 3010 条指令／9280 B，T 3037 条／9370 B。清单摘要
 `9482d2489e91ee04bd3a5c79b6889c3f371257490a60ba85639985aa80aee984`。
 下一判断需要同一 Host 发布的执行或取消进展，G 异常退出与正常清退分开。
+
+### 2026-12-28　旧 DUE 的 Host 工作和 watch 分开核对
+
+旧应用入口以各自的实际 ELF 为准。新增只读重放
+`python3 -I -B tools/ws63_audio/relay_idle/review_isolation.py --owner-paths`。
+核对函数起止、相应签名应用和历史 AP1 整区的相同字节及链接反汇编。
+G305 的 19 个函数共 3324 条／10174 B，T301 的 19 个共 3351 条／10264 B。
+原先 12 个函数的输出仍逐字节相同。主机 67 项通过。没有新设备操作。
+`artifacts/ws63-audio/relay-due-owner-paths-20261228/` 中 paths.json、legacy.json、
+all-tests.log 和源码摘要，SHA256SUMS 摘要
+`3b09db56a12225e227aab740b894212f1fda036c67c1b362f2d2838f3b8a0a81`。
+
+* T301 的历史同代 UART 依次有 PREBIND 2/2、TM 47/47、连接退休 2/2 和正常断开。
+  0x255756 进入本端 0x2a1176，在 0x2a117a 调原厂 TL 和所有权静止检查。
+  成功才清 watching、link 和应用 pcm_watch。可确认当时该 watch 正常退休。
+  这也符合旧首点的 98、down=1、watch=0，但不能追认中断的三点静止核验。
+* G305 的同名函数在 0x2a10f6。当前所留首点为 99、down=0、watch=1。
+  在这组条件下 0x2560ae/0x2560b2 跳到 0x25725e 后经 0x25615e 返回。
+  没有走 0x257012 到 0x255712 的退休分支。停扫回执不产生已连接对端的断开回调。
+  在这份已安装的 DUE 中未找到该状态可用的正常退出入口。后续 IDLE 的启动修复
+  无法追溯作用于该引用。保留故障，不能伪造断开、清 RAM 或将故障恢复计为正常释放。
+* pending 涵盖生产、排队及回调。原首点无 publication、posted、executed、
+  cancelled 或进入和退出计数，不能追认当时工作归还。即使有后续 Host 进展，
+  也不能证明 G 的 watch 已退休。两端的旧 FAIL 均保留，原窗口不重开。

@@ -1,7 +1,9 @@
-"""Offline-only Tcl execution in a synthetic reader. Never connects to hardware."""
+"""Archived DUE records and synthetic Tcl reads. Never connects to hardware."""
 import copy
+import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tkinter
 import unittest
@@ -10,6 +12,31 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import isolation as z
 from isolation import G, T
+
+
+class ArchivedOwners(unittest.TestCase):
+    def review(self,*args):
+        tool=Path(__file__).with_name('review_isolation.py')
+        return subprocess.check_output([sys.executable,'-I','-B',str(tool),*args])
+
+    def test_original_projection(self):
+        legacy=self.review()
+        self.assertEqual(hashlib.sha256(legacy).hexdigest(),
+                         'dad26c99eeacda3ec1216c6f910323e57b0311f76810518a6dee965e6e974dcd')
+
+    def test_owner_paths_preserve_unresolved_work(self):
+        report=json.loads(self.review('--owner-paths'))
+        for key in ('approval','wireless_idle_proven','task_progress_proven'):
+            self.assertIs(report[key],False)
+        for board,pc,watch in [('G305','0x2a10f6',1),('T301','0x2a1176',0)]:
+            row=report[board]
+            self.assertEqual(row['owner']['cached_pcm_watch'],watch)
+            self.assertEqual(row['violations']['task_work_pending'],1)
+            functions=row['firmware']['matched']
+            self.assertEqual(len(functions),19)
+            self.assertEqual(functions['ws63_native_ssap_watch_retire']['address'],pc)
+            self.assertTrue({'retire_pcm_watch','cancel','execute','ws63_native_work_stop',
+                             'ws63_audio_nmi_host_enter','ws63_audio_nmi_host_exit'}<=functions.keys())
 
 
 class Isolation(unittest.TestCase):

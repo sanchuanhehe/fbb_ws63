@@ -9,7 +9,7 @@ def data(p):
     assert p.is_file() and p.absolute()==p.resolve(),str(p)
     return p.read_bytes()
 def load(p):return json.loads(data(p))
-def audit(n,sn,raw_expected):
+def audit(n,sn,raw_expected,owner_paths=False):
     p=A/f'relay-due-isolation-{sn}-20261228'
     d=A/f'build-host-relay-due-node{n}-20261217'
     app=A/f'relay-pairs-post-guard-ap1-20261228/{sn}/application.bin'
@@ -68,6 +68,10 @@ def audit(n,sn,raw_expected):
         uart=data(A/'control-relay-due-g305-20261217-r1/23121301.uart.bin')
         assert h(uart)=='328562c5374d2db4253891bde8a9dfb9bc7e499e44c4d1ffa1bd8d9a265165f6'
         markers=[b'CONNECTION_RETIRED submitted=2 completed=2 rejected=0 pending=0',b'LLCP_END close=0 destroyed=1 queued=0',b'END bound=1 native_disconnect=1 detach_failed=0',b'sle stop announce in',b'sle remove announce in',b'sle adv cbk in, event:5 status:0']
+        if owner_paths:
+            markers[:0]=[b'PREBIND_RETIRED generation=1 queued=2 delivered=2 discarded=0',
+                         b'TM_RETIRED generation=1 queued=47 delivered=47 discarded=0 cancelled=0 rejected=0']
+            assert all(uart.count(m)==1 for m in markers[:5])
         cursor=0
         for marker in markers:cursor=uart.index(marker,cursor)+len(marker)
     assert b'if {$busy != 0} {echo "OWNER_STOP ' in cfg and cfg.index(b'if {$busy != 0} {echo "OWNER_STOP ')<cfg.index(b'if {$problem} {error "ISO_PUBLIC_MISMATCH"}')
@@ -85,9 +89,9 @@ def audit(n,sn,raw_expected):
     projection={k:flags[k] for k in flags if k.startswith(('task_work_','iob_','ssap_bindings_0_','app_mailbox_','app_bound','app_attempt_acquired','app_fault_control_retired','app_completed_cycles','svc_channel_native_','svc_owner_','boot_','scan_'))}
     return dict(original_reports='G only; T interrupted on first point',files={f:h(data(p/f)) for f in files},
         clock=clock,owner=owner,projected=projection,projection_modes={k:f[k]['check'] for k in projection},
-        owner_samples='before/during/after only, one expected observer PID during',violations=bad,firmware=code(d,app,prov))
+        owner_samples='before/during/after only, one expected observer PID during',violations=bad,firmware=code(d,app,prov,owner_paths))
 
-def code(d,app,prov):
+def code(d,app,prov,owner_paths=False):
     elf=data(d/'ws63-audio.elf'); signed=data(d/'ws63-audio-sign.bin'); old=data(app)
     assert [h(i) for i in (elf,signed,old)]==[prov[k] for k in ('elf','signed','application')]
     assert old==signed.ljust(0x3e6000-0x230000,b'\xff') and len(old)==0x3e6000-0x230000
@@ -95,11 +99,14 @@ def code(d,app,prov):
     segs=[struct.unpack_from('<8I',elf,hdr+stride*i) for i in range(n)]
     syms=subprocess.check_output(['/usr/bin/readelf','-sW',str(d/'ws63-audio.elf')],text=True)
     symbols={(name,kind):(int(a,16),int(n)) for a,n,kind,name in re.findall(r'^\s*\d+: ([0-9a-f]+)\s+(\d+)\s+(OBJECT|FUNC)\s+\w+\s+\w+\s+\d+\s+(\S+)$',syms,re.M)}
-    for name,v in [('work',(0xa3bc90,216)),('slots',(0xa31970,1888)),('gate',(0xa2b140,64))]:
+    objects=[('work',(0xa3bc90,216)),('slots',(0xa31970,1888)),('gate',(0xa2b140,64))]
+    if owner_paths:
+        objects.extend([('host_enter',(0xa2b128,8)),('host_exit',(0xa2b130,8))])
+    for name,v in objects:
         assert symbols[name,'OBJECT']==v
     asm=data(d/'linked.asm').decode(errors='replace')
     spans={}
-    for name,terms in {
+    checks={
         'audio_task':['<ws63_native_work_configure>', '<ws63_native_work_kick_timeout>', '<ws63_native_work_wait>', '<ws63_native_work_stop>'],
         'ws63_audio_control_poll':[',-98','<ws63_native_ssap_poll>'],
         'ws63_native_work_wait':['<LOS_EventRead>'],
@@ -112,7 +119,20 @@ def code(d,app,prov):
         'ws63_native_iob_reap_configured':['<reap_crypto>'],
         'ws63_native_iob_start_configured':[',944','<__wrap_memset>',',882(s6)'],
         'ws63_audio_boot_clock_ready':['0xa2b140',',36(s0)',',44(s0)'],
-    }.items():
+    }
+    if owner_paths:
+        checks['ws63_native_work_kick'].extend([',52(s0)',',56(s0)',',188(s0)'])
+        checks['execute'].extend([',52(s0)',',60(s0)'])
+        checks.update({
+            'cancel':[',52(s0)',',64(s0)',',72(s0)',',24(s0)'],
+            'ws63_audio_nmi_host_enter':['0xa2b128','lw a4,28(a5)','sw a4,4(a5)'],
+            'ws63_audio_nmi_host_exit':['0xa2b130','lw a4,28(a5)','sw a4,4(a5)'],
+            'ws63_native_work_stop':[',188(s0)',',24(s0)',',176(s0)'],
+            'ws63_native_ssap_watch_quiescent':['<watched_peer>','<task>','<cs_find_tl_by_addr>'],
+            'ws63_native_ssap_watch_retire':['<ws63_native_ssap_watch_quiescent>','sb zero,-602(a0)','sw zero,-1676(a0)'],
+            'retire_pcm_watch':['<ws63_native_ssap_watch_retire>','sw a0,0(s0)'],
+        })
+    for name,terms in checks.items():
         pc,size=symbols[name,'FUNC']
         seg,=[x for x in segs if x[0]==1 and x[2]<=pc<=pc+size<=x[2]+x[4]]
         pos=seg[1]+pc-seg[2];offset=seg[3]+pc-seg[2]-0x230000
@@ -133,6 +153,10 @@ def code(d,app,prov):
         byte_count=sum(t['bytes'] for t in spans.values()),instruction_count=sum(t['instructions'] for t in spans.values()))
 
 if __name__=='__main__':
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--owner-paths',action='store_true',help='also verify archived work and watch retirement paths')
+    extended=parser.parse_args().owner_paths
     print(json.dumps(dict(archived_only=True,approval=False,wireless_idle_proven=False,task_progress_proven=False,
-       G305=audit(1,'23121305','0447257aed9b8d87ed8dde1c28ea5f87314d34e266ccb4958ce8a6ef6f3a00ea'),
-       T301=audit(2,'23121301','c3258e743fee9409c84544fe71cf132763973a67459fbfaf9d6678a0fc4764f8')),indent=2,sort_keys=True))
+       G305=audit(1,'23121305','0447257aed9b8d87ed8dde1c28ea5f87314d34e266ccb4958ce8a6ef6f3a00ea',extended),
+       T301=audit(2,'23121301','c3258e743fee9409c84544fe71cf132763973a67459fbfaf9d6678a0fc4764f8',extended)),indent=2,sort_keys=True))

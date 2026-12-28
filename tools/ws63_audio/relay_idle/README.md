@@ -100,3 +100,10 @@ verify 不会产出三点报告。保留两项失败。用 `python3 -I -B tools/
 离线检查首点、失败出口、当次启动时基及历史应用代码。需要 readelf，
 不启用 -O。stdout 应与 `relay-due-calibrated-review-20261228/pair-replay.json` 相同。
 不访问设备、不作为复位或部署放行。
+
+加 `--owner-paths` 可在原始首点、DUE ELF、签名应用及旧 AP1 读回上继续核对
+Host 派发、执行／取消及 SSAP watch 退休路径和 T 的正常断开回执。需要同样的
+readelf 和原始文件。输出 JSON 到 stdout，不访问设备。
+`python3 -I -B tools/ws63_audio/relay_idle/review_isolation.py --owner-paths`
+应与 `artifacts/ws63-audio/relay-due-owner-paths-20261228/paths.json` 一致。
+默认模式保持 12 函数的原始重放。扩展模式每端核 19 个，不授权开新窗口。
