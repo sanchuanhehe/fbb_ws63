@@ -5015,3 +5015,11 @@ SDK 封条、控制器及 309 固定安装。主机测试见 `test_ft2_edge_*.py
 `idle` 读方格，`ready` 离线，`window` 复位双端进行一次媒体观测，
 `retired` 仅在 309 有终态后读取方格，`review` 离线。完整观察要求 54 个对象。
 阶段输出单独存放到 design 目录，不能混入安装或窗口目录。无 E310 操作。
+
+`ft2_edge_origin.decode(probe, slots, gap)` 仅离线解码同次方格的 248 B
+`restart-probe.bin` 和 64 B `restart-slots.bin`。gap 为第二段应有源起点减首段
+提交基准，单位 µs。未知时传 None，保留失败，不给已验 PSN。
+`on_axis` 进一步要求同一 B2 instant、成员代次、两段源起点、第二次先收观察时刻、
+首个实际生成点，在原期限内与 RS01 投影给出同一目标组。返回字典，不操作设备。
+用 `test_ft2_edge_origin.py`、`test_restart_slots.py` 和 `test_restart_queue.py`
+复算，包括未读快照、协议不一致、跨对不连续、单边沿和时钟边界。
