@@ -741,7 +741,7 @@ static void test_media(void)
 #ifdef HI3372_MEDIA_RESTART
 static void test_media_restart(void)
 {
-    for(unsigned trial=0;trial<6;trial++) {
+    for(unsigned trial=0;trial<7;trial++) {
 #ifdef HI3372_MEMBER_CLOCK
         prepare_clock();
         assert(hi3372_control_media_arm(GEN,CONN,20));
@@ -800,10 +800,68 @@ static void test_media_restart(void)
         if(trial==5) {
             assert(hi3372_control_media_cancel(GEN,CONN) && last[3]==12 && sent==2);
             assert(!hi3372_control_media_finish(&next,true) && media.posted_ok==1);
+            key=osal_irq_lock();
+            hi3372_source_identity_down_locked();
+            assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
+            osal_irq_restore(key);
+            continue;
+        }
+        if(trial==6) {
+            down_on_post=true;
+            assert(!hi3372_control_media_finish(&next,true) && media.posted_ok==2 && media.failed);
+            key=osal_irq_lock();
+            assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
+            osal_irq_restore(key);
             continue;
         }
         assert(hi3372_control_media_finish(&next,true) && media.posted_ok==2 && sent==2);
-        assert(hi3372_control_media_cancel(GEN,CONN) && !media.cancelled && !media.failed);
+        if(trial)assert(hi3372_control_media_cancel(GEN,CONN) && !media.cancelled && !media.failed);
+        key=osal_irq_lock();
+        assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
+        hi3372_source_identity_down_locked();
+        if(trial==4) {
+            assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
+            osal_irq_restore(key);
+            continue;
+        }
+        assert(hi3372_control_media_fault_closed_locked(GEN,CONN));
+        assert(!hi3372_control_media_fault_closed_locked(GEN-1,CONN));
+        assert(!hi3372_control_media_fault_closed_locked(GEN,CONN+1));
+        /* Mutate one retained witness at a time, never the live SDK. */
+#define REJECT_CHANGE(field) do { \
+            (field)^=1u; \
+            assert(!hi3372_control_media_fault_closed_locked(GEN,CONN)); \
+            (field)^=1u; \
+        } while(0)
+        REJECT_CHANGE(media_attempt);
+        REJECT_CHANGE(control.requests);
+        REJECT_CHANGE(control.replies);
+        REJECT_CHANGE(control.request);
+        REJECT_CHANGE(control.reply_length);
+        REJECT_CHANGE(control.reply_rc);
+        REJECT_CHANGE(control.reply[0]);
+        REJECT_CHANGE(control.reply[3]);
+        REJECT_CHANGE(control.busy);
+        REJECT_CHANGE(ap_read.busy);
+        REJECT_CHANGE(media.last_id);
+        REJECT_CHANGE(media.slot.token);
+        REJECT_CHANGE(media.slot.method);
+        REJECT_CHANGE(media.action_ok);
+        REJECT_CHANGE(media.posted_ok);
+        REJECT_CHANGE(media.expired);
+        REJECT_CHANGE(media.occupied);
+        REJECT_CHANGE(media_clock.generation);
+        REJECT_CHANGE(media_clock.seen);
+        REJECT_CHANGE(media_clock.backward);
+#undef REJECT_CHANGE
+        uint64_t issue=media_issue_us;
+        media_issue_us=media.received_us+1;
+        assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
+        media_issue_us=media_clock.request_us-1;
+        assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
+        media_issue_us=issue;
+        assert(hi3372_control_media_fault_closed_locked(GEN,CONN));
+        osal_irq_restore(key);
     }
 }
 #endif

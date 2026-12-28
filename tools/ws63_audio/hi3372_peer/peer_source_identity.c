@@ -484,29 +484,43 @@ bool hi3372_control_media_start_locked(uint32_t gen,uint16_t conn,uint64_t now,b
     return true;
 }
 
+/* Check the single borrowed slot and all completions through its token.
+ * Neither the request ID (which wraps) nor the operation count alone suffices. */
+static bool reverse_actions_locked(uint32_t gen,uint16_t conn,uint32_t expected)
+{
+    const hi3372_media_request *r=&media.slot;
+    return !control.busy && !ap_read.busy &&
+        control.generation==gen && control.connection==conn &&
+        media.offered==expected && media.taken==expected && media.actions==expected &&
+        media.action_ok==expected && media.posted==expected && media.posted_ok==expected &&
+        !media.reply_rc && !media.failed && !media.ambiguous && !media.cancelled && !media.stale &&
+        r->generation==gen && r->conn==conn && r->token==expected &&
+        r->method==control.method && r->length==3 &&
+        r->body[0]==AUDIO_AS_START && r->body[1]==1 && r->body[2]==2;
+}
+
 #ifdef HI3372_MEDIA_RESTART
+static bool reverse_reply_locked(uint32_t gen,uint16_t conn,uint32_t expected)
+{
+    const hi3372_media_request *r=&media.slot;
+    return reverse_actions_locked(gen,conn,expected) && !control.malformed && !control.denied &&
+        control.requests==expected && control.replies==expected && !control.reply_rc &&
+        control.request==r->request_id && control.reply_length==4 && !control.reply[3] &&
+        !memcmp(control.reply,r->body,3) && media.seen && media.last_id==r->request_id &&
+        !media.duplicate && !media.occupied && !media.expired;
+}
+
 /* 1/2 are the original START and its optional explicit-refusal reissue.
  * Keep the first token, request-ID watermark and clock. A callback already
  * sampling its clock across this edge must fail the existing attempt check. */
 enum { MEDIA_RESTART_ATTEMPT=3 };
 bool hi3372_control_media_restart_locked(uint32_t gen,uint16_t conn,uint64_t now)
 {
-    const hi3372_media_request *r=&media.slot;
     if(osal_in_interrupt() || !gen || gen!=state.generation || gen!=media.generation ||
        conn!=media.connection || !control_bound_locked(control.server,conn) ||
-       control.busy || ap_read.busy || control.malformed || control.denied ||
-       control.requests!=1 || control.replies!=1 || control.reply_rc ||
-       control.generation!=gen || control.connection!=conn || control.request!=r->request_id ||
-       control.reply_length!=4 || control.reply[3] || memcmp(control.reply,r->body,3) ||
        media.phase!=MEDIA_ARMED || (media_attempt!=1 && media_attempt!=2) ||
        media_clock.backward || !now || now<media.received_us || now<media_issue_us ||
-       !media.seen || media.last_id!=r->request_id || r->generation!=gen || r->conn!=conn ||
-       r->method!=control.method || r->token!=1 || r->length!=3 ||
-       r->body[0]!=AUDIO_AS_START || r->body[1]!=1 || r->body[2]!=2 ||
-       media.offered!=1 || media.taken!=1 || media.actions!=1 || media.action_ok!=1 ||
-       media.posted!=1 || media.posted_ok!=1 || media.reply_rc || media.expired ||
-       media.cancelled || media.duplicate || media.occupied || media.stale ||
-       media.ambiguous || media.failed)return false;
+       !reverse_reply_locked(gen,conn,1))return false;
     media_issue_us=now;
     media_attempt=MEDIA_RESTART_ATTEMPT;
     return true;
@@ -620,24 +634,19 @@ bool hi3372_control_media_cancel(uint32_t gen,uint16_t conn)
 
 bool hi3372_control_media_fault_closed_locked(uint32_t gen,uint16_t conn)
 {
+    /* CLOSED can race the SDK return. Require matching completed actions
+     * before passing on to local, path, credit and Controller checks. */
+    if(osal_in_interrupt() || !gen || state.generation!=gen || state.connection!=conn ||
+       state.active || state.invalid || control.invalid || media.phase!=MEDIA_CLOSED ||
+       media.generation!=gen || media.connection!=conn)return false;
 #ifdef HI3372_MEDIA_RESTART
-    /* The one-START fault certificate cannot retire a restarted channel. */
-    if(media_attempt==MEDIA_RESTART_ATTEMPT)return false;
+    /* Only restart_locked publishes attempt 3, after validating token 1. */
+    if(media_attempt==MEDIA_RESTART_ATTEMPT)
+        return media_clock.seen && !media_clock.backward && media_clock.generation==gen &&
+            media_clock.request_us>=media.armed_us && media_clock.request_us<=media_issue_us &&
+            media.received_us>=media_issue_us && reverse_reply_locked(gen,conn,2);
 #endif
-    /* CM can set CLOSED while a response is posting outside the lock.
-     * Require the one reverse START to have returned through the SDK and
-     * the task. Neither CLOSED alone nor a cancelled request proves this. */
-    const hi3372_media_request *r=&media.slot;
-    return !osal_in_interrupt() && gen && state.generation==gen && state.connection==conn &&
-        !state.active && !state.invalid && !control.busy && !ap_read.busy &&
-        control.generation==gen && control.connection==conn && !control.invalid &&
-        media.phase==MEDIA_CLOSED && media.generation==gen && media.connection==conn &&
-        media.offered==1 && media.taken==1 && media.actions==1 && media.action_ok==1 &&
-        media.posted==1 && media.posted_ok==1 && !media.reply_rc && !media.failed &&
-        !media.ambiguous && !media.cancelled && !media.stale &&
-        r->generation==gen && r->conn==conn && r->token==media.offered &&
-        r->method==control.method && r->length==3 &&
-        r->body[0]==AUDIO_AS_START && r->body[1]==1 && r->body[2]==2;
+    return reverse_actions_locked(gen,conn,1);
 }
 #endif
 

@@ -4454,3 +4454,19 @@ the G post-DOWN credit and the positional comparison. The last 109 T
 descriptors have totals only. Success of this command means the failed
 receipt is consistent. It cannot authorize reuse, reboot or flashing.
 No device commands, network, secret material or new IQ are involved.
+
+On the retained G path only, a second down after a successful reverse START
+now checks two completed responses against the same bound token history.
+The SDK request ID may wrap. Old or borrowed requests and pending events
+still prevent cleanup. Run both existing offline suites from the repository
+root with Clang, Bash and the sibling SDK headers.
+
+```sh
+d=$(mktemp -d)
+bash tools/ws63_audio/hi3372_peer/check_peer_control.sh "$d/control"
+bash tools/ws63_audio/hi3372_peer/check_host_paths.sh "$d/paths"
+```
+
+The `restart-late-return` case uses simulated C callbacks for a 300+90
+source with one late credit. Its one accepted removal ends in the
+fault-specific state. Neither suite touches hardware or proves a real removal.

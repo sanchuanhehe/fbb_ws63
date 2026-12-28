@@ -1012,7 +1012,8 @@ static void restart_window(unsigned base,bool sparse)
     for(unsigned i=0;i<300;++i) {
         if(sparse && i!=0 && i!=31 && i!=32 && i!=288 && i!=299)continue;
         restart_visit(base+i);
-        if(node[6]==8 || i==299)completed_event(paths.handle,node[6],7,APPLY_COUNT);
+        if(node[6]==8 || i==299 || !strcmp(restart_case,"late-return"))
+            completed_event(paths.handle,node[6],7,APPLY_COUNT);
     }
     assert(!node[6] && icb_credit==16 && media_completions.raw_total==restart_accepted &&
            media_completions.applied==restart_accepted && drained(paths.handle,restart_accepted,16));
@@ -1026,13 +1027,38 @@ static bool restart_gate(void)
 static void restart_loss(bool terminal)
 {
     loss_mode="terminal";
-    restart_visit(300);restart_visit(331);restart_visit(332);
-    completed_event(paths.handle,2,7,APPLY_COUNT);
+    /* The retained-member failure had 389 live returns. Keep the sparse
+     * and truncated cases as independent coverage of the same gates. */
+    bool late=!strcmp(restart_case,"late-return");
+    if(late) {
+        for(unsigned i=300;i<390;++i) {
+            restart_visit(i);
+            if(i<389)completed_event(paths.handle,1,7,APPLY_COUNT);
+        }
+        assert(node[6]==1 && icb_credit==15 && media_completions.returns==389);
+    } else {
+        restart_visit(300);restart_visit(331);restart_visit(332);
+        completed_event(paths.handle,2,7,APPLY_COUNT);
+    }
     clear_then_down();
     authorized=dispatch_send=false;
+    if(late) {
+        assert(hi3372_peer_media_cancel_lost_locked(7,1,true));
+        fault_closed=fault_quiet=true;
+        assert(!lost_group_quiet_locked(7,1));
+    }
     completed_event(paths.handle,1,7,APPLY_COUNT);
     assert(icb_credit==16 && !node[6] && lost_tail.checked==1 && lost_tail.returned==1);
-    assert(hi3372_peer_media_cancel_lost_locked(7,1,true));
+    if(late) {
+        assert(credit_tail.down.order==779 && credit_tail.before.order==780 && credit_tail.after.order==781);
+        assert(media_completions.returns==390 && media_completions.applied==389 &&
+               media_completions.paired==389 && media_completions.conflict==1);
+        fault_closed=false;assert(!lost_group_quiet_locked(7,1));fault_closed=true;
+        fault_quiet=false;assert(!lost_group_quiet_locked(7,1));fault_quiet=true;
+        node[6]=1;assert(!lost_group_quiet_locked(7,1));node[6]=0;
+        lost_tail.checked=0;assert(!lost_group_quiet_locked(7,1));lost_tail.checked=1;
+        assert(!loss_removes && live && record.phase==GROUP_PROGRAMMED);
+    } else assert(hi3372_peer_media_cancel_lost_locked(7,1,true));
     fault_closed=fault_quiet=true;
     if(terminal) {
         restart_source(599);
@@ -1073,7 +1099,7 @@ static bool exercise_restart(uint16_t handle)
     terminal_case=authorized=dispatch_send=true;
     icb_credit=16;
     assert(!restart_gate());
-    bool full=!strcmp(restart_case,"full");
+    bool full=!strcmp(restart_case,"full") || !strcmp(restart_case,"late-return");
     if(!strcmp(restart_case,"inflight")) {
         restart_source(299);
         inspect_loan=complete_inside_a4=true;
@@ -1123,7 +1149,8 @@ static bool exercise_restart(uint16_t handle)
     assert(restart_gate() && restart_first.accepted==first && restart_first.credit==16);
     assert(!restart_gate() && paths.ready && !paths.retired && path_requests==2);
     assert(media_completions.member_events==events && media_completions.applied==first);
-    if(!strcmp(restart_case,"loss") || !strcmp(restart_case,"terminal")) {
+    if(!strcmp(restart_case,"loss") || !strcmp(restart_case,"terminal") ||
+       !strcmp(restart_case,"late-return")) {
         restart_loss(!strcmp(restart_case,"terminal"));
         return false;
     }

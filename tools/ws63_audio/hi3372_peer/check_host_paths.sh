@@ -37,7 +37,7 @@ for disposition in quarantine accounted; do
     "${CC:-clang}" "${common[@]}" -DHI3372_NATIVE_HOST_SDU -DHI3372_PEER_CONTROL -DHI3372_NATIVE_MEDIA \
         -DHI3372_TRACE_TX_DISPATCH -DHI3372_MEDIA_RESTART "${extra[@]}" "$p/sdu/pcm_path.c" \
         -o "$out/restart-$disposition"
-    for scenario in full sparse inflight future cancel old over content duplicate terminal loss; do
+    for scenario in full sparse inflight future cancel old over content duplicate terminal loss late-return; do
         "$out/restart-$disposition" "restart-$scenario" > "$out/restart-$disposition-$scenario.bin"
         echo "restart $disposition $scenario PASS"
     done
