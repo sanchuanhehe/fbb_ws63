@@ -2400,6 +2400,9 @@ static __attribute__((noinline)) void tx_retire_report(void)
         osal_printk("[AUDIOPCM] TX_FLUSH_FIRST_BLOCK offset=%u data=%s\r\n",i,line);
     }
 #endif
+    osal_printk("[AUDIOPCM] TX_PD10_SCOPE version=1 parent=%u epoch=%u handle=%u rows=%u omitted=%u returned=%u m000=%u m080=%u m100=%u m180=%u irq=0\r\n",
+        channel.generation,channel.native.epoch,channel.native.handle,t->used,t->omitted,channel.tx_final.returned,
+        (unsigned)t->pd10[0],(unsigned)t->pd10[1],(unsigned)t->pd10[2],(unsigned)t->pd10[3]);
 }
 #endif
 static __attribute__((noinline)) void tx_ledger_report(void)

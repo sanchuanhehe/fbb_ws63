@@ -13331,3 +13331,20 @@ AP、单一晶振、调度抢占或因果。v10 剩余 109 项不补作阴性。
 * 下一次 A/B 只隔离 T 的三个启动入口。沿用真实令牌、底层安全退休检查、
   同步图与原零填充。两方向共 26 tick 为 3250 µs，不能把新一次
   重传直接放入 6500–9500 µs。未更改分类图、时隙或播放策略。
+
+### 309 的 TXPD+10 分账
+
+发送适配已有节点退休原始字。仅在 WS63_AUDIO_VENDOR_TX_RETIRE 构建，
+用已保存的 raw_valid 和 status10 & 0x0180 归入 m000/m080/m100/m180，
+不再读控制器。一次任务态 TX_PD10_SCOPE 汇总与旧记录共用容量限制。
+rows 可包含尚未编程的取消，四桶和统计有原始字的子集。omitted 非零时
+不能当全量。新增私有计数 8 B，不改变 native 完成、credit、安全退休或
+原来的 raw00/raw80/raw08/raw88。四桶只对应两个原始位。
+
+可复现的 CMake/CTest 选项见
+`artifacts/ws63-audio/hi3372-pd10-observation-20261228/`。
+Clang Debug、AUDIO_SANITIZERS=ON，plain 为 37/37；
+diagnostic 另设 -DWS63_AUDIO_VENDOR_TX_PD=1 和
+-DWS63_AUDIO_VENDOR_TX_RETIRE=1，query_media / query_restart
+共 31/31。含四种取值、无原生字、满容量及两段边界。
+三轮旧原始字的独立复算见 d5566a398。新增汇总尚未实测。

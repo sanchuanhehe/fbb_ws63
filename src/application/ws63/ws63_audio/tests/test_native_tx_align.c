@@ -114,6 +114,25 @@ static void retire_table(void)
              .coarse=0x3ffffffcu,.shift=8,.deadline=7,.clock_event=14,.retire_event=14,.clock_sampled=1,
              .program4=512,.offset=512,.pd4=512,.program24=324,.pd24=324}};
     char line[WS63_RETIRE_TEXT];
+    /* Mask the saved return, never status8, the earlier program word, or
+     * the composite flags. An unprogrammed row contributes to no bin. */
+    ws63_native_tx_result sample=r;
+#ifdef WS63_AUDIO_QUERY_RESTART
+    ws63_tx_retire_start(&t,7);
+#endif
+    for(unsigned i=0;i<4;i++) {
+        sample.status10=(uint16_t)(0xfe7fu|(i<<7));
+        sample.status8=sample.pd.pd10=(uint16_t)~sample.status10;
+        if(i==3) { sample.retire_context=2;sample.result=AUDIO_E_CANCELLED; }
+        ws63_tx_retire_record(&t,&sample,3,7,1);
+        assert(t.rows[i][6]==sample.status10 && t.pd10[i]==1);
+    }
+    sample.raw_valid=0;
+    sample.status10=0;
+    ws63_tx_retire_record(&t,&sample,3,7,1);
+    assert(t.used==5 && !t.omitted);
+    for(unsigned i=0;i<4;i++)assert(t.pd10[i]==1);
+    memset(&t,0,sizeof(t));
 #ifdef WS63_AUDIO_QUERY_RESTART
     assert(WS63_TX_PD_LIMIT==600u);
     ws63_tx_retire_start(&t,7);
@@ -130,6 +149,7 @@ static void retire_table(void)
     r.source_generation=8;
     for(unsigned i=0;i<300;i++)ws63_tx_retire_record(&t,&r,3,8,1);
     assert(!t.identity_errors && t.first_count==291 && t.used==591);
+    assert(t.pd10[1]==591);
     ws63_tx_retire_record(&t,&r,3,8,1);
     assert(t.identity_errors==1 && t.first_count==291 && t.used==592);
     r.source_generation=7;
@@ -166,6 +186,7 @@ static void retire_table(void)
     ws63_tx_retire_encode(&t,t.used,line);assert(!line[0]);
     ws63_tx_retire_record(&t,&r,3,7,1);
     assert(t.omitted==1 && t.used==WS63_TX_PD_LIMIT && t.rows[0][7]==255u);
+    assert(!t.pd10[0] && t.pd10[1]==WS63_TX_PD_LIMIT && !t.pd10[2] && !t.pd10[3]);
 #ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
     ws63_tx_first_encode(&t,0,line);assert(strlen(line)==4u*WS63_FIRST_PER_LINE);
     ws63_tx_first_encode(&t,t.used-1u,line);assert(!strcmp(line,"0004"));
@@ -174,6 +195,11 @@ static void retire_table(void)
     r.pd.first_flush=0xdffdu;r.pd.clock_event=r.pd.retire_event=13;
     ws63_tx_retire_record(&t,&r,3,7,1);
     assert(t.rows[0][7]==255 && t.first_flush[0]==1);
+#endif
+#ifndef WS63_AUDIO_QUERY_RESTART
+    ws63_tx_retire_reset(&t);
+    assert(!t.used && !t.omitted);
+    for(unsigned i=0;i<4;i++)assert(!t.pd10[i]);
 #endif
 }
 #endif

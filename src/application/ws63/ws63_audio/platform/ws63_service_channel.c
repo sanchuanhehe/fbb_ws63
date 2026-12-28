@@ -1037,7 +1037,7 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
 #ifdef WS63_AUDIO_QUERY_RESTART
     ws63_tx_retire_start(&s->tx_retire,generation);
 #else
-    s->tx_retire.used=0;s->tx_retire.omitted=0;
+    ws63_tx_retire_reset(&s->tx_retire);
 #endif
 #endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING

@@ -19,7 +19,10 @@ typedef struct {
 #ifdef WS63_AUDIO_VENDOR_FLUSH_FIRST
     uint16_t first_flush[WS63_TX_PD_LIMIT];
 #endif
+    /* Saved raw returns only, indexed by TXPD+10 bits 8:7. No air interpretation. */
+    uint16_t pd10[4];
 } ws63_tx_retire_trace;
+_Static_assert(WS63_TX_PD_LIMIT<=UINT16_MAX,"PD10 trace counter capacity");
 
 #ifdef WS63_AUDIO_QUERY_RESTART
 /* The native owner survives STOP. Split at the accepted source operation,
@@ -30,6 +33,12 @@ static inline void ws63_tx_retire_start(ws63_tx_retire_trace *t,uint32_t generat
     else if(t->first_source && generation && generation==t->first_source+1u && !t->second_source)
         t->second_source=generation;
     else if(t->identity_errors<UINT32_MAX)++t->identity_errors;
+}
+#else
+static inline void ws63_tx_retire_reset(ws63_tx_retire_trace *t)
+{
+    t->used=0;t->omitted=0;
+    for(unsigned i=0;i<4;i++)t->pd10[i]=0;
 }
 #endif
 
@@ -42,6 +51,9 @@ static inline void ws63_tx_retire_record(ws63_tx_retire_trace *t,const ws63_nati
     }
     const ws63_tx_pd_snapshot *d=&r->pd;
     uint16_t *v=t->rows[t->used++];
+    /* A collected cancellation can have no native descriptor. Preserve that
+     * distinction before folding context and result into the legacy flags. */
+    if(r->raw_valid)++t->pd10[(r->status10&0x0180u)>>7];
 #ifdef WS63_AUDIO_QUERY_RESTART
     if(!t->second_source)++t->first_count;
     if((!t->first_source || r->source_generation!=source || !source ||
