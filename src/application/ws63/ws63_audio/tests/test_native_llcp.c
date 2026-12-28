@@ -819,6 +819,18 @@ static void retained_observe(uint32_t tick,uint64_t before,uint64_t after)
 {
     clock_us=after;irq=1;ws63_native_llcp_clock_observed(tick,before,after);irq=0;
 }
+/* Successful reads project remote again. Check all sample values, not
+ * unspecified struct padding. A failed read must preserve every output byte. */
+static int same_retained_sample(const audio_radio_task_sample *x,const audio_radio_task_sample *y)
+{
+    const audio_radio_reference *a=&x->reference,*b=&y->reference;
+    return a->generation==b->generation && a->sequence==b->sequence &&
+        a->remote_tick==b->remote_tick && a->local_tick==b->local_tick &&
+        a->interval_ticks==b->interval_ticks && a->local_fine_us==b->local_fine_us &&
+        a->event_count==b->event_count && a->role==b->role && a->observed_us==b->observed_us &&
+        x->remote.coarse==y->remote.coarse && x->remote.fine_us==y->remote.fine_us &&
+        x->local_tick==y->local_tick && x->before_us==y->before_us && x->after_us==y->after_us;
+}
 static void retained_controller_clocks(void)
 {
     uint64_t start=clock_us;audio_radio_task_sample out,saved;
@@ -827,21 +839,23 @@ static void retained_controller_clocks(void)
         uint64_t base=start+100u;uint32_t tick=wrapped?AUDIO_RADIO_MASK-4u:100u;
         retained_observe(tick,base,base+3u);
         assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK && !t.retained_after_span);
-        saved=out;
+        memcpy(&saved,&out,sizeof(saved));
         retained_observe((tick+16u)&AUDIO_RADIO_MASK,base+1000u,base+3000u);
         assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY &&
             t.reason==WS63_CC_PAIR && t.rejected.condition==WS63_PAIR_SPAN &&
             !t.valid && !t.retained_after_span && !t.retained_consistent && !memcmp(&out,&saved,sizeof(out)));
         assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK && t.retained_after_span &&
             t.retained_consistent && t.valid && t.reference_sequence==t.current_reference &&
-            t.rejected.condition==WS63_PAIR_SPAN && !memcmp(&out,&saved,sizeof(out)));
+            t.rejected.condition==WS63_PAIR_SPAN && same_retained_sample(&out,&saved));
         /* A second wide capture must not replace the good bracket or reset
          * its age. Quantized coarse wrap is handled in the same30bit domain. */
         retained_observe((tick+32u)&AUDIO_RADIO_MASK,base+4000u,base+6000u);
         assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK &&
-            t.retained_after_span && t.retained_consistent && !memcmp(&out,&saved,sizeof(out)));
+            t.retained_after_span && t.retained_consistent && same_retained_sample(&out,&saved));
         clock_us=saved.after_us+15000u;
-        assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK);
+        assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK &&
+            same_retained_sample(&out,&saved));
+        memcpy(&saved,&out,sizeof(saved));
         ++clock_us;
         assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_E_STALE && t.reason==WS63_CC_AGE && !t.valid &&
             !memcmp(&out,&saved,sizeof(out)));
@@ -851,13 +865,13 @@ static void retained_controller_clocks(void)
      * interval cannot overlap the coarse delta never rescue the old object. */
     const uint32_t bad_ticks[]={99u,2000u,100u};
     for(unsigned n=0;n<3;n++) {
-        retained_observe(100,start,start+3u);assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK);saved=out;
+        retained_observe(100,start,start+3u);assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK);memcpy(&saved,&out,sizeof(saved));
         retained_observe(bad_ticks[n],start+1000u,start+3000u);
         assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_E_BUSY &&
             t.reason==WS63_CC_PAIR && t.retained_after_span && !t.retained_consistent &&
             !t.before_us && !t.after_us && !memcmp(&out,&saved,sizeof(out)));
     }
-    retained_observe(100,start,start+3u);assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK);saved=out;
+    retained_observe(100,start,start+3u);assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK);memcpy(&saved,&out,sizeof(saved));
     retained_observe(116,start+1000u,start+3000u);
     put32(env[1]+84,160);
     assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_E_STALE && t.reason==WS63_CC_REFERENCE &&
@@ -870,7 +884,7 @@ static void retained_controller_clocks(void)
     assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_E_STALE && t.reason==WS63_CC_REFERENCE);
     for(unsigned n=0;n<3;n++) {
         retained_observe(100,start+3000u,start+3003u);
-        assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK);saved=out;
+        assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK);memcpy(&saved,&out,sizeof(saved));
         if(n==0)retained_observe(116,0,start+6000u);
         if(n==1)retained_observe(116,start+4000u,start+3999u);
         if(n==2)retained_observe(AUDIO_RADIO_MASK+1u,start+4000u,start+6000u);
@@ -880,9 +894,11 @@ static void retained_controller_clocks(void)
     retained_observe(100,start+6000u,start+6003u);
     assert(ws63_native_llcp_controller_clock(2,2,&out,&t)==AUDIO_OK && t.valid);
     assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK && !t.retained_after_span);
-    retained_observe(108,start+6100u,start+7101u);saved=out;
-    assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK && t.retained_after_span);
-    ws63_controller_clock_trace trace_saved=t;
+    retained_observe(108,start+6100u,start+7101u);memcpy(&saved,&out,sizeof(saved));
+    assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_OK && t.retained_after_span &&
+        same_retained_sample(&out,&saved));
+    memcpy(&saved,&out,sizeof(saved));
+    ws63_controller_clock_trace trace_saved;memcpy(&trace_saved,&t,sizeof(t));
     tid=99;assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_E_CONTEXT);tid=15;
     assert(!memcmp(&t,&trace_saved,sizeof(t)) && !memcmp(&out,&saved,sizeof(out)));
     irq=1;assert(ws63_native_llcp_rx_controller_clock(2,2,&out,&t)==AUDIO_E_CONTEXT);irq=0;

@@ -85,5 +85,6 @@ int main(void)
     assert(audio_pcm_validate(&unsupported)==AUDIO_E_UNSUPPORTED);
     printf("business-v1: 48k24 stereo 5ms=1440B, 2.5ms=720B, duplex=4608000bit/s; demand only, NOT radio admission\n");
     printf("canonical_target_hex=");c=target();assert(audio_business_encode(&c,a,sizeof(a),&na)==AUDIO_OK);
-    for(size_t i=0;i<na;i++)printf("%02x",a[i]);puts("");return 0;
+    for(size_t i=0;i<na;i++)printf("%02x",a[i]);
+    puts("");return 0;
 }

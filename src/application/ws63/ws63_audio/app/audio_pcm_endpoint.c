@@ -1565,7 +1565,8 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
 #endif
     int capture=!seen && receive_budget_used<4;
 #if WS63_AUDIO_PCM_MULTI_CYCLES
-    unsigned quota=4u/PCM_CYCLE_LIMIT+(completed_cycles<4u%PCM_CYCLE_LIMIT?1u:0u);
+    const unsigned extra_cycles=4u%PCM_CYCLE_LIMIT;
+    unsigned quota=4u/PCM_CYCLE_LIMIT+(completed_cycles<extra_cycles?1u:0u);
     capture=capture && receive_budget_cycle_used<quota;
 #endif
 #ifdef WS63_AUDIO_PCM_LATE_COMPLETE

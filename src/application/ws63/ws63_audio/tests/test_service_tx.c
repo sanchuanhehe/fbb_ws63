@@ -89,8 +89,12 @@ int main(int argc,char **argv)
         const ws63_service_tx_plan original=plan;
         for(unsigned n=0;n<9;n++) {
             plan=original;if(n==0)plan.parent=0;if(n==1)plan.generation=0;if(n==2)plan.ticket=0;
-            if(n==3)plan.count=0;if(n==4)plan.count=3;if(n==5)plan.part[1].ticket=101;
-            if(n==6)plan.part[1].length=0;if(n==7)plan.part[0].length=2048;if(n==8)plan.part[0].ticket=0;
+            if(n==3)plan.count=0;
+            if(n==4)plan.count=3;
+            if(n==5)plan.part[1].ticket=101;
+            if(n==6)plan.part[1].length=0;
+            if(n==7)plan.part[0].length=2048;
+            if(n==8)plan.part[0].ticket=0;
             ws63_service_tx before=state;ws63_service_tx_lease l,copy;memset(&l,0xa5,sizeof(l));copy=l;
             assert(ws63_service_tx_prepare(&state,&plan,&l)==AUDIO_E_ARGUMENT && !memcmp(&state,&before,sizeof(state)) &&
                 !memcmp(&l,&copy,sizeof(l)));

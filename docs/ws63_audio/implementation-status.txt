@@ -7048,3 +7048,19 @@ G 接受 66、T 接受 97，均无正式有效回调或消费。T 的 53 个 324
 19 个 CRC24 有效带载视图，单次设备正文比较未唯一匹配，无法裁决 MIC。
 原始证据与复核见 hi3372-interop.md、coupler-rf-evidence.md 的 RECEIPT 小节。
 明文音频准入、双向交付、时延及长期恢复均未因此通过，M0～M5 继续。
+
+2026-12-28 主机编译与复核，基于 55ce51b81。
+按 hi3372-legacy-gcc-review-20261217/all.patch 修复 GCC 16 的缩进、类型诊断
+及采集额度表达式，保留 4 个采集名额。成功时比较控制时钟采样的 14 个字段，
+原 72 B 对象第 46 字节是填充。失败时仍要求输出逐字节不变。首次失败记录见
+该目录 diagnostics.log、tests.log、compare-offsets.log。
+
+在仓库执行 CMAKE_GENERATOR=Ninja python3 -B tools/ws63_audio/test_host.py
+加新目录名。GCC 加 --temporary-build，Clang 加 --sanitize。两次编译快照的
+527 份文件逐一相同，各 1890/1890 通过，不涉及实板。相对 artifacts/ws63-audio/
+分别见 hi3372-integrated-gcc-20261217 和 hi3372-integrated-clang-20261228。
+保留 hi3372-integrated-clang-20261217 的 /tmp 配额失败。原测试驱动在结束时
+才计算工作区摘要，Clang 旧报告因此误含随后加入的三处向量修改。以各自
+source/ 为准，更正清单在 hi3372-public-long-setup-20261228/source-review.json，
+SHA256 d13df017c05d6a55e988a6e21c56827f0e5874846d41db1d998738509bc638ae。
+新驱动统一在编译前从归档源码和实际使用的 SDK 头取摘要。

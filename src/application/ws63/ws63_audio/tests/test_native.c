@@ -778,7 +778,7 @@ int main(void)
      * original native transition is modeled; actual wrapper/ownership is real. */
     const uint8_t raw_fine_cases[]={0,1,124,125};
     for(unsigned wrap=0;wrap<2;wrap++)for(unsigned i=0;i<sizeof(raw_fine_cases);i++) {
-        present=parent_present=1;parent_closing=0;env[265]=env[118]=0;fill();
+        parent_present=1;present=1;parent_closing=0;env[265]=env[118]=0;fill();
         uint32_t coarse=wrap?AUDIO_RADIO_MASK:0;uint8_t raw=raw_fine_cases[i];
         rxpd[16]=raw;rxpd[17]=0;
         for(unsigned k=0;k<4;k++)rxpd[18+k]=(uint8_t)(coarse>>(8u*k));
@@ -880,7 +880,7 @@ static void rx_drain_tests(void)
 {
     ws63_native_rx_drain t,canary,old;
     memset(&canary,0xa5,sizeof(canary));t=canary;
-    present=parent_present=1;parent_closing=0;env[265]=env[118]=0;length=7;rx_tid=15;
+    parent_present=1;present=1;parent_closing=0;env[265]=env[118]=0;length=7;rx_tid=15;
     assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
     assert(ws63_native_iob_rx_epoch(3,11,1)==AUDIO_OK);
     assert(ws63_native_iob_rx_drain_begin(3,12,1,&t)==AUDIO_E_STALE && !memcmp(&t,&canary,sizeof(t)));
@@ -958,7 +958,7 @@ static void rx_drain_tests(void)
 
     /* A different binding's queued payload remains in custody while the
      * native handle being replaced has already lost its Controller owners. */
-    present=second_present=1;
+    second_present=1;present=1;
     assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
     assert(ws63_native_iob_bind(4,1,0x123457,11)==AUDIO_OK);
     for(unsigned n=0;n<2;n++) {

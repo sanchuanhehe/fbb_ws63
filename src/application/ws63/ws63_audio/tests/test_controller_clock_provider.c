@@ -42,7 +42,8 @@ audio_result ws63_native_tx_submit_window(uint16_t h,uint32_t gen,uint32_t ticke
 {
     assert(h==3 && gen==7 && ticket && data && n==1440 && stream==19 && generated<now && deadline>now);
     assert(w->bounded && w->after_us<now && now<=w->through_us);++publications;
-    if(publish_result!=AUDIO_OK)return publish_result;installed=*w;return AUDIO_OK;
+    if(publish_result!=AUDIO_OK)return publish_result;
+    installed=*w;return AUDIO_OK;
 }
 int main(void)
 {

@@ -76,7 +76,8 @@ audio_result audio_ws63_host_collect_retired(uint32_t gen,audio_source_credit_ob
     *out=(audio_source_credit_observation){.before=core.stats.credits,.after=core.stats.credits};
     if(out->before)return AUDIO_OK;
     out->checked=1;audio_result r=ws63_service_channel_collect_tx(&channel,gen,&out->native_collected);
-    if(r==AUDIO_OK)r=audio_poll(&core);out->after=core.stats.credits;return r;
+    if(r==AUDIO_OK)r=audio_poll(&core);
+    out->after=core.stats.credits;return r;
 }
 audio_result ws63_native_deadline_begin(uint32_t gen)
 {assert(gen && !irq);timer_generation=gen;timer_active=1;return AUDIO_OK;}

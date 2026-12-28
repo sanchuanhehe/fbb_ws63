@@ -171,7 +171,7 @@ static void post_auth_source_models(void)
     assert(pcm_source_after_auth(&ran,1,12)==AUDIO_E_STALE && !ran && !order);
     claim_result=1;chosen=0;
     assert(pcm_source_after_auth(&ran,1,12)==AUDIO_E_STATE && !ran && order==1);
-    order=claim_result=0;expected_host_due=0;
+    claim_result=0;order=0;expected_host_due=0;
 }
 #endif
 static void post_llcp_source_models(void)

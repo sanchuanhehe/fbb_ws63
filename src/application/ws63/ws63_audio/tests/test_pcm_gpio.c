@@ -62,8 +62,11 @@ int main(void)
     assert(ws63_pcm_gpio_start(1,2,5,4)==AUDIO_E_STATE);
     for(unsigned condition=0;condition<5;condition++) {
         reset();ws63_pcm_gpio_bind(5,7,9,100);
-        if(condition==0)mux=2;if(condition==1)dir=0xfe;if(condition==2)data=1;
-        if(condition==3)ctl=1;if(condition==4)irq_enable=1;
+        if(condition==0)mux=2;
+        if(condition==1)dir=0xfe;
+        if(condition==2)data=1;
+        if(condition==3)ctl=1;
+        if(condition==4)irq_enable=1;
         assert(ws63_pcm_gpio_start(1,1,5,3)==AUDIO_E_BUSY && !writes);
     }
     reset();begin();before=writes;task_id=9;ws63_pcm_gpio_generated(3,32,10,20);

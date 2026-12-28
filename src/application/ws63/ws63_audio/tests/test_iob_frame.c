@@ -68,7 +68,10 @@ static void codec(void)
     }
     for(unsigned mode=0;mode<4;mode++) {
         f=(audio_iob_periodic_frame){data,320,0,0};
-        if(mode==0)f.segment=4;if(mode==1)f.sdu_in_group=32;if(mode==2)f.length=2048;if(mode==3)f.data=NULL;
+        if(mode==0)f.segment=4;
+        if(mode==1)f.sdu_in_group=32;
+        if(mode==2)f.length=2048;
+        if(mode==3)f.data=NULL;
         assert(audio_iob_periodic_frame_encode(&f,body,sizeof(body),&written)==AUDIO_E_ARGUMENT && written==77);
         assert(!memcmp(body,before,sizeof(body)));
     }
@@ -433,8 +436,11 @@ static void layout_lengths(void)
         id.sdu==5 && id.fragment==1 && id.pdus_per_sdu==2);
     for(unsigned kind=0;kind<6;kind++) {
         audio_iob_periodic_layout bad=layout;out=canary;audio_result expected=AUDIO_E_ARGUMENT;
-        if(kind==0)bad.version=2;if(kind==1)bad.linked=2;if(kind==2)bad.type_index=2;
-        if(kind==3)bad.mic_bytes=2;if(kind==4)bad.version=0;
+        if(kind==0)bad.version=2;
+        if(kind==1)bad.linked=2;
+        if(kind==2)bad.type_index=2;
+        if(kind==3)bad.mic_bytes=2;
+        if(kind==4)bad.version=0;
         if(kind==0 || kind==4)expected=AUDIO_E_UNSUPPORTED;
         assert(audio_iob_periodic_extent_get(kind==5?0:320,167,&bad,&out)==expected && !memcmp(&out,&canary,sizeof(out)));
     }

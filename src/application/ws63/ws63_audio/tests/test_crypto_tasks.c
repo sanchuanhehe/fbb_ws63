@@ -42,7 +42,8 @@ void *list_pop(void *q)
 {
     ws63_crypto_queue *l=q;void *p=l->first;if(!p)return NULL;
     block *b=lookup(p);l->first=b->next;b->next=NULL;assert(l->count);--l->count;
-    if(!l->count)l->last=NULL;return p;
+    if(!l->count)l->last=NULL;
+    return p;
 }
 int memcpy_s(void *dst,size_t cap,const void *src,size_t size)
 {assert(dst && src && size<=cap);memcpy(dst,src,size);return 0;}

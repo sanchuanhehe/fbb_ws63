@@ -49,7 +49,7 @@ static void cycle(uint8_t role,uint16_t bytes,uint32_t period,uint32_t gen)
     assert(outcome.code==7 && outcome.length==1 && outcome.information[0]==3 && !o.queued);
     audio_iob_wire w;
     assert(audio_ws63_pcm_proposal(o.ap,role,0x123456,3220,&w)==AUDIO_OK);
-    assert(w.first_sdu==bytes && w.first_pdu==bytes+7 && w.group_interval==period/125);
+    assert(w.first_sdu==bytes && w.first_pdu==bytes+7u && w.group_interval==period/125);
     assert(w.first_max_time==(bytes==640?44:23) && w.event_interval==(bytes==640?88:46));
     audio_iob_direction d={.frame=0,.bandwidth=0,.pilot=3,.crc_type=0,
         .feedback=26,.pdu_max=(uint16_t)w.first_pdu,.storage_bytes=(uint16_t)w.first_pdu};uint32_t airtime=0;

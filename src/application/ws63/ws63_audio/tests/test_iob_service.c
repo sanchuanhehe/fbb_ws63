@@ -319,7 +319,8 @@ static void timing_grid(void)
             w.anchor_delay_us=a;w.reference_delay_us=ref;points++;
             if(audio_iob_service_measure(&r,&out,NULL)!=AUDIO_OK)continue;
             assert(a>=t.anchor_us && ref>=t.reference_us);
-            if(a<min_a)min_a=a;if(ref<min_r)min_r=ref;
+            if(a<min_a)min_a=a;
+            if(ref<min_r)min_r=ref;
         }
         assert(min_a==t.anchor_us && min_r==t.reference_us);cases++;
     }

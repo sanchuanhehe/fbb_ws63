@@ -74,7 +74,7 @@ int main(int argc,char **argv)
     if(mode==16)irq=1;
     ws63_pcm_envelope_buffer_freed(1,11,0,512,514,512,514);
     irq=0;
-    ws63_pcm_envelope_buffer_freed(1,11,mode==15?0u:1u,1024,1026,1024,1026);
+    ws63_pcm_envelope_buffer_freed(1,11,mode!=15,1024,1026,1024,1026);
     if(mode==17)ws63_pcm_envelope_buffer_freed(1,11,2,1536,1538,1536,1538);
 #endif
     ws63_pcm_layout_report();

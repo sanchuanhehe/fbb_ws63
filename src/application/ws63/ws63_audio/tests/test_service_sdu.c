@@ -117,7 +117,9 @@ static void single(unsigned mode)
     } else if(mode==14) {
         const unsigned lengths[]={0,1,31,32,319,320};
         for(unsigned i=0;i<sizeof(lengths)/sizeof(lengths[0]);i++) {
-            if(i)single_start();request.length=(uint16_t)lengths[i];if(!request.length)request.data=NULL;
+            if(i)single_start();
+            request.length=(uint16_t)lengths[i];
+            if(!request.length)request.data=NULL;
             assert(submit_sdu()==AUDIO_OK);single_body();single_programmed();retired_close();
         }
     } else if(mode==15) {
@@ -126,9 +128,12 @@ static void single(unsigned mode)
         for(unsigned i=0;i<7;i++) {
             window=saved;ws63_native_tx_input value=input;
             const ws63_native_tx_input *p=&value;
-            if(i==0)p=(void *)nodes[0];if(i==1)p=(void *)(UINTPTR_MAX-2u);
-            if(i==2)value.data=ws63_test_em+512;if(i==3)value.prefix_length=4;
-            if(i==4)value.data=(void *)(UINTPTR_MAX-2u);if(i==5)window.received_after_us=899;
+            if(i==0)p=(void *)nodes[0];
+            if(i==1)p=(void *)(UINTPTR_MAX-2u);
+            if(i==2)value.data=ws63_test_em+512;
+            if(i==3)value.prefix_length=4;
+            if(i==4)value.data=(void *)(UINTPTR_MAX-2u);
+            if(i==5)window.received_after_us=899;
             if(i==6)window.target.counter=(UINT64_C(1)<<39)-1u;
             memcpy(em_before,ws63_test_em,sizeof(em_before));
             assert(ws63_native_tx_submit_input_window(1,11,p,21,900,10000,&window)==AUDIO_E_ARGUMENT);
@@ -137,7 +142,8 @@ static void single(unsigned mode)
         retired_close();
     } else if(mode==16) {
         for(unsigned cut=1000;cut<=1002;cut++) {
-            if(cut!=1000)single_start();window.target.through_us=cut;pair_reads=0;pair_clock_count=3;
+            if(cut!=1000)single_start();
+            window.target.through_us=cut;pair_reads=0;pair_clock_count=3;
             for(unsigned n=0;n<3;n++)pair_clocks[n]=1000+n;
 #ifdef WS63_AUDIO_PCM_INPUT_SINGLE_LOCK
             /* Wrapper entry/native entry/lock/freeze then unchanged acceptance
@@ -149,7 +155,8 @@ static void single(unsigned mode)
             audio_result expected=cut==1002?AUDIO_OK:AUDIO_E_TIMEOUT;assert(submit_sdu()==expected);
             pair_reads=pair_clock_count=0;
             if(expected==AUDIO_OK){assert(ws63_native_tx_pause(1,11)==AUDIO_OK);route(0,AUDIO_E_CANCELLED,1);}
-            else no_accept();retired_close();
+            else no_accept();
+            retired_close();
         }
     } else if(mode==17) {
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
@@ -175,7 +182,8 @@ static void single(unsigned mode)
     } else {
 #ifdef WS63_AUDIO_PCM_INPUT_SINGLE_LOCK
         for(unsigned boundary=1;boundary<=2;boundary++)for(unsigned i=0;i<5;i++) {
-            if(boundary!=1 || i)single_start();handoff_mutation=i;handoff_unlocks=boundary;
+            if(boundary!=1 || i)single_start();
+            handoff_mutation=i;handoff_unlocks=boundary;
             memcpy(em_before,ws63_test_em,sizeof(em_before));
             audio_result result=submit_sdu();assert(!handoff_unlocks);
             if(boundary==1) {
@@ -193,7 +201,8 @@ static void single(unsigned mode)
         }
 #else
         for(unsigned i=0;i<5;i++) {
-            if(i)single_start();handoff_mutation=i;handoff_unlocks=2;
+            if(i)single_start();
+            handoff_mutation=i;handoff_unlocks=2;
             memcpy(em_before,ws63_test_em,sizeof(em_before));
             audio_result expected=i==0?AUDIO_E_SECURITY:i==1?AUDIO_E_STALE:i==3?AUDIO_E_TIMEOUT:AUDIO_E_STATE;
             assert(submit_sdu()==expected && !handoff_unlocks);no_accept();
@@ -312,7 +321,8 @@ int WS63_SDU_TEST_MAIN(int argc,char **argv)
     } else if(mode==1) {
         const unsigned lengths[]={0,1,159,160,161,319,320};
         for(unsigned o=0;o<2;o++)for(unsigned n=0;n<sizeof(lengths)/sizeof(lengths[0]);n++) {
-            if(o || n)start();request.length=(uint16_t)lengths[n];request.sdu_in_group=(uint8_t)(o?31:0);
+            if(o || n)start();
+            request.length=(uint16_t)lengths[n];request.sdu_in_group=(uint8_t)(o?31:0);
             if(!request.length)request.data=NULL;
             if(o){assert(submit_sdu()==AUDIO_E_UNSUPPORTED && !sdus.serial);no_accept();}
             else {assert(submit_sdu()==AUDIO_OK);check_body(lengths[n],0);programmed();}
@@ -333,7 +343,8 @@ int WS63_SDU_TEST_MAIN(int argc,char **argv)
         retired_close();
     } else if(mode==3) {
         for(unsigned cut=1000;cut<1003;cut++) {
-            if(cut!=1000)start();window.target.through_us=cut;pair_reads=0;pair_clock_count=4;
+            if(cut!=1000)start();
+            window.target.through_us=cut;pair_reads=0;pair_clock_count=4;
             for(unsigned n=0;n<4;n++)pair_clocks[n]=1000u+n;
             assert(submit_sdu()==AUDIO_E_TIMEOUT);pair_reads=pair_clock_count=0;no_accept();retired_close();
         }
@@ -376,8 +387,11 @@ int WS63_SDU_TEST_MAIN(int argc,char **argv)
         const ws63_service_tx_sdu original=request;
         for(unsigned n=0;n<6;n++) {
             request=original;if(n==0)request.geometry.max_fragment_data_bytes=320;
-            if(n==1)request.length=321;if(n==2)request.sdu_in_group=32;if(n==3)request.window=NULL;
-            if(n==4)request.part_ticket[1]=101;if(n==5){request.geometry=(audio_iob_periodic_geometry){4094,2047};request.length=1;}
+            if(n==1)request.length=321;
+            if(n==2)request.sdu_in_group=32;
+            if(n==3)request.window=NULL;
+            if(n==4)request.part_ticket[1]=101;
+            if(n==5){request.geometry=(audio_iob_periodic_geometry){4094,2047};request.length=1;}
             audio_result expected=(n==0 || n==5)?AUDIO_E_UNSUPPORTED:AUDIO_E_ARGUMENT;
             assert(submit_sdu()==expected && !sdus.serial);no_accept();
         }

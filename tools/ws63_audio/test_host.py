@@ -22,7 +22,8 @@ def main():
     if Path(a.name).name!=a.name or a.name in ('.','..'):p.error('new directory name required')
     out=ROOT/'artifacts/ws63-audio'/a.name;out.mkdir(parents=True,exist_ok=False)
     provenance=repository_state()
-    source=ROOT/'src/application/ws63/ws63_audio';shutil.copytree(source,out/'source')
+    source=out/'source'
+    shutil.copytree(ROOT/'src/application/ws63/ws63_audio',source)
     sdk=out/'sdk-headers';sdk.mkdir()
     inputs=[ROOT/'src/include/errcode.h']+[ROOT/'src/include/middleware/services/bts/sle'/n for n in
         ('sle_common.h','sle_ssap_stru.h','sle_ssap_client.h','sle_ssap_server.h','sle_errcode.h',
@@ -35,6 +36,12 @@ def main():
         'include/driver/security_unified/km.h',
         'include/driver/security_unified/security_sha256.h')]
     for header in inputs:shutil.copy2(header,sdk/header.name)
+    # Record exactly what CMake will consume. A parallel edit of the working
+    # tree during compilation must not change the attribution of the result.
+    source_hashes={str(f.relative_to(source)):hashlib.sha256(f.read_bytes()).hexdigest()
+                   for f in source.rglob('*') if f.is_file()}
+    sdk_hashes={str(f.relative_to(ROOT)):hashlib.sha256((sdk/f.name).read_bytes()).hexdigest()
+                for f in inputs}
     shutil.copy2(__file__,out/'driver.py')
     shutil.copy2(Path(__file__).with_name('provenance.py'),out/'provenance.py')
     env=dict(os.environ,CCACHE_DISABLE='1')
@@ -62,9 +69,7 @@ def main():
         'day_model':a.day_model,
         'pool_capacity_bytes':1440 if a.pool_1440 else 640,
         'sanitizers':'ASan+UBSan; LeakSanitizer disabled because runtime ptrace restriction' if a.sanitize else 'none',
-        'sdk_headers':{str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in inputs},
-        'results':results,'sources':{str(f.relative_to(source)):hashlib.sha256(f.read_bytes()).hexdigest()
-                                   for f in source.rglob('*') if f.is_file()},**temporary}
+        'sdk_headers':sdk_hashes,'results':results,'sources':source_hashes,**temporary}
     # Persist the reproducible result before removing this task's object files.
     (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
     if a.temporary_build and passed:

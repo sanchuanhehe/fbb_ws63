@@ -28,7 +28,8 @@ audio_result ws63_native_ssap_events(uint16_t lcid,const uint16_t *handles,uint8
 audio_result ws63_native_ssap_notify(uint16_t lcid,uint16_t handle,const uint8_t *p,uint16_t n)
 {
     const uint8_t value[]={3,2,1,2};assert(lcid==4 && handle==18 && n==sizeof(value) && !memcmp(p,value,n));
-    if(notify_result==AUDIO_OK)++notifications;return notify_result;
+    if(notify_result==AUDIO_OK)++notifications;
+    return notify_result;
 }
 audio_result audio_service_properties_check_ap(uint8_t c,uint16_t conn,uint8_t ap,const uint8_t *v,size_t n,unsigned step)
 { (void)c;(void)conn;(void)ap;(void)v;(void)n;(void)step;return AUDIO_E_BUSY; }

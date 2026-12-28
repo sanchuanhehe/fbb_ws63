@@ -93,7 +93,8 @@ audio_result ws63_native_llcp_first_map(uint16_t acb,uint32_t g,audio_radio_inst
         assert(audio_map_record(&t,&e)==AUDIO_OK);
         r=audio_map_select(&t,f.remote_begin,span,now,&selected);
     }
-    if(r==AUDIO_OK)*out=f;return r;
+    if(r==AUDIO_OK)*out=f;
+    return r;
 }
 audio_result ws63_native_llcp_update_guard(const ws63_iob_parent *p,const ws63_first_map *f,audio_radio_reference *r)
 {

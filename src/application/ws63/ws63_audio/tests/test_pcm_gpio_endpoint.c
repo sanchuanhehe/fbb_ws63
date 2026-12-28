@@ -20,7 +20,8 @@ void ws63_pcm_gpio_submitted(uint32_t stream,uint32_t frame,uint32_t ticket,audi
 {
     assert(!irq && stream==last_generated_stream && frame==last_generated_frame);
     assert(last_generate_done<=before && before<=after && after<=clock_us);
-    if(result==AUDIO_OK)assert(ticket);++gpio_submitted;
+    if(result==AUDIO_OK)assert(ticket);
+    ++gpio_submitted;
 }
 void ws63_pcm_gpio_native(uint32_t stream,const ws63_native_tx_result *r) { (void)stream;(void)r; }
 void ws63_pcm_gpio_received(uint32_t stream,uint32_t frame,uint16_t seq,uint64_t at)

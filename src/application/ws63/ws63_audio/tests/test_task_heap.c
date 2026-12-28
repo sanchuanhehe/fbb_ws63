@@ -24,7 +24,8 @@ static void attach(owner *o)
 static int claim(owner *o,void *p,void *v,ws63_crypto_task_token *id)
 {
     assert(locks);int r=ws63_task_heap_claim(&o->heap,p,v,o->permit);
-    if(r==1)*id=(ws63_crypto_task_token){0,o->serial};return r;
+    if(r==1)*id=(ws63_crypto_task_token){0,o->serial};
+    return r;
 }
 int ws63_crypto_task_heap_claim(void *p,void *v,ws63_crypto_task_token *id) {return claim(&ram,p,v,id);}
 int ws63_aes_task_heap_claim(void *p,void *v,ws63_crypto_task_token *id) {return claim(&aes,p,v,id);}
