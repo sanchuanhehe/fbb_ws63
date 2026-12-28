@@ -55,7 +55,7 @@ class Slots(TestCase):
                 self.assertEqual((d['sectors'],d['tail_bytes']),(pages,remaining))
             with self.assertRaises(ValueError): b._restart_slot_profile(bytes(0x1e0001))
 
-    def stage(self,active,ft2=False,p0=False,phase=False):
+    def stage(self,active,ft2=False,p0=False,phase=False,edge=False):
         # Stage just the injected defines. Product source copies, commands, signing, map and object IO are stand-ins.
         with tempfile.TemporaryDirectory() as d, contextlib.ExitStack() as stack:
             root=Path(d); stage=root/'stage'; out=root/'out'
@@ -70,7 +70,7 @@ class Slots(TestCase):
                     self.assertEqual('--restart-slots' in args,active)
                     self.assertEqual([s for s in args if s.startswith('--')],['--'+k.replace('_','-') for k in FLAGS]+
                                      (['--restart-slots'] if active else [])+(['--stock-peer-ft2-2m'] if ft2 else [])+
-                                     (['--first-phase'] if phase else []))
+                                     (['--first-phase'] if phase else [])+(['--restart-edge'] if edge else []))
                 else:
                     self.assertTrue(args[0]=='rsync' or args[1]=='build.py' or args[1].endswith('change_sign_cfg.py'))
             fake=stack.enter_context(patch.object(b.subprocess,'run',side_effect=cmd))
@@ -82,14 +82,15 @@ class Slots(TestCase):
             with patch.object(b,'build_in') as dispatch:
                 b.build(root/'absent',out,1,**(CFG|dict(restart_slots=active,stock_peer_gfsk_2m=not ft2,
                                                         stock_peer_ft2_2m=ft2 and not p0,stock_peer_ft2_2m_p0=p0,
-                                                        first_phase=phase)))
+                                                        first_phase=phase,restart_edge=edge)))
             phy=[x.args for x in inject.call_args_list if 'HI3372_STOCK_PEER_FT2_2M' in x.args[-1]]
             self.assertEqual([args[0].name for args in phy], ['peer_iso_group.c'] if ft2 else [])
             if ft2:self.assertEqual('_P0 1' in phy[0][-1],p0)
             for tag,files in [('RESTART_SLOTS',{'peer_local_audio','peer_iso_group'} if active else set()),
                               ('RESTART_QUEUE',{'peer_local_audio'}), ('FT2_SED',{'peer_local_audio'} if ft2 else set()),
                               ('FT2_SYNC64',{'peer_local_audio'} if phase else set()),
-                              ('FIRST_PHASE',{'peer_local_audio'} if phase else set())]:
+                              ('FIRST_PHASE',{'peer_local_audio'} if phase else set()),
+                              ('RESTART_EDGE',{'peer_local_audio'} if edge else set())]:
                 self.assertEqual({p.stem for p in main.glob('*.c') if '#define HI3372_'+tag+' 1\n' in p.read_text()},files)
             self.assertIs(dispatch.call_args.args[-1],active)
             self.assertEqual((main/'peer_first_phase.h').exists(),phase)
@@ -98,6 +99,7 @@ class Slots(TestCase):
                 names='\n'.join(parts[-1] for line in records if (parts:=line.split()) and
                               parts[-1].startswith(('hi3372_','__wrap_','sle_', 'share_', 'ssaps_', 'gle_')))
             if phase:names+='\nhi3372_first_phase'
+            if edge:names+='\nhi3372_restart_probe'
             frozen={k:(A/k).read_bytes() for k in ('application.bin','application_signed.bin')}
             with patch.object(Path,'read_bytes',autospec=True,side_effect=lambda p:frozen[p.name]), \
                  patch.object(Path,'read_text',return_value=names+('\n'+SLOT if active else '')+('\n'+FT2+'\n'+SED if ft2 else '')):
@@ -158,7 +160,20 @@ class Slots(TestCase):
             with self.assertRaises(ValueError):self.layout(True,rows+more,True,True)
         with self.assertRaises(ValueError):self.layout(True,rows+[extra],True)
 
-    def layout(self,active,extra,ft2=False,phase=False):
+    def test_edge(self):
+        with self.assertRaises(ValueError):self.stage(True,True,True,False,True)
+        ph=self.stage(True,True,True,True)
+        self.assertEqual(self.stage(True,True,True,True,True),ph|dict(restart_probe=dict(
+            version=2,bytes=248,symbol='hi3372_restart_probe',attempts=2,limit_us=2000,second_window_only=True)))
+        rows=['600184c8 00000040 b '+SLOT,'60018508 00000060 b '+FT2,'60018568 00000060 b '+SED,
+              '600185c8 00000218 b hi3372_first_phase']
+        probe='600187e0 000000f8 b hi3372_restart_probe'
+        self.assertEqual(self.layout(True,rows+[probe],True,True,True)['hi3372_restart_probe']['size'],248)
+        for more in [[],[probe,probe],[probe.replace('0f8','0f4')],[probe.replace('7e0','7e4')]]:
+            with self.assertRaises(ValueError):self.layout(True,rows+more,True,True,True)
+        with self.assertRaises(ValueError):self.layout(True,rows+[probe],True,True)
+
+    def layout(self,active,extra,ft2=False,phase=False,edge=False):
         # Synthesized llvm text for shape and size only. No claim about new executable instructions.
         symbols={n:(d['address'][2:],'b') for n,d in D['native_layout'].items()}
         symbols.update({n:(addr,'T') for addr,n in D['fault_retirement']})
@@ -188,7 +203,7 @@ class Slots(TestCase):
              patch.object(link,'checked_owner_route',return_value=D['parent_route']), \
              patch.object(link,'dispatch_registration',return_value={}):
             return link.check(A/'application.elf',BASE,**FLAGS,restart_slots=active,stock_peer_ft2_2m=ft2,
-                              first_phase=phase)['native_layout']
+                              first_phase=phase,restart_edge=edge)['native_layout']
 
     def test_slot_symbol(self):
         good='600184c8 00000040 b '+SLOT

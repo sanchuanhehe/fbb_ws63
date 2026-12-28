@@ -118,7 +118,10 @@ def checked_owner_route(read, symbols):
 
 def check(elf, tools, paths=False, media=False, start_response=False, native_media=False, first_tx=False,
           fault_group=False, tx_handoff=False, tx_dispatch=False, retire_host_drop=False, media_restart=False,
-          restart_queue=False, restart_slots=False, stock_peer_ft2_2m=False, first_phase=False):
+          restart_queue=False, restart_slots=False, stock_peer_ft2_2m=False, first_phase=False,
+          restart_edge=False):
+    if restart_edge and not first_phase:
+        raise ValueError("restart edge requires first phase")
     if first_phase and not stock_peer_ft2_2m:
         raise ValueError("first phase requires the FT2 member")
     if stock_peer_ft2_2m and not restart_slots:
@@ -152,6 +155,8 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
         raise ValueError("FT2 profile and linked events disagree")
     if restart_slots != ("hi3372_restart_slots" in symbols):
         raise ValueError("restart slots profile and linked witness disagree")
+    if restart_edge != ("hi3372_restart_probe" in symbols):
+        raise ValueError("restart profile and probe disagree")
     if first_phase != ("hi3372_first_phase" in symbols):
         raise ValueError("first phase profile and witness disagree")
     rows = []
@@ -256,6 +261,8 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                                 expected_records.extend((("hi3372_ft2_events",96),("hi3372_ft2_sed",96)))
                             if first_phase:
                                 expected_records.append(("hi3372_first_phase",536))
+                                if restart_edge:
+                                    expected_records.append(("hi3372_restart_probe",248))
                                 edges["hi3372_local_duplex"] += ("first_phase_origin","phase_snapshot")
                             edges["hi3372_local_duplex"] += ("bind_restart_slots",)
                             edges["bind_restart_slots"] = ("queue_fields", "hi3372_peer_media_slots_locked")
@@ -324,6 +331,8 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                     hits = [row.split() for row in objects if row.split()[-1:] == [name]]
                     if len(hits)!=1 or int(hits[0][1],16)!=size or hits[0][2] not in ("B","b"):
                         raise ValueError("unexpected native media record: "+name)
+                    if name=="hi3372_restart_probe" and int(hits[0][0],16)%8:
+                        raise ValueError("restart probe alignment")
                     layout[name] = dict(address=hex(int(hits[0][0],16)), size=size)
                 result["native_layout"] = layout
             else:
@@ -351,6 +360,7 @@ if __name__ == "__main__":
     parser.add_argument("--restart-queue", action="store_true", help="verify the RQ01 task sampler and second reverse reply gate")
     parser.add_argument("--restart-slots", action="store_true", help="verify the second START slot witness")
     parser.add_argument("--stock-peer-ft2-2m", action="store_true", help="require the FT2 event pair")
+    parser.add_argument("--restart-edge", action="store_true", help="require bounded restart snapshots")
     parser.add_argument("--first-phase", action="store_true", help="require phase acquisition and the submit brackets")
     parser.add_argument("--retire-host-drop", action="store_true", help="check local cancellation owner and credit fence")
     parser.add_argument("--fault-group", action="store_true", help="require the fault retirement owner and guard calls")
@@ -359,4 +369,4 @@ if __name__ == "__main__":
     print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response,
                            args.native_media, args.first_tx, args.fault_group, args.tx_handoff,
                            args.tx_dispatch, args.retire_host_drop, args.media_restart, args.restart_queue,
-                           args.restart_slots, args.stock_peer_ft2_2m, args.first_phase), indent=2))
+                           args.restart_slots, args.stock_peer_ft2_2m, args.first_phase, args.restart_edge), indent=2))

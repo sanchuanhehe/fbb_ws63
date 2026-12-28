@@ -92,7 +92,7 @@ static void osal_irq_restore(unsigned v) { assert(irq && irq==v);irq=0; }
 static bool media_live_locked(uint32_t g,uint16_t c) { assert(irq && g==9 && c==1);return fault!=30; }
 static bool hi3372_peer_media_slots_locked(uint32_t g,uint16_t c,uint16_t m,uint16_t b)
 {
-    assert(irq && g==9 && c==1 && m==0xa2 && b==360);
+    assert(irq && g==9 && c==1 && m==0xa2 && b==(fault==40 ? 361 : 360));
     if(fault==31)return false;
     ++commits;
     return true;
@@ -105,6 +105,23 @@ static uint32_t observed(unsigned a,unsigned width)
     ++total_reads;
 #ifdef HI3372_RESTART_SLOTS
     if(first_stats.accepted && !stats.accepted) {
+#ifdef HI3372_RESTART_EDGE
+        if(fault>=40) {
+            if(a==GROUP+108 && owners==2 && fault==41)return 0;
+            if(a==GROUP+108 && owners==5 && fault==42)return 0;
+            if(a==GROUP+108 && owners==5 && fault==43)clock_us+=1999;
+            if(a==MEMBER+196) {
+                unsigned i=event_reads++;
+                if(fault==44 && i==3)return 0x9000a;
+                if(fault==45 && i)return 0xa0009;
+                if(fault==46 && i)return 0x9000a;
+                return i ? 0x90009 : 0x90008;
+            }
+            if(a==MEMBER+428 && fault==47 && event_reads>2)return 321;
+            if(a==MEMBER+428 && fault==48 && event_reads>1)return 321;
+            if(a==MEMBER+376 && fault==49)return 351;
+        }
+#endif
         switch(a) {
             case MEMBER+92: return 410;
             case MEMBER+124: return 83240;
@@ -477,6 +494,9 @@ static void test_restart_slots(void)
     b.event++;assert(!next_slots(&b,652350000));
     for(unsigned i=0;i<12;i++) {
         const unsigned why[]={0,2,4,7,9,10,11,13,14,30,31,6};
+#ifdef HI3372_RESTART_EDGE
+        memset(&restart_probe,0,sizeof(restart_probe));
+#endif
         reset(why[i]);commits=0;
         memset(&slots,0,sizeof(slots));
         stats.generation=9;stats.conn=1;stats.generated=0;
@@ -487,9 +507,33 @@ static void test_restart_slots(void)
         bool bound=bind_restart_slots(9,1,lead.due,&origin);
         assert(bound==(i==0) && commits==bound && !irq);
         assert((slots.status==1)==bound && origin==(bound?360:0));
+#ifdef HI3372_RESTART_EDGE
+        const unsigned reasons[]={1,2,3,0,1,1,1,6,1,1,1,5};
+        assert(restart_probe.reason[0]==reasons[i] && restart_probe.attempts==(why[i]!=7));
+#endif
         assert(!bind_restart_slots(9,1,lead.due,&origin) && commits==bound && !irq);
     }
     puts("RS01 task, single bind, elapsed and rollover boundaries passed");
+#ifdef HI3372_RESTART_EDGE
+    for(unsigned n=40;n<50;n++) {
+        reset(n);commits=0;
+        memset(&slots,0,sizeof(slots));
+        memset(&restart_probe,0,sizeof(restart_probe));
+        lead.due=lead.observed=clock_us=1000000+3597215;
+        uint16_t origin=0;
+        bool bound=bind_restart_slots(9,1,lead.due,&origin);
+        assert(bound==(n==40) && commits==bound && !irq && origin==(bound?361:0));
+        const unsigned first[]={7,4,7,7,7,6,6,7,6,6},last[]={1,0,4,1,6,0,0,1,0,0};
+        assert(restart_probe.reason[0]==first[n-40] && restart_probe.reason[1]==last[n-40]);
+        assert(restart_probe.magic==0x32305352 && !restart_probe.reserved);
+        assert(restart_probe.attempts==1+(first[n-40]==7) && event_reads==2*restart_probe.attempts);
+        assert(restart_probe.reads[0].counts.events[0]==8);
+        if(n==40)assert(slots.starts==9 && slots.event==410 && owners==6);
+        if(n==43)assert(slots.status==5 && slots.end-slots.begin==2000);
+        assert(!bind_restart_slots(9,1,lead.due,&origin) && commits==bound);
+    }
+    puts("RS02 one START crossing, owner changes, mixed snapshots and total deadline passed");
+#endif
 }
 #endif
 

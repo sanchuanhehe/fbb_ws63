@@ -59,10 +59,11 @@ common=(-std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined
  -I"$P" -I"$H" -I"$H/osal" -I"$H/middleware/services/bts/sle" -I"$M" -I"$C/core" -I"$C/include"
  -I"$H/../middleware/chips/socmn2/include/shared" -I"$H/../drivers/chips/socmn2/include/shared"
  "$P/test_peer_install_check.c")
-for variant in original ft2 sync64; do
+for variant in original ft2 sync64 edge; do
  opts=()
  if [[ $variant != original ]]; then opts=(-DHI3372_FT2_SED=1); fi
- if [[ $variant == sync64 ]]; then opts+=(-DHI3372_FT2_SYNC64=1); fi
+ if [[ $variant == sync64 || $variant == edge ]]; then opts+=(-DHI3372_FT2_SYNC64=1); fi
+ if [[ $variant == edge ]]; then opts+=(-DHI3372_RESTART_EDGE=1); fi
  /usr/bin/clang "${common[@]}" "${opts[@]}" -o "$Q/sed-$variant"
  "$Q/sed-$variant"
  /usr/bin/clang "${common[@]}" "${opts[@]}" -fno-sanitize=all -Os -o "$Q/sed-$variant-os"

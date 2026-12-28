@@ -564,6 +564,53 @@ static uint16_t next_slots(const restart_read *r,uint64_t gap)
     return (uint16_t)(elapsed+1);  /* Leave the first unseen START unused. */
 }
 
+#ifdef HI3372_RESTART_EDGE
+#if !defined(HI3372_FIRST_PHASE) && !defined(HI3372_INSTALL_FIXTURE)
+#error "RS02 requires PH01"
+#endif
+/* Single writer: AS, after slots.magic excludes re-entry. Keep both raw
+ * pairs, even for an unbound session. No addresses or security state. */
+static struct {
+    uint32_t magic;
+    uint8_t attempts,reason[2],reserved;
+    restart_read reads[4];
+} restart_probe __asm__("hi3372_restart_probe") __attribute__((used,aligned(8)));
+_Static_assert(sizeof(restart_probe)==248 &&
+               __builtin_offsetof(restart_read,counts.events[0])==22,"RS02 ABI");
+
+static bool restart_start_only(const restart_read *a,const restart_read *b,uint64_t gap)
+{
+    const unsigned off=__builtin_offsetof(restart_read,counts.events[0]);
+    const uint8_t *x=(const uint8_t *)a,*y=(const uint8_t *)b;
+    if(b->counts.events[0]!=a->counts.events[0]+1u || memcmp(x,y,off) ||
+       memcmp(x+off+2,y+off+2,sizeof(*a)-off-2))return false;
+    unsigned n=next_slots(a,gap);
+    return n && next_slots(b,gap)==n+1;
+}
+#endif
+
+/* Read in opposite orders, with the live owner checked at all three
+ * boundaries. A stable sample alone never authorizes a binding. */
+static __attribute__((always_inline)) inline unsigned restart_pair(
+    restart_read *a,uint32_t m,uint32_t g,uint32_t gen,uint16_t conn)
+{
+    restart_read *b=a+1;
+    if(!install_owner(m,g))return 2;
+    a->event=BMIC_U32(m+92);
+    queue_fields(m,g,first_stats.accepted,&a->queue);
+    member_read(m,&a->counts);
+    if(!install_owner(m,g))return 3;
+    member_read(m,&b->counts);
+    queue_fields(m,g,first_stats.accepted,&b->queue);
+    b->event=BMIC_U32(m+92);
+    slots.event=a->event;slots.scheduled=a->counts.scheduled;slots.window=a->counts.window;
+    slots.base=a->queue.base;slots.offset=a->queue.offset;slots.psn=a->queue.psn;slots.target=a->queue.target;
+    slots.starts=a->counts.events[0];slots.ends=a->counts.events[1];
+    if(!install_owner(m,g))return 4;
+    if(!current(gen,conn))return 5;
+    return memcmp(a,b,sizeof(*a)) ? 6 : 1;
+}
+
 static __attribute__((noinline)) bool bind_restart_slots(uint32_t gen,uint16_t conn,
                                                         uint64_t base,uint16_t *origin)
 {
@@ -580,21 +627,27 @@ static __attribute__((noinline)) bool bind_restart_slots(uint32_t gen,uint16_t c
        base!=lead.due || slots.begin<lead.observed || base>UINT64_MAX-PERIOD_US)return false;
     slots.status=3;
     uint32_t m=BMIC_U32(0xfe74),g=BMIC_U32(0x10314);
-    restart_read a={0},b={0};
-    if(!install_owner(m,g))return false;
-    a.event=BMIC_U32(m+92);
-    queue_fields(m,g,first_stats.accepted,&a.queue);
-    member_read(m,&a.counts);
-    if(!install_owner(m,g))return false;
-    member_read(m,&b.counts);
-    queue_fields(m,g,first_stats.accepted,&b.queue);
-    b.event=BMIC_U32(m+92);
-    slots.event=a.event;slots.scheduled=a.counts.scheduled;slots.window=a.counts.window;
-    slots.base=a.queue.base;slots.offset=a.queue.offset;slots.psn=a.queue.psn;slots.target=a.queue.target;
-    slots.starts=a.counts.events[0];slots.ends=a.counts.events[1];
-    if(!install_owner(m,g) || memcmp(&a,&b,sizeof(a)) || !current(gen,conn))return false;
+    uint64_t gap=base-first_stats.source_begin;
+#ifdef HI3372_RESTART_EDGE
+    restart_probe.magic=0x32305352;
+    restart_read *a=restart_probe.reads;
+    for(unsigned i=0;;i++,a+=2) {
+        restart_probe.attempts=i+1;
+        unsigned reason=restart_pair(a,m,g,gen,conn);
+        restart_probe.reason[i]=reason;
+        if(reason==1) {
+            if(i && memcmp(a-1,a,sizeof(*a)))return false;
+            break;
+        }
+        if(i || reason!=6 || !restart_start_only(a,a+1,gap))return false;
+        restart_probe.reason[0]=7;
+    }
+#else
+    restart_read pair[2]={0},*a=pair;
+    if(restart_pair(a,m,g,gen,conn)!=1)return false;
+#endif
     slots.status=4;
-    uint16_t psn=next_slots(&a,base-first_stats.source_begin);
+    uint16_t psn=next_slots(a,gap);
     if(!psn)return false;
     slots.status=5;
     slots.end=hi3372_media_now_us();

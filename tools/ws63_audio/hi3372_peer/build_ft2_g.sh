@@ -2,14 +2,16 @@
 # From fbb_ws63 root. Standalone build/archive only. No install, probe or UART.
 set -euo pipefail
 umask 077
-if (( $# < 2 || $# > 3 )); then echo 'usage: build_ft2_g.sh NEW_SDK_ROOT FT2_COMMIT [--first-phase]' >&2; exit 2; fi
+if (( $# < 2 || $# > 3 )); then echo 'usage: build_ft2_g.sh NEW_SDK_ROOT FT2_COMMIT [--first-phase|--restart-edge]' >&2; exit 2; fi
 mode=p0
 extra=()
 headers=()
 if (( $# == 3 )); then
-    [[ $3 == --first-phase ]]
-    mode=phase
-    extra=("$3")
+    case "$3" in
+        --first-phase) mode=phase; extra=("$3") ;;
+        --restart-edge) mode=edge; extra=(--first-phase "$3") ;;
+        *) exit 2 ;;
+    esac
     headers=(peer_first_phase.h)
 fi
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)

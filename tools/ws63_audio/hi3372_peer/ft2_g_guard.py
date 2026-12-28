@@ -21,6 +21,12 @@ PHASE = CHANGED | {
     'peer_local_audio.c':'dd2ac479e534fd5002087df009d58aaec177bd6674facb9fbbef109f36c686d9',
     'sdu/check_link.py':'fbbe5fb1d01683aa057abde14017dfb15c12c3f9b2c2355ac5f6c9657e7888ef',
 }
+EDGE = PHASE | {
+    'build.py':'fac2d09278575c658cda3ad0f86cc3b00fc5003a56bd2710f587d075c34740f5',
+    'sdu/check_link.py':'b2c98ef83c6b41e2b8be5bd2216dfd72d827f044b438493810193d746517f2bf',
+    'peer_install_check.h':'4f4c3a7a56b9294053a777026ea72f6f7974c55d51bf80fe820b75baadb7db89',
+}
+
 def require(ok, name):
     if not ok:
         raise ValueError(str(name))
@@ -35,7 +41,7 @@ def same(actual,expected):
         require(key in actual and key in expected and
                 json.dumps(actual[key],sort_keys=True)==json.dumps(expected[key],sort_keys=True),key)
 
-def inputs(stage,phase=False):
+def inputs(stage,phase=False,edge=False):
     check(REF/'manifest.json','d4465a0e38525d32454fa909648233a25d12820ed6b532c5913a41d56b8dbf9c')
     m=read(REF/'manifest.json')
     for name,d in m['sdk'].items():
@@ -48,14 +54,14 @@ def inputs(stage,phase=False):
     for name,d in m['core_inputs'].items():
         check(stage/CORE/'core'/name,d)
     check(stage/CORE/'include/ws63_audio.h',m['public_header'])
-    m['overlay'].update(PHASE if phase else CHANGED)
+    m['overlay'].update(EDGE if edge else PHASE if phase else CHANGED)
     for name,d in m['overlay'].items():
         check(stage/PEER/name,d)
     # An additional RS01 shell overlay that is absent from the SDK manifest.
     check(stage/PEER/'peer_member_events.h','f655720f26494a1865d11351d985884e754aa57adc611e65c99781fe1ea75d75')
     return m
 
-def post(m,root,phase=False):
+def post(m,root,phase=False,edge=False):
     b=root/'bounded'
     report=read(b/'dispatch-link.json')
     audit=sha(b/'dispatch-link.json')
@@ -64,6 +70,7 @@ def post(m,root,phase=False):
     prior=read(REF/'dispatch-link.json')
     sizes={k:v['size'] for k,v in prior['native_layout'].items()}
     sizes.update(hi3372_ft2_events=96,hi3372_ft2_sed=96)
+    if edge:sizes['hi3372_restart_probe']=248
     if phase:sizes['hi3372_first_phase']=536
     same({k:v['size'] for k,v in report['native_layout'].items()},sizes)
     require(report['host_return']['sha256']==prior['host_return']['sha256'],'Host TX ownership')
@@ -92,24 +99,28 @@ def post(m,root,phase=False):
         m['ft2_sed']['version']=2
         m['first_phase']=dict(version=1,bytes=536,symbol='hi3372_first_phase',first_window_only=True,
                               points=[1,9,250,270,290],lead_us=400000)
+    if edge:
+        m['restart_probe']=dict(version=2,bytes=248,symbol='hi3372_restart_probe',attempts=2,
+                                limit_us=2000,second_window_only=True)
     same(read(b/'manifest.json'),m)
-    return dict(build_only=True,phy=m['stock_peer_phy_control'],changed=sorted(PHASE if phase else CHANGED),
+    return dict(build_only=True,phy=m['stock_peer_phy_control'],changed=sorted(EDGE if edge else PHASE if phase else CHANGED),
                 output=files,audit=audit,manifest=sha(b/'manifest.json'),signed=len(signed),
                 sectors=sectors,tail=r['tail_bytes'],fits_prior_span=sectors<=297,install_authorized=False)
 
 if __name__=='__main__':
     mode,stage,root,*variant=sys.argv[1:]
-    require(variant in ([],['p0'],['phase']),'unrecognized G profile')
-    phase=variant==['phase']
+    require(variant in ([],['p0'],['phase'],['edge']),'unrecognized G profile')
+    edge=variant==['edge']
+    phase=edge or variant==['phase']
     stage,root=Path(stage),Path(root)
-    m=inputs(stage,phase)
+    m=inputs(stage,phase,edge)
     description={key:m[key] for key in ('target','command','overlay','sdk','original_archives',
         'core_inputs','public_header','native_connection_header','native_discovery_header')}
     if mode=='prepare':
         value=description
     elif mode=='verified':
         same(read(root/'inputs.json'),description)
-        value=post(m,root,phase)
+        value=post(m,root,phase,edge)
     else:
         raise ValueError('mode')
     print(json.dumps(value,indent=2))

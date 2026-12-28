@@ -4988,3 +4988,18 @@ PH01 退场回放用同目录 `ft2_phase_result.py` 及 `ft2_phase_tally.py --ev
 预约边沿、同步字及资源，后者复算原始 342 张票和 431 次事件。
 两个入口都不访问设备或重写原件。第二次方格源未生成，不能补填第二 PSN。
 `observations.json` 是加入 57 段原像核对前的同份实测，`joint.json` 是带原像校验的结果。
+
+### RS02 仅观察保留成员的第二次 START
+
+仓库根目录运行 `bash tools/ws63_audio/hi3372_peer/test_ft2_g.sh` 与
+`bash tools/ws63_audio/hi3372_peer/test_first_phase.sh`，依赖同级 SDK、Clang
+和既有 RS01 构建夹具。构建用 `bash tools/ws63_audio/hi3372_peer/build_ft2_g.sh
+artifacts/ws63-audio/hi3372-ft2-edge-sdk-20261228 <源提交> --restart-edge`，
+输出独立签名应用、ELF、清单和两次链接检查。以上均不复位或写板。
+P0、PH01 仍以各自冻结的源提交重建。
+
+RS02 沿用 PH01 首段。第二次绑定时的 248 B 记录含标识、次数、两个原因、
+零预留字节和四个 60 B 只读快照。原因 0 未用，1 本对相同，2/3/4
+为读前、中、后成员不符，5 会话不符，6 不一致，7 首对只跨单个合法 START。
+仅 7 可另读一对，且第二对必须逐字节延续首对末值。两对共用一次 2 ms
+保护和原播放轴。原因 1 还须另查 RS01 终态、成员及实际发包。
