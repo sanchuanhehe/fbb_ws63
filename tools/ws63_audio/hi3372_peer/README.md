@@ -5023,3 +5023,18 @@ SDK 封条、控制器及 309 固定安装。主机测试见 `test_ft2_edge_*.py
 首个实际生成点，在原期限内与 RS01 投影给出同一目标组。返回字典，不操作设备。
 用 `test_ft2_edge_origin.py`、`test_restart_slots.py` 和 `test_restart_queue.py`
 复算，包括未读快照、协议不一致、跨对不连续、单边沿和时钟边界。
+
+`ft2_edge_result.py` 只读复核一次已结束的 RS02。依赖工具目录、标准库和
+`artifacts/ws63-audio/hi3372-ft2-edge-result-20261228/input.sha256` 指向的
+228 份原件。从仓库根目录执行，输出 JSON，`--events` 保留全部逐事件关联。
+不接触设备，不产生新的试验，不修改冻结裁决。
+
+```sh
+d=artifacts/ws63-audio/hi3372-ft2-edge-result-20261228
+sha256sum --quiet -c "$d/input.sha256"
+"$HOME/.hs-fbb/venv/bin/python3" -IB tools/ws63_audio/hi3372_peer/ft2_edge_result.py --events | cmp - "$d/joint.json"
+```
+
+复核先重算并逐项比对原判据，再关联同成员首段、重启、两端回调、T 退休和
+消费边界。脚本成功表示回放一致，媒体结果另见 `media_pass`。缺失时标、
+跨设备物理时延、空口方向和实际重传不可由本工具补出。
