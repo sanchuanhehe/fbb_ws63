@@ -4575,13 +4575,20 @@ UART。任务结束后的单点不能代表整个播放期。运行测试用
 依赖已核实的 A/B 计划、对应安装、方格 MEMBER_EVENTS 全区回执、固定的
 原厂 E310 接收环境。参数仅接受 a、b 两个预先指定的试验名。历史目录不可重试。
 
-- freeze 只写入两份计划和观察工具清单。prepare-a 放置并核对计划、签名及
+- A 已封存，当前仅保留 terminal-a / review-a 的离线重放。以下为
+  e9ab56545 原始运行记录，脚本归档为 media-a.executed.py。
+  freeze 只写入两份计划和观察工具清单。prepare-a 放置并核对计划、签名及
   Tcl，idle-a 短暂停方格主核，验证 48 项空闲记录后恢复。ready-a 仅离线。
 - window-a 独占启动固定增益接收，先等就绪再分别通过 309 nRESET 与
   方格 PMU 运行一次正常业务。采样以连接记录为触发。工具等三方退出，不追加重试。
 - retired-a 先核 T 退出和仪器恢复，再短暂停核读 G 的终态并恢复。
   terminal-a 在离线核实 STOP、RELEASE、成员与额度后才放行 roster-a 的
   单次 309 任务读数。review-a 只重放，seal-a 核对设备占用、封存原始文件。
+- B 之前一次性执行 amend，仅离线核对 A 的原始退场、任务证据、双 FRW
+  创建点及 ROM 任务入口。保留原始 point_verified=false，独立输出
+  a-task-supplement.json。observer-b.sha256 和 plan-b-execution.json 固定
+  修订后的协调器，原 plan-b.json 除协调器身份外必须逐字节一致。该补证
+  只识别冻结 A，不能补认 B、未匹配任务、无线活动或媒体通过。
 - B 依赖 A 安全清退、仪器恢复、任务和 IRQ 证据。安装步骤详见上一节。
   同序替换为 -b。idle-b 先独立引导同一方格应用再检查空闲。无同代次重启。
 - 复测用 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_boot_ab_media test_boot_ab_iq test_boot_ab_events test_coupler_fixed_levels`。

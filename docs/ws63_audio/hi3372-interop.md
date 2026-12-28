@@ -13429,3 +13429,36 @@ operator-tests-full.log 163 项通过。A 前像的外层 JSON 显示命令遇�
 * A 计划 c4fd98df…、B 计划 2760636d…，观测清单 67cc7f92…。
   `boot_ab_media.py` 绑定上轮退场、仪器恢复、运行任务与 IRQ 核查。
   此处仅记录 A 实装及空闲检查，双端回调率与 B 实装待实测。
+
+### 正常启动 A 原始结果和任务身份补证（2026-12-28）
+
+一次。e9ab56545 执行，`artifacts/ws63-audio/hi3372-boot-a-20261228/`
+的 SHA256SUMS 摘要 84174af96832fe2c17a1d0f4d19c5d3c2e8b30865facb4991620041dcaa88ec4。
+同根 hi3372-boot-a-result-20261228/ 下 events.json、levels.json、layers.json
+由原始证据复算。双向正式有效回调和消费 G→T 249/300、T→G 267/300，
+各补零 49、33。前向的 2 个源位置未以消费或补零计入。无内容错和重复，
+STOP 后无已交付取消。两端首末生成跨度为 G 2988394、T 2988361 µs。
+309 的 300 个 TX 均已归还且 UNCONFIRMED。方格 16、309 两份额度恢复。
+两端退出及仪器恢复通过。媒体交付率 FAIL，时延未经校准。
+
+**原始核验失败保留。** tasks.json 的 point_verified=false。原代码把每种
+背景入口的实例数预设为 1，且只读有大小的 t/T/w/W。对照 A 的实装 ELF
+bb7cfa66…、原厂 acore.sym 和 LiteOS TaskCB 投影后可独立解释两个差异。
+
+* 0x2add04 和 0x2adda0 用不同上下文进入 0x2addca，均创建 0x2ad746
+  frw_task_process，两个调用点分别设置优先级 4。任务 16 和 17 与之相符。
+* 0x2ecfd8 装载原厂绝对符号 frw_task_thread=0x128d80，0x2ecfde 创建，
+  0x2ecffc 设置优先级 5。与唯一未命名的任务 18 一致。任何其他未命名任务、
+  缺少实例、地址或优先级不符都拒绝。
+* wifi_host_task 在 0x2e3e82 初始化成功后于 0x2e3e8a 调用 tcpip_init
+  然后返回。0x32f270 传 tcpip_thread 给 sys_thread_new。停止后测到 TCP/IP、
+  两个 Radar 和上述 FRW 实例。Host 是本轮 UART 和入口共同确认的任务 15
+  schedule_loop，优先级 11。GLE IRQ 指针前后相同。单点不能证明全程调度
+  或 Wi-Fi 和 Radar 收发。
+
+原协调器按 e9ab56545 留在 hi3372-boot-ab-20261228/media-a.executed.py。
+a-task-supplement.json 仅适用上述封存 A。B 安装前重新核原始文件、退出、
+仪器和快照，保留 A 任务核验及媒体的原始 FAIL。plan-b-execution.json 对
+plan-b.json 仅 observer_sha256 变化，未改参数、验收器、固件或轮数。
+修订后协调器清单 observer-b.sha256 摘要 336e8a96…，补证 81801458…。
+42 项主机回归见 supplement-checks.log。B 尚未执行。

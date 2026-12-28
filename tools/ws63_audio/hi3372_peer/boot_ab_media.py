@@ -26,8 +26,15 @@ from media_observe import sha,fields,absent
 import boot_ab_iq as iq
 import same_member_window as common
 import bmic_exit
+import boot_ab_identity as identity
 
 MEDIA=BASE/'observer.sha256'
+EXEC_A=BASE/'media-a.executed.py'
+EXEC_B=BASE/'observer-b.sha256'
+SUPPLEMENT=BASE/'a-task-supplement.json'
+A_OPERATOR='db86bd195f7ea48a18654511d1fcdecdf19336a0ebc8e6645b22c83288a12871'
+A_MANIFEST='67cc7f920c9d279bebaf1938aba363d3e3b3b5f9638d4ac008efc28c0dd13744'
+B_ORIGINAL='2760636d785223d9aa531f2513d79bddf9f7b4520263a52a993ee67b2e6347a8'
 V9='d2475fca06f3e795b6a6a958bd35274f6230780ff5db1d235d3644d192fc2b2e'
 TERMINAL='retirement.json'
 
@@ -73,7 +80,7 @@ def template(t):
         ws63_extension_backup=c['guard_sha256'],hi3372_trial=t.name,hi3372_reused=t==B,
         hi3372_original_deployment=str(recovery.INSTALL.relative_to(ART)),
         g_restore_sha256=recovery.RESTORE,g_entry_sha256=sha(o.SELF),
-        t_entry_sha256=sha(common.SELF),observer_sha256=sha(SELF),tcl_sha256=pair.sha(program(t)),
+        t_entry_sha256=sha(common.SELF),observer_sha256=sha(EXEC_A if t==A else SELF),tcl_sha256=pair.sha(program(t)),
         media_t_deploy_sha256=sha(pair.HERE),normal_retirement_reader=sha(Path(bmic_exit.__file__)),
         member_profile_sha256=sha(Path(o.member.__file__)),iq_entry_sha256=sha(iq.HERE),
         iq_captures=1,rf_samples=iq.rf.DUAL_SAMPLES,iq=plan['iq'],dual_iq=plan['dual_iq'],
@@ -83,7 +90,7 @@ def template(t):
     return p
 
 
-def observer_seal():
+def observer_seal(*,original=False):
     extra=('boot_ab_media.py','boot_ab_iq.py','boot_ab_roster.py','media_observe.py','media_ac2.py',
            'same_member_window.py','bmic_exit.py','bmic_window.py','member_window.py','ac2_evidence.py',
            'boot_ab_events.py','duplex_events.py','rx_phase_transfer.py','tx_retire_track.py',
@@ -93,25 +100,28 @@ def observer_seal():
            PEER.parent/'boot_task_309.py',PEER.parent/'coupler_fixed_levels.py'}
     paths.update(PEER/name for name in extra)
     paths.update(set(o.member.PINS)|set(o.PINS))
-    return ''.join(f'{sha(path)}  {path}\n' for path in sorted(paths)).encode()
+    if original:
+        read(EXEC_A,A_OPERATOR)
+    else:
+        paths.update((identity.SELF,identity.ACORE,SUPPLEMENT,EXEC_A,MEDIA,BASE/'plan-b.json'))
+    return ''.join(f'{sha(EXEC_A if original and path==SELF else path)}  {path}\n'
+                   for path in sorted(paths)).encode()
 
 
 def blueprint(t):
-    return BASE/f'plan-{arm(t)}.json'
+    return BASE/('plan-a.json' if t==A else 'plan-b-execution.json')
 
 
-def freeze():
-    d.absent(MEDIA,blueprint(A),blueprint(B),A/'observe',B)
-    pair.verified_install(A,pair.binding())
-    for trial in TRIALS:
-        once(blueprint(trial),template(trial))
-    with MEDIA.open('xb') as out:
-        out.write(observer_seal())
-    return {t.name:sha(blueprint(t)) for t in TRIALS}
+def operators(t):
+    check(read(MEDIA,A_MANIFEST)==observer_seal(original=True),'changed original media participants')
+    if t==B:
+        check(read(EXEC_B)==observer_seal(),'changed B operator or task supplement')
+        return EXEC_B
+    return MEDIA
 
 
 def verify(t):
-    check(read(MEDIA)==observer_seal(),'changed paired observers')
+    manifest=operators(t)
     check(read(t/'plan.json')==read(blueprint(t))==canonical(template(t)) and
           read(t/'operator.tcl')==program(t),'different media plan or G layout')
     iq.require_plan(t,sha(t/'plan.json'))
@@ -124,13 +134,15 @@ def verify(t):
                 tcl_sha256=sha(t/'operator.tcl'),hi3372_signed_sha256=g['signed'],
                 hi3372_elf_sha256=o.member.ELF,controller_sha256=o.g.HI3372_CONTROLLER_PIN,
                 serial=o.g.PROBE,flash_sha256=g['flash_sha256'],signed=g['signed'],
-                prior_install_sha256=g['events_sha256'],armed_sha256=sha(MEDIA),pair_sha256=sha(pair.ARMED),
+                prior_install_sha256=g['events_sha256'],armed_sha256=sha(manifest),pair_sha256=sha(pair.ARMED),
                 **{k:receipt[k] for k in ('t_result_sha256','t_signed_sha256','t_flash_sha256')})
 
 
 def prepare(t):
     absent(t,'operator.tcl','plan.json','hi3372-boot-records','g-isolate','observe','passive-transition')
-    check(read(MEDIA)==observer_seal() and read(blueprint(t))==canonical(template(t)),'wrong draft')
+    check(t==B,'A already closed')
+    allow_b()
+    check(read(blueprint(t))==canonical(template(t)),'wrong draft')
     with (t/'operator.tcl').open('xb') as f:
         f.write(program(t))
     once(t/'plan.json',template(t))
@@ -306,7 +318,7 @@ def terminal(t):
     summary=dict(trial=t.name,plan_sha256=info['plan_sha256'],e310_restored=True,
                  t_result=info['t_window_sha256'],g_result=sha(out/'result.json'),
                  g_credit=16,t_credit=2,release=True,t_normal=info['t_normal'],
-                 operator_sha256=sha(MEDIA),media_pass=None)
+                 operator_sha256=sha(EXEC_B if t==B else MEDIA),media_pass=None)
     return summary,layers
 
 
@@ -339,22 +351,48 @@ def seal(t):
     return r|dict(seal=sha(t/'SHA256SUMS'))
 
 
-def allow_b():
-    # B can only follow a fresh, retired A with a restored instrument.
+def retired_a():
+    # Rebuild the original verdict, including its two specific failed checks.
     check(read(A/'SHA256SUMS')==ledger(A),'changed or incomplete A')
     report=tasks(A,live=False)
-    fields(report,release=True,e310_restored=True,resumed=True,point_verified=True)
-    return report
+    fields(report,release=True,e310_restored=True,resumed=True,irq_matches=True,point_verified=False)
+    extra=identity.review()
+    fields(extra,post_stop_identity_verified=True)
+    return report,extra
+
+
+def amend():
+    d.absent(B,EXEC_B,SUPPLEMENT,blueprint(B),BASE/'media-abort.json')
+    _,extra=retired_a()
+    plan=template(B)
+    # Only the executable coordinator changes. Keep the pre-A B plan intact.
+    check(read(BASE/'plan-b.json',B_ORIGINAL)==canonical(plan|dict(observer_sha256=A_OPERATOR)),
+          'changed comparison settings')
+    once(SUPPLEMENT,extra)
+    once(blueprint(B),plan)
+    with EXEC_B.open('xb') as out:
+        out.write(observer_seal())
+    return dict(plan=sha(blueprint(B)),supplement=sha(SUPPLEMENT),operator=sha(EXEC_B))
+
+
+def allow_b():
+    report,extra=retired_a()
+    operators(B)
+    check(read(SUPPLEMENT)==canonical(extra) and read(blueprint(B))==canonical(template(B)),
+          'unbound A task identity or B plan')
+    return report|dict(supplement=extra)
 
 
 def run(action):
     check(sys.flags.isolated and sys.dont_write_bytecode and Path.cwd()==ROOT and
           SELF==PEER/'boot_ab_media.py','use python3 -IB at the repository root')
-    if action=='freeze':
-        return freeze()
+    if action=='amend':
+        return amend()
     phase,name=action.split('-')
     check(name in ('a','b'),'unknown arm')
     t=TRIALS['ab'.index(name)]
+    if t==A:
+        check(phase in ('review','terminal'),'sealed A is read-only')
     return dict(prepare=prepare,idle=idle,ready=ready,window=window,retired=retired,
                 terminal=lambda x:terminal(x)[0],roster=lambda x:tasks(x,live=True),
                 review=lambda x:tasks(x,live=False),seal=seal)[phase](t)
