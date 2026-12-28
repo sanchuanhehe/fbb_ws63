@@ -4929,3 +4929,21 @@ hi3372-ft2-p0-309-install-20261228。TURN 的未注销监听单列，不继承�
 原始 UART。输出区分本地配置、原生身份、生命周期、内容、消费、资源和未知项。
 `ft2_p0_group` 独立报告 G 命令、成员与本地路径。原始窗口在 artifacts/ws63-audio/
 hi3372-ft2-p0-20261228，同级 setup、g-install、309-install、result 分存绑定和分析。
+
+#### P0 退休后的独立复核
+
+在仓库根目录使用 SDK Python 环境，仅文件读取。命令不连接设备、不烧录或复位。
+
+```sh
+F=tools/ws63_audio/hi3372_peer
+R=artifacts/ws63-audio/hi3372-ft2-p0-result-20261228
+sha256sum --quiet -c "$R/input.sha256"
+~/.hs-fbb/venv/bin/python3 -IB "$F/ft2_p0_join.py" > /tmp/replay-p0.json
+cmp "$R/census.json" /tmp/replay-p0.json
+~/.hs-fbb/venv/bin/python3 -B -m unittest discover -s "$F" -p 'test_ft2_p0_*.py'
+```
+
+需要本地封存的 222 项输入和原始 review。缺少实测文件时对应测试跳过，
+不能据此宣布重放成功。输出分别保留旧图复核失败、XO 行原字节与位置、
+原八桶溢出和 726 条 TURN 校验。只把完整 324 B 有效位置与回调位图对账。
+T 消费只有计数。独立读数不会签发再次运行、部署或通过整体验收的许可。
