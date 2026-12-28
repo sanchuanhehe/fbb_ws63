@@ -453,11 +453,44 @@ audio_result ws63_parent_crypto_ready(uint16_t acb,uint32_t generation)
     unsigned k=osal_irq_lock();audio_result r=live_parent(acb,generation);
     osal_irq_restore(k);return r;
 }
+/* The parent remains FT1. Only the dedicated FT2 follower uses the 64-bit
+ * sequence selected by both child PHY fields. Keep the validated public
+ * identity separate from the vendor setter representation. */
+static audio_result selected_identity(uint32_t id,uint32_t *mask,uint32_t *upper)
+{
+#ifdef WS63_AUDIO_VENDOR_FT2
+#if !defined(WS63_AUDIO_VENDOR_BMIC_INPUT) || defined(WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE)
+#error "FT2 requires the pinned stock follower and a full live identity check"
+#endif
+    enum { frame=1 };
+#else
+    enum { frame=0 };
+#endif
+    uint32_t words[2];audio_result r=audio_iob_syncword_encode_validated(id,frame,words);
+    if(!id || r!=AUDIO_OK)return AUDIO_E_UNSUPPORTED;
+    if(upper)*upper=words[1];
+    *mask=words[0];return AUDIO_OK;
+}
 static audio_result identity(uint32_t id,uint32_t *mask)
 {
-    uint32_t words[2];audio_result r=audio_iob_syncword_encode_validated(id,0,words);
-    if(!id || r!=AUDIO_OK)return AUDIO_E_UNSUPPORTED;
-    *mask=words[0];return AUDIO_OK;
+    return selected_identity(id,mask,NULL);
+}
+static int child_sync_matches(const volatile uint16_t *s,uint32_t id,uint32_t mask,uint32_t upper)
+{
+#ifdef WS63_AUDIO_VENDOR_FT2
+    /* +6/+8 remain the legacy layout witness. Do not apply FT1 PID
+     * admissibility to an FT2 sequence. +182/+184 and +178/+180 are
+     * the low and high halves selected for FT2. */
+    uint32_t legacy[2];
+    return (s[84]&0xc00u)==0x800u && (s[77]&0xe000u)==0x4000u &&
+        s[91]==(uint16_t)mask && s[92]==(uint16_t)(mask>>16) &&
+        s[89]==(uint16_t)upper && s[90]==(uint16_t)(upper>>16) &&
+        audio_iob_syncword_encode(id,0,legacy)==AUDIO_OK &&
+        s[3]==(uint16_t)legacy[0] && s[4]==(uint16_t)(legacy[0]>>16);
+#else
+    (void)id;(void)upper;
+    return s[3]==(uint16_t)mask && s[4]==(uint16_t)(mask>>16);
+#endif
 }
 audio_result ws63_parent_crypto_reserve_iob(uint16_t acb,uint32_t gen,uint32_t epoch,
     uint32_t proposed,uint32_t *id)
@@ -576,8 +609,13 @@ static __attribute__((noinline)) void ws63_link_setup_sample(ws63_parent_crypto 
     const unsigned offset=(pt==2u || pr==2u)?91u:3u;
     uint32_t word=parent[offset];
     word|=(uint32_t)parent[offset+1]<<16;
-    uint32_t sync=child[3];
-    sync|=(uint32_t)child[4]<<16;
+#ifdef WS63_AUDIO_VENDOR_FT2
+    const unsigned child_offset=91u;
+#else
+    const unsigned child_offset=3u;
+#endif
+    uint32_t sync=child[child_offset];
+    sync|=(uint32_t)child[child_offset+1]<<16;
     if(!word || word==UINT32_MAX || !sync || sync==UINT32_MAX || (pc&cc&0xf00u)!=0xf00u) {
         count(o,&o->link_unreadable);return;
     }
@@ -622,7 +660,8 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
     if(r==AUDIO_OK && (p->claim_epoch!=epoch || p->claim_id!=id))r=AUDIO_E_STALE;
     if(r==AUDIO_OK && p->iso_active)r=AUDIO_E_BUSY;
     if(r==AUDIO_OK && p->claim_installed)r=AUDIO_E_STATE;
-    if(r==AUDIO_OK)r=identity(id,&mask);
+    uint32_t upper=0;
+    if(r==AUDIO_OK)r=selected_identity(id,&mask,&upper);
 #ifdef WS63_AUDIO_VENDOR_IV_LAST
     /* Only the authenticated T constructor. Repeat the reservation exclusion
      * at use, before any write, even if the grant was already checked. */
@@ -630,7 +669,7 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
 #endif
     if(r==AUDIO_OK && (!s || !env || em_get_sed_type(iob)!=9 ||
        (s[0]&31u)!=(role?5u:4u) || (s[2]&0xf00u) ||
-       s[3]!=(uint16_t)mask || s[4]!=(uint16_t)(mask>>16) ||
+       !child_sync_matches(s,id,mask,upper) ||
        s[32] || s[33] || (s[34]&127u) || s[35] || s[36] || (s[37]&127u)))r=AUDIO_E_SECURITY;
 #ifdef WS63_AUDIO_VENDOR_PARENT_IV
     const volatile uint16_t *parent=sed(acb);
@@ -641,14 +680,17 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
     const volatile uint16_t *parent=sed(acb);
     if(r==AUDIO_OK && (bmic_installed_once || !rf_dts_delivery || acb!=0 || gen!=1 || epoch!=1 ||
        iob!=1 || role!=1 || parent==s || em_get_sed_type(acb)!=7 || !ac2_enabled(p,parent) ||
-       !parent_input_current(p,parent) || (s[84]&0xc00u) || (s[77]&0x6000u) ||
+       !parent_input_current(p,parent) ||
+#ifndef WS63_AUDIO_VENDOR_FT2
+       (s[84]&0xc00u) || (s[77]&0x6000u) ||
+#endif
        !ws63_bmic_distinct_input(p)))r=AUDIO_E_SECURITY;
 #endif
     if(r==AUDIO_OK) {
         /* Ownership precedes writes. Never reset a live counter on retries. */
         p->iso_active=1;p->claim_installed=1;p->iso_handle=iob;p->iso_env=env;
 #ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
-        /* identity() above independently validates/encodes THIS installation.
+        /* selected_identity() above independently validates/encodes THIS installation.
          * Publish only with the same protected ownership commit, before writes;
          * a partial failure retains ownership but invalidate() erases cache. */
         p->identity_cache=(ws63_crypto_identity_cache){.generation=gen,.epoch=epoch,.id=id,
@@ -717,6 +759,9 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
 #endif
 #ifdef WS63_AUDIO_VENDOR_AC2
         if(r==AUDIO_OK && (!ac2_enabled(p,sed(acb)) || !ac2_enabled(p,s) ||
+#ifdef WS63_AUDIO_VENDOR_FT2
+           !child_sync_matches(s,id,mask,upper) ||
+#endif
            em_get_sed_type(acb)!=7 || em_get_sed_type(iob)!=9 || (s[0]&31u)!=5u ||
            evt_task_comm_env_get(iob)!=env))
             r=invalidate_reason(p,AUDIO_E_SECURITY,WS63_CRYPTO_CHILD_READBACK);
@@ -740,7 +785,7 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
     uint32_t id,uint16_t iob)
 {
     unsigned k=osal_irq_lock();audio_result r=live_parent(acb,gen);ws63_parent_crypto *p=owner;
-    volatile uint16_t *s=sed(iob);uint32_t mask=0;
+    volatile uint16_t *s=sed(iob);uint32_t mask=0,upper=0;
     uint32_t reason=r==AUDIO_OK?0u:WS63_CRYPTO_LIVE_PARENT;
 #ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
     unsigned cache_class=3;
@@ -757,7 +802,7 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
         }
     }
 #else
-    if(r==AUDIO_OK) { r=identity(id,&mask);if(r!=AUDIO_OK)reason=WS63_CRYPTO_LIVE_IDENTITY; }
+    if(r==AUDIO_OK) { r=selected_identity(id,&mask,&upper);if(r!=AUDIO_OK)reason=WS63_CRYPTO_LIVE_IDENTITY; }
 #endif
     if(r==AUDIO_OK) {
         if(!p->iso_active)reason=WS63_CRYPTO_CHILD_INACTIVE;
@@ -772,7 +817,7 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
 #ifdef WS63_AUDIO_VENDOR_AC2
         else if((s[7]&0x3c00u) || (s[0]&31u)!=5u)reason=WS63_CRYPTO_CHILD_PROTECTION;
 #endif
-        else if(s[3]!=(uint16_t)mask || s[4]!=(uint16_t)(mask>>16))reason=WS63_CRYPTO_CHILD_SYNCWORD;
+        else if(!child_sync_matches(s,id,mask,upper))reason=WS63_CRYPTO_CHILD_SYNCWORD;
 #ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
         else if(!osal_in_interrupt()) {
             ws63_parent_crypto_observation *o=&p->observation;

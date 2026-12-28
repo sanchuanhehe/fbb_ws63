@@ -26,6 +26,14 @@ static uint32_t prepare_bmic(ws63_parent_crypto *p,int collision)
     assert(ws63_parent_crypto_seal(p)==AUDIO_OK);
     assert(ws63_parent_crypto_reserve_iob(fixture_parent,fixture_generation,1,0,&id)==AUDIO_OK);
     construct(id,1);
+#ifdef WS63_AUDIO_VENDOR_FT2
+    uint32_t words[2];
+    assert(audio_iob_syncword_encode_validated(id,1,words)==AUDIO_OK);
+    volatile uint16_t *s=reg(1);
+    s[91]=(uint16_t)words[0];s[92]=(uint16_t)(words[0]>>16);
+    s[89]=(uint16_t)words[1];s[90]=(uint16_t)(words[1]>>16);
+    s[77]=0x4100;s[84]=0x800;
+#endif
     return id;
 }
 
@@ -48,6 +56,14 @@ int main(int argc,char **argv)
     hw_failure=(unsigned)CASE("enable");
     int partial=omitted_word || hw_failure;
     int allowed=CASE("valid") || CASE("parent-change") || CASE("child-change");
+#ifdef WS63_AUDIO_VENDOR_FT2
+    if(CASE("wrong-tx"))child[84]^=0x800;
+    if(CASE("wrong-rx"))child[77]^=0x4000;
+    if(CASE("wrong-low"))child[91]^=1;
+    if(CASE("wrong-high"))child[90]^=1;
+    if(CASE("legacy"))child[4]^=1;
+    if(CASE("lost-selector") || CASE("lost-high") || CASE("lost-low"))allowed=1;
+#endif
     audio_result r=ws63_parent_crypto_install_iob(fixture_parent,fixture_generation,1,id,1,
                                                    (uint8_t)!CASE("wrong-role"));
     assert(r==(allowed?AUDIO_OK:AUDIO_E_SECURITY));
@@ -68,6 +84,13 @@ int main(int argc,char **argv)
         assert(ws63_parent_crypto_iob_live(0,1,1,id,1)==AUDIO_OK);
         if(CASE("parent-change"))parent[27]^=1;
         if(CASE("child-change"))child[30]^=1;
+#ifdef WS63_AUDIO_VENDOR_FT2
+        assert(p.observation.child_sel168==2 && p.observation.child_sel154==2);
+        assert(p.observation.child_sync==(child[91]|((uint32_t)child[92]<<16)));
+        if(CASE("lost-selector"))child[77]^=0x2000;
+        if(CASE("lost-high"))child[89]^=1;
+        if(CASE("lost-low"))child[92]^=1;
+#endif
         assert(ws63_parent_crypto_iob_live(0,1,1,id,1)==(CASE("valid")?AUDIO_OK:AUDIO_E_SECURITY));
         assert(child[32]==10);
     }
