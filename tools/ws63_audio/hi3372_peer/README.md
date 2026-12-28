@@ -4030,3 +4030,13 @@ export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
 python3 -B tools/ws63_audio/hi3372_peer/bmic_input.py
 python3 -B -m unittest test_bmic_input test_audit_iob_install test_ccm_selector_g test_ccm_selector_follower
 ```
+
+### AC2_ORDER 故障隔离复核
+
+仓库根运行 `python3 -I -B tools/ws63_audio/hi3372_peer/ac2_order_exit.py check` 重算原 UART、AP0 和读回清单。
+`layout` 列出同一组公开对象。`verify --review-sha256 "$mark"` 离线核对第二时点及两份封存表，
+mark 取自互通记录。依赖原始 trial、setup、install、raw-decode 和独立审查清单，Python 3.10 以上。
+`reread --require-cold-stability --review-sha256 "$mark"` 仅用于已断链且冷启动前缺第二时点的指定板，
+会短暂停核读取并恢复运行，不写 Flash、不复位，输出到 artifacts/ws63-audio/hi3372-ac2-order-isolation-20261228。
+本次机会已使用，不得重复。两时点相同只允许继续评估冷隔离，不能报告正常 RELEASE。
+原始工具身份随实验冻结，复核历史结果请用本节所在提交的工具及同一证据目录。
