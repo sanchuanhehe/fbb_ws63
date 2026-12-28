@@ -368,6 +368,11 @@ _Static_assert(offsetof(sle_auth_info_evt_t,crypto_algo)==16 && offsetof(sle_aut
                sizeof(((sle_auth_info_evt_t *)0)->crypto_algo)==1 && sizeof(((sle_auth_info_evt_t *)0)->integr_chk_ind)==1,
                "pinned CM metadata fields");
 extern void hi3372_member_auth_locked(uint32_t,uint16_t,uint8_t,uint8_t);
+#ifdef HI3372_MEMBER_EVENTS
+#include "peer_member_events.h"
+_Static_assert(offsetof(sle_auth_info_evt_t,key_deriv_algo)==17 &&
+               sizeof(((sle_auth_info_evt_t *)0)->key_deriv_algo)==1,"CM public KDF selector");
+#endif
 #endif
 
 static void authenticated(uint16_t conn, const sle_addr_t *peer, errcode_t status, const sle_auth_info_evt_t *info)
@@ -375,6 +380,9 @@ static void authenticated(uint16_t conn, const sle_addr_t *peer, errcode_t statu
     unsigned irq = osal_irq_lock();
 #ifdef HI3372_MEMBER_AUTH
     uint8_t algo=0,mode=0;
+#ifdef HI3372_MEMBER_EVENTS
+    uint8_t kdf=0;
+#endif
 #endif
     if (peer_owned(conn, peer) && data.phase >= LINK && data.phase <= PAIR) {
         ++data.authenticated;
@@ -383,9 +391,12 @@ static void authenticated(uint16_t conn, const sle_addr_t *peer, errcode_t statu
         if (status || !info) data.phase = FAILED;
 #ifdef HI3372_MEMBER_AUTH
         else if (data.authenticated==1 && data.generation && conn==1) {
-            /* Only these two public byte loads. Never copy the callback object. */
+            /* Read only public selectors. Never copy the callback object. */
             const volatile sle_auth_info_evt_t *fields=info;
             algo=fields->crypto_algo;
+#ifdef HI3372_MEMBER_EVENTS
+            kdf=fields->key_deriv_algo;
+#endif
             mode=fields->integr_chk_ind;
             if (algo<SLE_CRYTO_ALGO_AC1 || algo>SLE_CRYTO_ALGO_EA2 ||
                 mode>SLE_ENCRYPTION_DISABLE_INTEGRITY_CHK_DISABLE) algo=0;
@@ -394,6 +405,9 @@ static void authenticated(uint16_t conn, const sle_addr_t *peer, errcode_t statu
     } else ++data.stale;
 #ifdef HI3372_MEMBER_AUTH
     hi3372_member_auth_locked(data.generation,conn,algo,mode);
+#ifdef HI3372_MEMBER_EVENTS
+    hi3372_event_cm(data.generation,conn,algo,kdf,mode);
+#endif
 #endif
     osal_irq_restore(irq);
 }

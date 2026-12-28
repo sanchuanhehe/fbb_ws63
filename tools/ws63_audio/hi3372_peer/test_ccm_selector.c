@@ -8,7 +8,7 @@
 #include <sanitizer/asan_interface.h>
 
 enum { MEMBER=0x12000,GROUP=0x14000,BOTH=3 };
-static struct { unsigned member,streaming,accepted; } stats;
+static struct { unsigned member,streaming,accepted,generated; } stats;
 static struct { unsigned set,slot,member; } proof;
 static uint16_t parent[38],child[38];
 static unsigned stamp,fault,owners,calls,heads,reads,event;
@@ -62,6 +62,10 @@ static unsigned field(unsigned a)
 static void prepare(void)
 {
     memset(&history,0,sizeof(history));
+#ifdef HI3372_MEMBER_EVENTS
+    memset(&early,0,sizeof(early));
+#endif
+    stats.generated=0;
     memset(&ccm,0,sizeof(ccm));
     memset(&install_check,0,sizeof(install_check));
     memset(parent,0,sizeof(parent));
@@ -99,8 +103,69 @@ static void idle(unsigned when,unsigned left)
     __asan_unpoison_memory_region(parent+20,24);
     __asan_unpoison_memory_region(child+20,24);
 }
+#ifdef HI3372_MEMBER_EVENTS
+static void check_early(void)
+{
+    prepare();
+    stats.accepted=0;
+    idle(519999,9000);
+    idle(520000,4999);
+    idle(525000,9000);
+    assert(!early.attempted && !reads);
+    for(unsigned i=0;i<6;i++) {
+        event=12+i;
+        idle(520000+i*10000,100000);
+        assert(early.points[i].sample.valid && early.points[i].sample.first.event==event);
+        unsigned before=reads;
+        idle(520001+i*10000,99999);
+        assert(reads==before);
+    }
+    stats.accepted=3;
+    idle(572000,8000);
+    assert(early.attempted==63);
+    stats.generated=3;
+    event=53;
+    idle(573000,7000);
+    stats.accepted=stats.generated=4;
+    idle(574000,6000);
+    assert(early.magic==0x31304f45 && early.generation==9 && early.member==0xa2 &&
+           early.version==1 && early.size==1440 && early.conn==1 && early.attempted==255 && !early.invalid);
+    assert(early.points[6].sample.accepted==3 && early.points[7].sample.accepted==4);
+    assert(early.points[7].first.heads && early.points[7].last.depth && history.used==1);
+    assert(ccm.attempt_mask==7 && !install_check.invalid);
+    for(unsigned i=2;i<=3;i++) {
+        prepare();
+        stats.accepted=0;
+        fault=i;
+        idle(530000,8000);
+        assert(early.invalid==2 && !early.points[1].sample.valid);
+        fault=0;
+        unsigned before=reads;
+        idle(530001,7999);
+        assert(reads==before && history.used==1);
+    }
+    prepare();
+    stats.accepted=0;
+    fault=11;
+    idle(520000,8000);
+    fault=0;
+    history_poll(10,1,520000,530000);
+    history_poll(9,2,520000,530000);
+    assert(!early.attempted && !reads);
+    stamp=524999;
+    history_poll(9,1,524998,531000);
+    assert(early.invalid==1 && !reads);
+    fault=5;
+    idle(530000,8000);
+    assert(early.points[1].sample.first.event!=early.points[1].sample.last.event);
+    puts("EO01 fixed slots, owner, timing, missed and contested points passed");
+}
+#endif
 int main(void)
 {
+#ifdef HI3372_MEMBER_EVENTS
+    check_early();
+#endif
     prepare();
     idle(501000,9000);
     assert(heads==2 && ccm.points[4].valid && !ccm.points[4].first.head_word);

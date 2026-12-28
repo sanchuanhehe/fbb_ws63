@@ -35,7 +35,11 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
           retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
           member_history=False, member_queue=False, member_auth=False, ccm_selector=False,
-          parent_protection=None):
+          parent_protection=None, member_events=False):
+    if member_events and (not ccm_selector or not native_label_control or not native_media or
+                          native_standard_create or native_incoming_control or local_label_update or
+                          parent_protection is not None):
+        raise ValueError("member events need the outbound protected 309 media/label profile")
     if parent_protection is not None:
         if (type(parent_protection) is not int or parent_protection not in (0, 1)
                 or target_309_address != "026300000309" or any((
@@ -355,6 +359,11 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                                ("\n#define HI3372_CCM_SELECTOR 1" if ccm_selector else ""))
                         add_at(main / "peer_services.c", "#define HI3372_PEER_CONTROL 1",
                                "#define HI3372_PEER_CONTROL 1\n#define HI3372_MEMBER_QUEUE 1\n#define HI3372_MEMBER_AUTH 1")
+                        if member_events:
+                            shutil.copyfile(HERE / "peer_member_events.h", main / "peer_member_events.h")
+                            for name in ("peer_services.c", "peer_iso_group.c", "peer_local_audio.c"):
+                                path = main / name
+                                path.write_text("#define HI3372_MEMBER_EVENTS 1\n" + path.read_text())
                     if member_remote_features:
                         add_at(main / "peer_connect.c", '#include "peer_connect.h"',
                                '#define HI3372_MEMBER_CLOCK 1\n#define HI3372_MEMBER_REMOTE_FEATURES 1\n'
@@ -382,7 +391,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
                  observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
                  peer_control, native_media, rx_lead, tx_dispatch, retire_host_drop, check_group_install, member_clock,
-                 member_remote_features, member_history, member_queue, member_auth, ccm_selector, parent_protection)
+                 member_remote_features, member_history, member_queue, member_auth, ccm_selector, parent_protection,
+                 member_events)
 
 
 def compile_in(main):
@@ -420,7 +430,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
              local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
              retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
-             member_history=False, member_queue=False, member_auth=False, ccm_selector=False, parent_protection=None):
+             member_history=False, member_queue=False, member_auth=False, ccm_selector=False, parent_protection=None,
+             member_events=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -482,6 +493,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                     symbols.append("hi3372_member_remote_features")
                 if member_history:
                     symbols.append("hi3372_member_history")
+                if member_events:
+                    symbols.extend(("hi3372_pcm_event_record", "hi3372_early_owner"))
             if tx_dispatch:
                 symbols.extend(("hi3372_tx_dispatch", "hi3372_tx_first_order", "__wrap_gle_iso_send_data_handle",
                                 "__wrap_gle_hci_internal_imb_data_send"))
@@ -571,6 +584,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         sources += [HERE / "sdu" / n for n in ("pcm_media.c", "pcm_media.h", "pcm_media_native.h")]
     if check_group_install:
         sources.append(HERE / "peer_install_check.h")
+    if member_events:
+        sources.append(HERE / "peer_member_events.h")
     if member_clock:
         sources.append(HERE / "peer_media_rate.h")
     copied = stage / "application/melody/demo_bmic_rx/main"
@@ -644,6 +659,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
             if ccm_selector:
                 manifest["ccm_selector"] = {"version": 1, "bytes": 736, "points": 8, "reads": 2,
                                             "diagnostic_only": True}
+            if member_events:
+                manifest["member_events"] = {"version": 1, "bytes": 96, "early_bytes": 1440,
+                                             "points": 8, "reads": 2, "diagnostic_only": True}
         manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
             "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:
@@ -753,6 +771,8 @@ if __name__ == "__main__":
                    help="MEMBER_QUEUE G only. Record the public CM indications and first SDU queue bracket")
     p.add_argument("--ccm-selector", action="store_true",
                    help="Protected MEMBER_AUTH G only. Sample masked public selectors in the existing task")
+    p.add_argument("--member-events", action="store_true",
+                   help="Protected 309 G-side diagnostics. Observe member event parameters and early RX counters")
     p.add_argument("--member-queue", action="store_true",
                    help="MEMBER_HISTORY only. Observe the first eight queue transitions in the same snapshots")
     a = p.parse_args()
@@ -765,4 +785,4 @@ if __name__ == "__main__":
           a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness,
           a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media, a.rx_lead,
           a.tx_dispatch, a.retire_host_drop, a.check_group_install, a.member_clock, a.member_remote_features,
-          a.member_history, a.member_queue, a.member_auth, a.ccm_selector, a.parent_protection)
+          a.member_history, a.member_queue, a.member_auth, a.ccm_selector, a.parent_protection, a.member_events)

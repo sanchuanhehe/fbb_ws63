@@ -246,6 +246,13 @@ static struct {
     member_trace_row entries[MEMBER_TRACE_LIMIT];
 } member_trace __asm__("hi3372_pcm_member_hci_record") __attribute__((used));
 _Static_assert(sizeof(member_trace_row)==20 && sizeof(member_trace)==516,"member HCI trace ABI");
+#ifdef HI3372_MEMBER_EVENTS
+#if !defined(HI3372_NATIVE_LABEL_CONTROL) || !defined(HI3372_NATIVE_MEDIA) || defined(HI3372_NATIVE_INCOMING_CONTROL)
+#error "member events require the existing single-member outbound owner"
+#endif
+#include "peer_member_events.h"
+hi3372_member_events hi3372_pcm_event_record __attribute__((used));
+#endif
 #ifdef HI3372_NATIVE_STANDARD_CREATE
 static bool standard_retire_returned;
 #endif
@@ -794,6 +801,10 @@ void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_even
 #endif
 #ifdef HI3372_TRACE_MEMBER_HCI
             uint16_t event_type=read16(wire);
+#ifdef HI3372_MEMBER_EVENTS
+            hi3372_member_event_locked(member_trace.generation,member_trace.conn,member_trace.set,
+                member_trace.handle,event_type,wire+4,length);
+#endif
             if (length>=4 && (event_type==1 || event_type==2) && member_trace_opcode(opcode)) {
                 uint32_t detail=event_type | ((uint32_t)wire[7]<<16);
                 member_trace_locked(MEMBER_TRACE_INGRESS,opcode,wire+4,length,detail);

@@ -12229,3 +12229,38 @@ T 的 TX_RETIRE 实际装载事件为 13 至 111，15、21 未装载。按装载
 早于 G 开始带载。两类异常与后发机会的关系见 coupler-rf-evidence.md。
 原始位无新增成功、超时或 flush 含义。优先追查 G 先收期间最早的单事件
 分类及首包实际选择，不凭相关性调整发送链头、协议头、时隙或加密。
+
+### 2026-12-28　方格 G 起流与建链完成观测候选
+
+RX_LABEL 的第一个 G 区间从事件 10 到 18。两端快照显示已分类 8 次，
+其中 4 次合格且全部为空、1 次 bit0、3 次 other。游标允许保守确认
+1 次有效 0x10 分支。缺少活动槽逐次发布时刻，不能把 3 次都填作 0x10，
+不能把该分支与 T 的事件 52 或某一空口包等同。原始文件及离线复核在
+`hi3372-rx-label-20261228/observed-3372/member-history.bin`、
+`hi3372-g-early-owner-review-20261228`，均相对 artifacts/ws63-audio。
+T 首个非空拒收在 Host 准入之前。此前 309 的 320 B 自检及 E310 解码
+均未验证实际活动包的 MIC。
+
+原厂删除回执仅存 8 字节。签名 bmic 与 SDK 字段定位见
+`hi3372-rx-label-sdk-review-20261228`。在原收件点独立截取严格定长的
+0x61/36 B 和 0x62/35 B 公开事件体，绑定父代次、父句柄 1、组 8、
+成员 0xa2。0x39 不套用 0x62 布局。CM 仅读取原成功回调的三个选择
+字段，保留独立的缺失及无效标志。没有读取秘密或修改处理结果。
+EO01 复用 AS 任务和现有成员所有权复核。在首个历史点后 20 至 70 ms
+每 10 ms 给 5 ms 机会，另取生成和接受同为 3、4 时的两个点。入口
+需有至少 5 ms 余量，保留 2 ms 截止保护。无新定时器和重试。历史、
+队列、原保护选择快照的格式和门槛保持不变。两个新增对象共 1536 B。
+
+候选基于 cfcb22153 加本节五个文件，重现方法见 peer 工具 README。
+`hi3372-member-events-sdk-20261228/controlled` 仅改变构建开关和四个观测
+源文件，SDK 哈希、全部 core_inputs 及原厂 Host 归还函数与前版相同。
+ELF ca7f32a8456458f6d06ec00d68d58e1ed00645a2975c9cf5c96c5291ad2c16cd。
+签名 37b3b44bf042a2d1f2be18b699c4a9a87e7664054220054d5a63a8a6c57ed623，
+1211968 B，距原窗口末尾 448 B。首版 candidate 混入较新的 ramp 实现，
+不部署。pinned 首次选用 51bb3c2a6，导致历史原子操作编译错误再现，
+保留在 pinned/build.log。改用已有连接锁修订 cfcb22153 后通过。
+`hi3372-member-events-check-20261228` 中 clang.log 为 ASan/UBSan
+实编译与夹具测试，identity.py 与 identity.json 为输入复核。额外 GCC
+检查因本机缺 libasan 和 libubsan 未链接，未计通过。Python 首命令误用
+C 测试名，已换为 test_ccm_selector_g，host-peer.log 记录 148 项通过，
+仅含主机与离线验证。此时未部署新 G，未增加实板或 RF 轮次。

@@ -3879,3 +3879,31 @@ RX_LABEL 紧跟 RX_CUSTODY，在原 RX_GUARD 读点观察释放前的三个控�
   `media_observe.py retired "$t"` 仅在 T 静止证据完整后做受限退场读取，
   `media_observe.py decode "$t"` 离线关联。故障态不可复用，不在缺失读点时自动重跑。
   TX、RX、公开向量与正式应用分别判断。保留原始文件，不发送比较命令。
+
+### 方格 G 的成员事件与起流短窗
+
+`--member-events` 仅追加到已鉴权的 `--ccm-selector` 单成员媒体配置。
+使用同一原厂派发器，保留 0x61、0x62 入站的公开字段和 8 个空闲采样槽。
+不注册新处理者，不在回调打印。二者均在退场后解析。实际命令及 SDK
+输入在 `artifacts/ws63-audio/hi3372-member-events-sdk-20261228/controlled.sh`。
+可在仓库根用以下方式重建。输出必须指定新目录。脚本使用 Git、Bash、
+Python 3 和同级 Hi3372 headset SDK，临时树置于系统临时目录。不会接触设备。
+
+```bash
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio
+CC=clang bash "$p/check_peer_control.sh" "$a/member-events-local-check"
+d=$(mktemp -d)
+git archive cfcb22153ade1b67e92abbd4ae4aa975db946c0d -- "$p" src/application/ws63/ws63_audio | tar -xf - -C "$d"
+for i in peer_member_events.h peer_services.c peer_iso_group.c peer_install_check.h build.py; do
+    cp "$p/$i" "$d/$p/$i"
+done
+python3 "$d/$p/build.py" ../hi3372/headset "$a/member-events-local-sdk" \
+  --native-label-control --target-309-address 026300000309 --stock-acb-offset \
+  --stock-acb-offset-phase-control --stock-peer-schedule-control --stock-peer-gfsk-2m \
+  --host-sdu --peer-control --native-media --rx-lead --tx-dispatch --retire-host-drop \
+  --check-group-install --member-clock --member-remote-features --member-history \
+  --member-queue --member-auth --ccm-selector --member-events -j8
+```
+
+新镜像受同一 296 扇区应用窗口约束。单独构建不会安排实板测试。

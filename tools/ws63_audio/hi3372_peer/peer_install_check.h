@@ -3,6 +3,10 @@
 #ifndef HI3372_PEER_INSTALL_CHECK_H
 #define HI3372_PEER_INSTALL_CHECK_H
 
+#if defined(HI3372_MEMBER_EVENTS) && (HI3372_MEMBER_EVENTS != 1 || HI3372_CCM_SELECTOR != 1)
+#error "EO01 requires the protected single-member selector profile"
+#endif
+
 #if !defined(HI3372_NATIVE_MEDIA) || !defined(HI3372_RX_LEAD)
 #error "Requires the authenticated RX_LEAD task"
 #endif
@@ -436,12 +440,80 @@ static __attribute__((noinline)) void ccm_idle(uint32_t gen,uint16_t conn,uint64
 }
 #endif
 
+#ifdef HI3372_MEMBER_EVENTS
+/* EO01 brackets only public counters and queue indices. Reuse the original
+ * owner and idle turns, without perturbing the 80 ms history schedule. */
+typedef struct { uint16_t heads; uint8_t depth,reserved; } early_queue;
+typedef struct { history_point sample; early_queue first,last; } early_point;
+static struct {
+    uint32_t magic,version,size,generation,conn,member,attempted,invalid;
+    early_point points[8];
+} early __asm__("hi3372_early_owner") __attribute__((used));
+_Static_assert(sizeof(early)==1440 && sizeof(early_point)==176,"EO01 ABI");
+
+static __attribute__((noinline)) void early_idle(uint32_t gen,uint16_t conn,uint64_t now,
+    uint64_t due,uint32_t m,uint32_t g)
+{
+    if(due<now || due-now<5000 || stats.generated!=stats.accepted ||
+       history.generation!=gen || !history.points[0].valid || conn!=1)return;
+    unsigned i;
+    if(!stats.accepted) {
+        uint64_t elapsed=now-history.points[0].begin;
+        if(elapsed<20000 || elapsed>=75000 || (uint32_t)elapsed%10000>=5000)return;
+        i=(uint32_t)elapsed/10000-2;
+    } else if(stats.accepted==3 || stats.accepted==4)i=stats.accepted+3;
+    else return;
+    unsigned bit=1u<<i;
+    if((early.attempted&bit) || osal_in_interrupt())return;
+    if(!early.attempted) {
+        early.magic=0x31304f45;
+        early.version=1;
+        early.size=sizeof(early);
+        early.generation=gen;
+        early.conn=conn;
+        early.member=stats.member;
+    }
+    early.attempted|=bit;
+    early_point *r=&early.points[i];
+    history_point *p=&r->sample;
+    p->begin=hi3372_media_now_us();
+    p->accepted=stats.accepted;
+    if(p->begin>=now && p->begin<=due-2000 &&
+       (i>=6 || p->begin-history.points[0].begin<(i+2)*10000u+5000u) &&
+       current(gen,conn) && install_check.generation==gen && install_check.conn==conn &&
+       install_check.member==0xa2 && stats.member==0xa2 && proof.set==8 && !proof.slot &&
+       proof.member==stats.member && stats.streaming==BOTH && install_owner(m,g)) {
+        p->first.event=BMIC_U32(m+92);
+        r->first.heads=BMIC_U16(m+178);
+        r->first.depth=BMIC_U8(m+369);
+        history_fields(m,&p->first);
+        if(install_owner(m,g)) {
+            history_fields(m,&p->last);
+            r->last.heads=BMIC_U16(m+178);
+            r->last.depth=BMIC_U8(m+369);
+            p->last.event=BMIC_U32(m+92);
+            p->valid=install_owner(m,g) && current(gen,conn);
+        }
+    }
+    p->end=hi3372_media_now_us();
+    if(!p->valid || p->end<p->begin || p->end>due-2000) {
+        p->valid=0;
+        early.invalid|=bit;
+    }
+}
+#endif
+
 /* Fixed-gap attempts in natural idle time. A missed or invalid point never
  * triggers a catch-up or an extra operation on the connection. */
 static __attribute__((noinline)) void history_poll(uint32_t gen,uint16_t conn,uint64_t now,uint64_t due)
 {
     static uint32_t owner,group;
     unsigned n=history.used;
+#ifdef HI3372_MEMBER_EVENTS
+    if((!stats.accepted || stats.accepted==3 || stats.accepted==4) && n && n<HISTORY_POINTS &&
+       history.points[n-1].begin && now>=history.points[n-1].begin &&
+       now-history.points[n-1].begin<HISTORY_GAP_US)early_idle(gen,conn,now,due,owner,group);
+#endif
 #ifdef HI3372_CCM_SELECTOR
     if((stats.accepted==1 || stats.accepted==2 || stats.accepted==32) && n && n<HISTORY_POINTS &&
        history.points[n-1].begin && now>=history.points[n-1].begin &&
