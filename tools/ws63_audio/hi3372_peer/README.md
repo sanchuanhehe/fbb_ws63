@@ -4356,3 +4356,17 @@ SDK packer produce a manifest, sector inventory and two complete FWPKGs.
 loader, device ownership, predecessor proof and a separate frozen window.
 Do not pass `--verified-partial` for this release. Its restore package
 requires the full matching installed readback.
+
+### 309 retained START deployment
+
+Run from the repository root using `python3 -I -B
+tools/ws63_audio/hi3372_peer/same_member_install.py <step>`. Depends on
+the pinned WS63 SDK, prior readbacks, OpenOCD, pyserial and hisiflash.
+`plan` and `check` are offline. Save identical plan bytes in the
+hi3372-same-member-309-install-20261228 directory as plan.json and in
+hi3372-same-member-setup-20261228 as t-plan.json. `preimage` only reads
+309 twice over AP1. `install` asserts nRESET, flashes the one pinned
+application with the existing serial transport, observes its isolated boot
+and checks the complete image including the untouched following page.
+It does not start or reset FangGe. Keep the separate raw folders and
+the verified JSON. Stop at any failure. No automatic retry or restoration.

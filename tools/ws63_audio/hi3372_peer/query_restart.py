@@ -107,7 +107,9 @@ def _wire(raw):
         _check(stop,epoch=j+3,value='04020102')
         _check(done,epoch=j+3,value='040201000200')
         _ordered(ready,start,ok,calls[i],returns[i],ev[j+3],stop,done,requests[j+2])
-        _ordered(stop,ev[j+4],requests[j+2])
+        # The query-restart owner defers STOP until public READY. Unlike
+        # v9, its reply cannot precede the synchronous STOP completion.
+        _ordered(stop,ev[j+4],done,requests[j+2])
     _check(requests[-1],epoch=6,value='050201010201')
     _check(replies[-1],epoch=6,value='050201000200')
     retired = _one(raw,'CTRL SERVICE_CHANNEL_RETIRED',generation=1,fault=0,owner_fault=0,
@@ -374,9 +376,16 @@ def _data(raw, result):
     _ordered(source,windows[0]['source'])
     _check(ledger['end'],**{k:total[k] for k in _ACCOUNT[:9]})
     trace = _one(raw,'TRACE',generation=2,samples=len(windows[-1]['samples']))
-    for s,a in zip(_rows(raw,'SAMPLE',trace['samples']),windows[-1]['samples']):
+    # received_inner samples TCXO twice, with the cycle CRC between
+    # readings. Both records must belong to the same callback.
+    prefix = windows[-1]['samples']
+    endpoint = _rows(raw,'SAMPLE',trace['samples'])
+    for i,(s,a) in enumerate(zip(endpoint,prefix)):
         _ordered(trace,s,ledger['end'])
-        _check(s,bytes=320,**{k:a[k] for k in ('generation','seq','frame','crc','capture_us')})
+        _check(s,bytes=320,**{k:a[k] for k in ('generation','seq','frame','crc')})
+        limit = prefix[i+1]['capture_us'] if i+1<len(prefix) else windows[-1]['source']['end_us']
+        _need(a['capture_us']<=s['capture_us']<=limit, 'endpoint sample outside callback order')
+    windows[-1]['endpoint_samples'] = endpoint
 
 
 def _track(raw, result):

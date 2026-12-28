@@ -206,6 +206,35 @@ class Restart(TestCase):
         self.assertEqual(report['retire_track']['source_counts'],[300,299])
         self.assertEqual(report['retire_track']['rows'][300]['event'],364)
 
+    def test_distinct_endpoint_capture_clock_and_bounds(self):
+        def edit(at, before, after):
+            lines = self.raw.splitlines(keepends=True)
+            i = [j for j,line in enumerate(lines) if b'] SAMPLE ' in line][at]
+            lines[i] = alter(lines[i],before,after)
+            return b''.join(lines)
+        r = qr.read_t(edit(0,'capture_us=4900000','capture_us=4900029'))
+        self.assertTrue(r['complete'],r['errors'])
+        b = r['windows'][1]
+        self.assertEqual(b['samples'][0]['capture_us'],4900000)
+        self.assertEqual(b['endpoint_samples'][0]['capture_us'],4900029)
+        for i,before,after in [(0,'4900000','4899999'),(0,'4900000','4910001'),
+                               (3,'4930000','7950001'),(0,'capture_us=4900000 ',''),
+                               (0,'seq=351','seq=352'),(0,'crc=c9efa090','crc=b9a27f3a')]:
+            with self.subTest(i=i,after=after):
+                r = qr.read_t(edit(i,before,after))
+                self.assertTrue(r['quiet'])
+                self.assertTrue(r['errors'])
+                self.assertFalse(r['complete'])
+
+    def test_stop_reply_cannot_precede_public_ready(self):
+        for gen,epoch in ((2,3),(3,5)):
+            lines = self.raw.splitlines(keepends=True)
+            e = next(i for i,line in enumerate(lines) if b'] EVENT type=0 op=4 ' in line and
+                     f'generation={gen} '.encode() in line)
+            r = next(i for i,line in enumerate(lines) if f'] SERVICE_MEDIA_REPLY epoch={epoch} '.encode() in line)
+            lines[e],lines[r] = lines[r],lines[e]
+            self.assertFalse(qr.quiet_t(b''.join(lines)))
+
     def test_only_preassociation_refusal_may_precede_the_two_starts(self):
         prefix = b'[AUDIOPCM] QUERY_START_DECISION parent=1 index='
         early = prefix+b'0 operation=1 prepared_us=960000 associated=0 ready=0 queued=0 result=12 irq=0\r\n'
