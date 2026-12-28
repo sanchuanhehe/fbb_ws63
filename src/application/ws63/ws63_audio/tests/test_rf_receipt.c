@@ -252,7 +252,7 @@ static void check_long(unsigned inject,unsigned change)
     releases=configured=0;
     next_step=1;
     rf_public_check r=rf_public_long();
-    assert(!owners && r.cleared && zeroed(&rf_work,sizeof(rf_work)));
+    assert(!owners && r.imported && r.cleared && zeroed(&rf_work,sizeof(rf_work)));
     assert(rf_public_passed(&r)==(!inject && !change));
     if(inject) {
         assert(r.status && !r.body && !r.tag && !r.body_sha && !r.frame_sha);
@@ -260,9 +260,33 @@ static void check_long(unsigned inject,unsigned change)
         assert(!r.status && r.body==(change!=7) && r.tag==(change!=8));
         assert(r.body_sha==(change!=9) && r.frame_sha==(change!=10));
         assert(next_step==19 && releases==0xff000000u);
+        r.imported=0;
+        assert(!rf_public_passed(&r));
+        r.imported=1;
         r.cleared=0;
         assert(!rf_public_passed(&r));
     }
+}
+
+static void public_import_cases(void)
+{
+    /* Follow the eight little-endian halfword stores in the fixed ROM.
+     * Check every byte independently with non-palindromic index labels. */
+    uint8_t labels[16],expected[16];
+    for(unsigned i=0;i<sizeof(labels);i++)labels[i]=(uint8_t)i;
+    for(unsigned i=0;i<8;i++) {
+        expected[14u-2u*i]=labels[2u*i+1u];
+        expected[15u-2u*i]=labels[2u*i];
+    }
+    annex_work copy={0};
+    memcpy(copy.key,expected,sizeof(expected));
+    rf_import_ac2(&rf_work,labels);
+    assert(!memcmp(&rf_work,&copy,sizeof(copy)));
+    for(unsigned i=0;i<sizeof(labels);i++)assert(labels[i]==i);
+    assert(memcmp(annex_key,media_controller_fixture,16));
+    rf_import_ac2(&rf_work,media_controller_fixture);
+    assert(!memcmp(rf_work.key,annex_key,16));
+    rf_wipe(&rf_work,sizeof(rf_work));
 }
 
 static void byte_cases(void)
@@ -392,6 +416,7 @@ static void receipt_cases(ws63_rf_digest_pair pair,const ws63_rf_digest_pair *ai
 
 int main(void)
 {
+    public_import_cases();
     byte_cases();
     ws63_rf_digest_pair pair=engine_cases();
     check_long(0,0);

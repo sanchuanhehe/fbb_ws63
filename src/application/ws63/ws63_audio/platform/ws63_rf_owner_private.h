@@ -15,7 +15,7 @@ _Static_assert(WS63_TX_STORAGE_ALIGNMENT==4u,"RF trial requires the existing ali
 #include "ws63_rf_public_long_private.h"
 
 static ws63_rf_receipts rf;
-static uint32_t rf_checked,rf_selected,rf_unchanged,rf_late;
+static uint32_t rf_checked,rf_selected,rf_unchanged,rf_late,rf_late_mask;
 static uint16_t rf_last;
 static uint8_t rf_started,rf_ready,rf_busy,rf_claimed;
 static volatile uint8_t rf_wait;
@@ -73,6 +73,7 @@ int ws63_rf_proof_boot(void)
     if(status!=RF_PUBLIC_OK)return 0;
     rf_public_check c=rf_public_long();
     rf_ready=(uint8_t)rf_public_passed(&c);
+    osal_printk("[AUDIOCTRL] RF_IMPORT_KAT version=1 public_ac2=%u irq=0\r\n",(unsigned)c.imported);
     osal_printk("[AUDIOCTRL] RF_MEDIA_KAT version=1 status=%u body=%u tag=%u body_sha=%u frame_sha=%u cleared=%u passed=%u irq=0\r\n",
         (unsigned)c.status,(unsigned)c.body,(unsigned)c.tag,(unsigned)c.body_sha,
         (unsigned)c.frame_sha,(unsigned)c.cleared,(unsigned)rf_ready);
@@ -83,7 +84,7 @@ int ws63_rf_proof_boot(void)
  * parent's state. Recheck the same sealed install before and after use. */
 static int rf_bound(const ws63_parent_crypto *p)
 {
-    if(!p || p!=owner || p->generation!=1 || p->claim_epoch!=1 || p->iso_handle!=1 ||
+    if(!rf_dts_delivery || !p || p!=owner || p->generation!=1 || p->claim_epoch!=1 || p->iso_handle!=1 ||
        !p->claim_installed || !p->iso_active || !p->iso_env || p->fault ||
        !p->sealed || !p->iv_complete || !p->claim_id || !rf_sync ||
        p->observation.id!=p->claim_id || p->observation.role!=1 ||
@@ -120,7 +121,8 @@ void ws63_rf_proof_take(const ws63_native_tx_result *r,int unchanged)
     if(r->native_event<=rf_last) {osal_irq_restore(k);return;}
     rf_last=r->native_event;
     rf_busy=1;
-    memcpy(rf_work.key,p->session_key,sizeof(rf_work.key));
+    _Static_assert(sizeof(p->session_key)==sizeof(rf_work.key),"Unexpected Controller AC2 width");
+    rf_import_ac2(&rf_work,p->session_key);
     memcpy(rf_work.nonce+5,p->iv_basis,sizeof(p->iv_basis));
     osal_irq_restore(k);
 
@@ -145,7 +147,10 @@ void ws63_rf_proof_take(const ws63_native_tx_result *r,int unchanged)
         t->valid=1;rf.used|=bit;rf.eligible++;
         if(t->selected)rf_selected|=bit;
         if(t->unchanged)rf_unchanged|=bit;
-        if(!before || after<before || after-before>=2000u)++rf_late;
+        if(!before || after<before || after-before>=2000u) {
+            ++rf_late;
+            rf_late_mask|=bit;
+        }
     }
     osal_irq_restore(k);
     rf_wipe(&rf_work,sizeof(rf_work));
@@ -164,4 +169,6 @@ void ws63_rf_proof_retire(void)
     osal_printk("[AUDIOCTRL] RF_RECEIPTS version=1 used=%u eligible=%u checked=%u selected=%u unchanged=%u over2ms=%u error=%u ready=%u irq=0\r\n",
         (unsigned)rf.used,(unsigned)rf.eligible,(unsigned)rf_checked,(unsigned)rf_selected,
         (unsigned)rf_unchanged,(unsigned)rf_late,(unsigned)rf.error,(unsigned)ok);
+    osal_printk("[AUDIOCTRL] RF_CHECK_TIME version=1 dts_delivery=%u over2ms_mask=%u irq=0\r\n",
+        (unsigned)rf_dts_delivery,(unsigned)rf_late_mask);
 }

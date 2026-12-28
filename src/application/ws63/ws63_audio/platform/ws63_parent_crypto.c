@@ -48,6 +48,8 @@ _Static_assert(sizeof(void *)==4,"Pinned WS63 SED ABI requires RV32");
 #endif
 static ws63_parent_crypto *owner;
 #ifdef WS63_AUDIO_VENDOR_RECEIPT
+#include "ws63_native_crypto_tasks.h"
+static uint8_t rf_dts_delivery;
 /* Only store the public, verified per-child sync word, never the IV. */
 static uint32_t rf_sync;
 #endif
@@ -312,7 +314,13 @@ static void capture(unsigned algorithm,uint16_t acb,const uint8_t *bytes,int key
                 ((p->key_seen || p->iv_seen) && p->algorithm!=algorithm))invalidate(p,AUDIO_E_SECURITY);
         else {
             p->algorithm=(uint8_t)algorithm;
-            if(key) { memcpy(p->session_key,bytes,sizeof(p->session_key));p->key_seen=1; }
+            if(key) {
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+                rf_dts_delivery=(uint8_t)(algorithm==1u &&
+                    ws63_crypto_task_ac2_delivery_locked(acb,p->generation));
+#endif
+                memcpy(p->session_key,bytes,sizeof(p->session_key));p->key_seen=1;
+            }
             else { memcpy(p->iv_basis,bytes,sizeof(p->iv_basis));p->iv_seen=1; }
         }
     }

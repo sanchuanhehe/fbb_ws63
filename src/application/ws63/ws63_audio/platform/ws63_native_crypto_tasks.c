@@ -48,6 +48,20 @@ static ticket *find(const void *task)
     for(unsigned n=0;n<TASK_SLOTS;n++)if(tasks[n].phase && tasks[n].task==task)return &tasks[n];
     return NULL;
 }
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+int ws63_crypto_task_ac2_delivery_locked(uint16_t acb,uint32_t generation)
+{
+    /* Only epoch_admit can bind a nonzero generation, for the exact native
+     * parent callback. Neither the cipher notification nor a global count
+     * proves this setter was called from that callback. Inspect metadata only. */
+    if(!generation || osal_in_interrupt() || stats.faults || stats.consumer_tid<0 ||
+       osal_get_current_tid()!=stats.consumer_tid)return 0;
+    const uint8_t *p=g_sm3_queue.first;
+    const ticket *t=find(p);
+    return t && t->phase==COMPLETING && !t->cancel && t->generation==generation &&
+        (uint16_t)t->tag==acb && t->tag==word(p+52) && p[60] && p[61]==1u;
+}
+#endif
 static void release(ticket *t)
 {
     if(t->phase==FREED && !t->producer) {memset(t,0,sizeof(*t));--stats.pending;}

@@ -1,6 +1,7 @@
 /* Production RAM task adapter + publisher. Native heap, IRQ, callbacks and
  * intrusive lists are models; this does not execute crypto or certify RF. */
 #include "ws63_native_crypto_tasks.h"
+#include "ws63_native_crypto_epoch.h"
 #include "ws63_native_task_heap.h"
 extern uint8_t *m_aucSysMem0;
 extern uint32_t g_macro_cfg_flags;
@@ -133,8 +134,22 @@ static void callback(const void *data,uint32_t len,uint32_t tag)
     else if(callback_mode==5)assert(ws63_native_task_heap_free(m_aucSysMem0,borrowed)==UINT32_MAX);
     assert(lookup(borrowed)->live && g_sm3_queue.first==borrowed);
 }
+void lm_gle_acb_retrieve_sk(const void *data,uint32_t len,uint32_t tag)
+{
+    unsigned k=osal_irq_lock();
+    assert(ws63_crypto_task_ac2_delivery_locked(1,9)==(len==16));
+    assert(!ws63_crypto_task_ac2_delivery_locked(0,9));
+    assert(!ws63_crypto_task_ac2_delivery_locked(1,8));
+    irq=1;assert(!ws63_crypto_task_ac2_delivery_locked(1,9));irq=0;
+    ++tid;assert(!ws63_crypto_task_ac2_delivery_locked(1,9));--tid;
+    osal_irq_restore(k);
+    callback(data,len,tag);
+}
 callback_fn ws63_test_crypto_callback(uint32_t value)
-{assert(value==(uint32_t)(uintptr_t)callback);return callback;}
+{
+    if(value==(uint32_t)(uintptr_t)lm_gle_acb_retrieve_sk)return lm_gle_acb_retrieve_sk;
+    assert(value==(uint32_t)(uintptr_t)callback);return callback;
+}
 static void submit(uint32_t tag,unsigned algorithm)
 {encrypt_set_hash_task(algorithm,input,input,tag,callback);}
 static void quiet(unsigned count)
@@ -147,6 +162,19 @@ int main(int argc,char **argv)
 {
     assert(argc==2);const char *mode=argv[1];ws63_native_crypto_tasks_stats s;
     memset(input,0xa5,sizeof(input));assert(ws63_native_crypto_tasks_quiescent()==AUDIO_OK);
+    if(!strcmp(mode,"receipt-source") || !strcmp(mode,"receipt-other-algorithm")) {
+        unsigned algorithm=(unsigned)!strcmp(mode,"receipt-source");
+        expected_tag=0x00500001u;
+        expected_length=algorithm?16u:32u;
+        assert(ws63_crypto_epoch_bind(1,9)==AUDIO_OK);
+        encrypt_set_hash_task(algorithm,input,input,expected_tag,lm_gle_acb_retrieve_sk);
+        unsigned k=osal_irq_lock();
+        assert(!ws63_crypto_task_ac2_delivery_locked(1,9));osal_irq_restore(k);
+        finish();quiet(1);assert(callbacks==1 && owner_messages==1);
+        k=osal_irq_lock();
+        assert(!ws63_crypto_task_ac2_delivery_locked(1,9));osal_irq_restore(k);
+        return 0;
+    }
     if(!strncmp(mode,"heap-",5)) {
         if(!strcmp(mode,"heap-kernel-failure"))heap_fail=1;
         else if(!strcmp(mode,"heap-unobserved-free"))heap_bypass=1;

@@ -3963,3 +3963,12 @@ mark 是 `hi3372-member-exit-review-20261228/SHA256SUMS` 自身的已审定 SHA2
 `artifacts/ws63-audio/hi3372-member-events-isolation-20261228/`，封存后只用
 verify 离线复查。相同快照不代表正常 RELEASE，不再复用故障启动。
 `python3 -B -m unittest test_member_exit` 从本工具目录运行，仅用离线输入。
+
+### AC2 验算器的公开输入复核
+
+在仓库根执行 `python3 -B tools/ws63_audio/hi3372_peer/rf_public_vector.py`。
+需要 Python 3 和 cryptography。只读两个受版本管理的 C 头中的公开样例，
+按 ROM 的八次半字存储顺序重建导入结果，独立检验附录短帧、自制 320 B
+向量及正文和整帧摘要。任何不一致以非零退出。无设备、外部输入或文件输出。
+实板还需核对 RF_IMPORT_KAT、RF_MEDIA_KAT，及退休时的 RF_CHECK_TIME。
+旧版只能提供超时合计，不能推断某张票的时长。

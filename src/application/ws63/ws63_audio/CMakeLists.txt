@@ -4057,14 +4057,14 @@ foreach(aes_case normal queue-engine-transitions multiple-no-arbitrary-cap unini
 endforeach()
 
 add_executable(test_crypto_tasks tests/test_crypto_tasks.c platform/ws63_native_crypto_publish.c platform/ws63_native_crypto_tasks.c platform/ws63_native_crypto_epoch.c platform/ws63_native_task_heap.c tests/crypto_epoch_native_stubs.c)
-target_compile_definitions(test_crypto_tasks PRIVATE WS63_AUDIO_NATIVE_TEST=1)
+target_compile_definitions(test_crypto_tasks PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_VENDOR_RECEIPT=1)
 target_include_directories(test_crypto_tasks PRIVATE include platform tests/native_stubs)
 target_compile_options(test_crypto_tasks PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
 if(AUDIO_SANITIZERS)
     target_compile_options(test_crypto_tasks PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(test_crypto_tasks PRIVATE -fsanitize=address,undefined)
 endif()
-foreach(task_case normal algorithm1 allocation-failure message-failure cancel-private-alloc
+foreach(task_case normal algorithm1 receipt-source receipt-other-algorithm allocation-failure message-failure cancel-private-alloc
         cancel-private-message cancel-queued-order cancel-active heap-kernel-failure heap-unobserved-free heap-callback-free heap-mode-before-free
         aes-isolation cancel-in-callback
         submit-in-callback consumer-before-producer-return free-address-handoff idle-clear

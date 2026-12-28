@@ -2,6 +2,11 @@
  * before an authenticated peer exists. Never compare any live material. */
 #ifndef WS63_RF_PUBLIC_LONG_PRIVATE_H
 #define WS63_RF_PUBLIC_LONG_PRIVATE_H
+/* Fixed public Annex F fixture in the callback representation. This input
+ * is independent of rf_import_ac2. The short KAT keeps the direct API input. */
+static const uint8_t media_controller_fixture[16] = {
+    0xf4,0xa1,0x11,0xcf,0xf3,0x1c,0x80,0xbd,0x00,0x00,0x07,0x08,0xc6,0xe5,0x03,0x78
+};
 /* AES-CCM, public Annex F AES key, separate nonce, one zero AAD byte,
  * LE16 samples 0x9362..0x9401. SHA-256 over 320 and 324 bytes respectively. */
 static const uint8_t media_nonce[13] = {
@@ -43,12 +48,12 @@ static const uint8_t media_frame_sha[32] = {
  * measurement. Only the fixture and non-sensitive verdicts leave this file. */
 typedef struct {
     uint32_t status;
-    uint8_t body, tag, body_sha, frame_sha, cleared;
+    uint8_t body, tag, body_sha, frame_sha, cleared, imported;
 } rf_public_check;
 
 static int rf_public_passed(const rf_public_check *c)
 {
-    return !c->status && c->body && c->tag && c->body_sha && c->frame_sha && c->cleared;
+    return c->imported && !c->status && c->body && c->tag && c->body_sha && c->frame_sha && c->cleared;
 }
 
 static rf_public_check rf_public_long(void)
@@ -56,14 +61,15 @@ static rf_public_check rf_public_long(void)
     annex_work *w=&rf_work;
     rf_public_check c={0};
     rf_wipe(w,sizeof(*w));
-    memcpy(w->key,annex_key,sizeof(w->key));
+    rf_import_ac2(w,media_controller_fixture);
+    c.imported=(uint8_t)(memcmp(w->key,annex_key,sizeof(w->key))==0);
     memcpy(w->nonce,media_nonce,sizeof(w->nonce));
     for(unsigned i=0;i<RF_MEDIA/2u;i++) {
         uint16_t sample=ws63_rf_sample(32u,i);
         w->src[2*i]=(uint8_t)sample;
         w->src[2*i+1]=(uint8_t)(sample>>8);
     }
-    c.status=rf_measure(0);
+    c.status=c.imported?rf_measure(0):UINT32_MAX;
     if(!c.status) {
         c.body=(uint8_t)(memcmp(w->dst,media_wire,RF_MEDIA)==0);
         c.tag=(uint8_t)(memcmp(w->tag,media_wire+RF_MEDIA,TAG)==0);

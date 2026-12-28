@@ -2832,6 +2832,7 @@ def main():
         if selector_image.count(marker)!=int(a.vendor_rx_guard):
             raise RuntimeError('FangGe native RX guard marker mismatch')
     for marker in (b'[AUDIOCTRL] RF_KAT version=1 ', b'[AUDIOCTRL] RF_MEDIA_KAT version=1 ',
+                   b'[AUDIOCTRL] RF_IMPORT_KAT version=1 ', b'[AUDIOCTRL] RF_CHECK_TIME version=1 ',
                    b'[AUDIOCTRL] RF_RECEIPTS version=1 ',
                    b'[AUDIOCTRL] RF_COMPARE version=1 '):
         if selector_image.count(marker)!=int(a.vendor_receipt):
@@ -3576,7 +3577,8 @@ def main():
         **({'vendor_parent_iv_version':1} if a.vendor_parent_iv else {}),
         **({'vendor_ccm_selector_version':2, 'vendor_slot_trace_version':1} if a.vendor_ccm_selector else {}),
         **({'vendor_rx_guard_version':1,'vendor_rx_label_version':1} if a.vendor_rx_guard else {}),
-        **({'vendor_receipt_version':1,'vendor_receipt_long_version':1} if a.vendor_receipt else {}),
+        **({'vendor_receipt_version':1,'vendor_receipt_long_version':1,
+            'vendor_receipt_ac2_order_version':1} if a.vendor_receipt else {}),
         **({'vendor_rx_base_version':1} if a.vendor_rx_base else {}),
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,

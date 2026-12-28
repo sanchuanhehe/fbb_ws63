@@ -12369,3 +12369,34 @@ python3 -I -B "$F/member_exit.py" verify --review-sha256 "$mark"
 双通道结果见 coupler-rf-evidence.md 的 MEMBER_EVENTS。原始时间表不覆盖
 两条晚到的 RF 位置，保留整窗零解。空帧转带载的有界条件结果支持先查
 完整性和传输接口。未证明 MIC 是原生错误唯一原因。
+
+### 2026-12-28  AC2_ORDER 独立验算器的输入契约
+
+复核用户报告 SHA-256 `8fd8f446dbf07fde87253af8052f70284c606f5a8a6d02069bf6c4aad5b1c521`。
+范围只限 309 发送侧独立验算。保留 RECEIPT T17 的 unique_body=false、
+full_equal=null 和 MEMBER_EVENTS 零回调。未由此确定 0x8010、IV、计数器或
+AAD 的实际成因。SED 排列只能证明存储结果，尚不能说明硬件如何解释各位。
+
+**静态证据**  位置标签、原始指令、成员与 ELF 绑定及重放命令在
+`artifacts/ws63-audio/hi3372-dts-public-abi-20261228/`，清单哈希
+`75d41827e3a0c4b8848197cdb9a53ca2da07c88cf3f0911dfb7adc1af206b352`。
+以 RX_LABEL ELF 66d34fe5… 和 309 ROM 22d92fbb… 为准。DTS 成功路径
+0x341078 → 0x340854 的两个输入分别倒序，0x34088e 返回前对 16 B 倒序。
+其后队列、最终强定义 encrypt_done_sm3 和父链回调保持顺序，包装层也照抄。
+ROM 0x138ea6 → 0x13858c → 0x138f5a 以八个半字放置，按地址看再次倒序。
+原厂回调表示和公开向量用的 MCIPHER 接口表示之间少一次转换是可信的
+**接口判断**。备用任务表、其他算法、实际引擎输入及硬件执行结果另计。
+
+**实现**  在 WS63_AUDIO_VENDOR_RECEIPT 诊断编译内，独立验算器共用
+rf_import_ac2。只在父链原生任务完成回调内核对消费者、代次、连接、
+标签和 16 B 分支，缺证即不签发验算记录。公开 320 B 样例从回调表示
+导入并核对，短样例保持 API 表示。退休后 RF_CHECK_TIME 留下路径判定和
+逐票计时位图，位 0 对应票 1，计时无效或耗时至少 2000 µs 均置位。
+这是额外测量的耗时，与协议交付门槛分别核算。未更改 SED 安装、无线
+密钥、nonce、计数器、MIC、安全准入、PCM、调度或故障退出。
+
+**主机**  `artifacts/ws63-audio/hi3372-ac2-format-review-20261228/`
+的 routes-test-{gcc,clang}-1.log 均 33/33，test-all.log 1894/1894。
+`python3 -B tools/ws63_audio/hi3372_peer/rf_public_vector.py` 校验 17+4 与
+320+4 公开向量及两摘要。此项不涉及在线数据。实板分支、RF 同包、
+方格接收与两个方向的正式交付仍须分别验收。

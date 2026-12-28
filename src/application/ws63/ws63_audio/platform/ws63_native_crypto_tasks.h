@@ -20,4 +20,8 @@ void ws63_crypto_task_allocation_failed(ws63_crypto_task_token);
 void ws63_crypto_task_producer_end(ws63_crypto_task_token);
 audio_result ws63_native_crypto_tasks_quiescent(void);
 void ws63_native_crypto_tasks_get_stats(ws63_native_crypto_tasks_stats *);
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+/* Non-mutating diagnostic. Caller holds the parent IRQ lock. */
+int ws63_crypto_task_ac2_delivery_locked(uint16_t acb,uint32_t generation);
+#endif
 #endif

@@ -52,6 +52,18 @@ typedef struct {
     uapi_drv_cipher_buf_attr_t in, out;
 } annex_work;
 static annex_work rf_work; /* Single task, one operation at a time, never DMA from EM. */
+_Static_assert(sizeof(rf_work.key)==16 && sizeof(annex_key)==sizeof(rf_work.key),
+               "AC2 receipt requires exactly one 128-bit value");
+
+/* This is the private verifier's input boundary. The Controller callback
+ * presents the reverse of the 16-byte CMAC output. KLAD takes the API
+ * order used for the published AES vector. The source never aliases w.
+ * Use a single entry for the public check and the bound local TX. */
+static __attribute__((noinline)) void rf_import_ac2(annex_work *w,const uint8_t controller[16])
+{
+    for(size_t i=0;i<sizeof(w->key);++i)
+        w->key[i]=controller[sizeof(w->key)-1u-i];
+}
 _Static_assert(offsetof(annex_work,key)%4==0, "KLAD only reads aligned words");
 _Static_assert(offsetof(annex_work,pair)%32==0 && sizeof(ws63_rf_digest_pair)==64,
                "Both digest outputs have the same alignment as the public vector");
