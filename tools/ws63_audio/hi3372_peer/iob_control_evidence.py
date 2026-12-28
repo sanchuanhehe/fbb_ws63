@@ -697,8 +697,23 @@ def link_setup_observation(raw, binding, plan, sync, group, *, parent_input=Fals
     matched_here = bool(bound and all(row[k] == count for k in ('selected','parent','child')))
     primary = bool(valid and row['p168'] != 2 and row['p154'] != 2)
     receipt = _row(raw, 'PARENT_IV_RETIRED', 'version generation epoch acb iob installed retired irq', 'CTRL')
+    compat = b'BMIC_INPUT_RETIRED' in raw
     extra = {}
-    if parent_input:
+    if compat:
+        # A match is against the profile-specific public installation check.
+        # The old per-link comparison cannot be inferred from it. The caller
+        # must also bind the exact firmware before using this as evidence.
+        marker = _row(raw, 'BMIC_INPUT_RETIRED',
+                      'version generation epoch acb iob installed checked matched retired irq', 'CTRL')
+        require(not parent_input and b'PARENT_IV_RETIRED' not in raw and
+                raw.count(b'BMIC_INPUT_RETIRED') == 1 and marker == dict(
+                    version=1, generation=row['generation'], epoch=row['epoch'], acb=row['acb'],
+                    iob=row['iob'], installed=1, checked=1, matched=1, retired=1, irq=0)
+                and old['checked']==old['matched']==1, 'unbound BMIC input receipt')
+        extra = dict(bmic_input=marker, observed_same_relation=bool(matched_here and
+                     not any(row[k] for k in ('p168','p154','c168','c154')) and
+                     group['common_relation']=='same_installed_input'), nonce_separation=None)
+    elif parent_input:
         require(raw.count(b'PARENT_IV_RETIRED') == 1 and receipt == dict(
             version=1, generation=row['generation'], epoch=row['epoch'], acb=row['acb'], iob=row['iob'],
             installed=1, retired=1, source='parent-sed', scope='synthetic-single-member', irq=0),
@@ -711,7 +726,7 @@ def link_setup_observation(raw, binding, plan, sync, group, *, parent_input=Fals
     return dict(**extra,record=row,child_setup=child,complete=complete,public_words_match=bound,
                 t_parent_offset=(6 if primary else 182) if valid else None,
                 t_matches_at_samples=matched_here,g_relation=group['common_relation'],
-                observed_different_relation=bool(not parent_input and matched_here and primary and not row['c168']
+                observed_different_relation=bool(not (parent_input or compat) and matched_here and primary and not row['c168']
                                                  and not row['c154'] and group['common_relation']=='same_installed_input'),
                 engine_inputs=None,mic_result=None,air_packet=None,delivery=None)
 

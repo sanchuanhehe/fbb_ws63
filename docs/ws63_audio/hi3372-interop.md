@@ -12637,3 +12637,17 @@ SHA256SUMS 摘要为 `60f37cf4c8d0041c3b380bce7707e4983a7fe5b66e91a0ff78a514d323
 `50d3ef70b36ea5bcc6fc4fe6d552b4d5e41b5dbbe27545f1033cbe847796e9e2`。
 按原始状态独立解析，两端均出现正式有效回调及实际数字消费。方格→309 为 253/300，
 309→方格为 264/300，未通过交付率和无补零判据。独立分层对账另列。
+
+### 2026-12-28 兼容安装回执的解释修订
+
+保留 hi3372-bmic-input-result-20261228/layers-first.json。旧版
+iob_control_evidence.link_setup_observation 以默认路径解释本地匹配标志，
+对 12601387d 的独立兼容构建误报 observed_different_relation。
+回放时先锁定固件及事务，再要求唯一 BMIC_INPUT_RETIRED、父代次、子代次、
+ACB/IOB 和安装、检查、退休结果一致，拒绝相互冲突的旧标记。
+layers-bound.json 记录同类安装关系，仅覆盖实际观测点。
+未独立观测引擎最终输入、空口或 MIC。该修订不改变任何收帧、交付、退场或总判据。
+
+在仓库根目录以 PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+运行 `python3 -B -m unittest test_bmic_exit test_bmic_window test_iob_control_evidence`。
+45 项通过，AC2_ORDER 旧故障隔离回执逐字节一致。没有新增实板轮次。

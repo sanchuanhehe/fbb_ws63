@@ -424,6 +424,19 @@ class RejectionEvidence(unittest.TestCase):
         self.assertFalse(variant['observed_different_relation'])
         self.assertIsNone(variant['nonce_separation'])
         self.assertIsNone(variant['mic_result'])
+        marker=(b'[AUDIOCTRL] BMIC_INPUT_RETIRED version=1 generation=1 epoch=1 acb=0 iob=1 '
+                b'installed=1 checked=1 matched=1 retired=1 irq=0\r\n')
+        compatible=decode(row+marker)
+        self.assertTrue(compatible['observed_same_relation'])
+        self.assertFalse(compatible['observed_different_relation'])
+        self.assertIsNone(compatible['engine_inputs'])
+        for invalid in (marker+receipt,marker+marker,marker.replace(b'checked=1',b'checked=0'),
+                        marker.replace(b'iob=1',b'iob=3'),marker.replace(b'generation=1',b'generation=2'),
+                        marker.replace(b'retired=1',b'retired=0')):
+            with self.assertRaises(ValueError):
+                decode(row+invalid)
+        with self.assertRaises(ValueError):
+            decode(row+marker,parent_input=True)
         with self.assertRaises(ValueError):
             decode(row+receipt)
         for other in (b'',receipt+receipt,receipt.replace(b'iob=1',b'iob=2'),
