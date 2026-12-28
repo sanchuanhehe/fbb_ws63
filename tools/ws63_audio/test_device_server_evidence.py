@@ -105,7 +105,8 @@ class DeviceServerEvidence(unittest.TestCase):
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
             valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links, iv_last,
                      iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv,selector,stock,
-                     stock + ['--vendor-rx-guard'],bmic,bmic + ['--vendor-flush-first'],bmic+['--query-restart'])
+                     stock + ['--vendor-rx-guard'],bmic,bmic + ['--vendor-flush-first'],bmic+['--query-restart'],
+                     bmic+['--vendor-flush-first','--sle-only-boot'])
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
@@ -120,6 +121,14 @@ class DeviceServerEvidence(unittest.TestCase):
                     self.assertEqual(stop.exception.code, 2)
             for other in ([],edge,selector,parent_iv,stock[:-1]):
                 reject(other + ['--vendor-rx-guard'])
+            for other in (install,media,stock,bmic,bmic+['--query-restart']):
+                reject(other + ['--sle-only-boot'])
+            isolated=bmic+['--vendor-flush-first','--sle-only-boot']
+            for required in ('--pcm-secure','--query-native-auth','--vendor-ccm-selector','--vendor-b2-map'):
+                reject([x for x in isolated if x!=required])
+            reject(isolated+['--pcm-tx-unaligned-probe'])
+            reject(isolated+['--query-restart'])
+            reject([x if x!='026300000309' else '026300000305' for x in isolated])
             reject(['--query-peer-control'])
             reject(query + ['--query-peer-control'])
             reject(['--query-media'])

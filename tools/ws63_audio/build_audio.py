@@ -1339,6 +1339,10 @@ def validate_vendor_install(parser, args):
                     profile['query_restart'] = True
                 elif getattr(args, 'vendor_flush_first', False):
                     profile['vendor_flush_first'] = True
+                    # One bounded encrypted 309 T profile. This cannot enable
+                    # the isolation arm for OPEN-only, other peers or restart.
+                    if getattr(args, 'sle_only_boot', False):
+                        profile['sle_only_boot'] = True
     if profile.get('vendor_ac1') and getattr(args, 'parent_protection_probe', False):
         profile['parent_protection_probe'] = True
     mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
@@ -2974,10 +2978,10 @@ def main():
     if a.pcm_system_nmi:
         from system_nmi_evidence import linked as linked_system_nmi
         (out/'system-nmi-link-audit.json').write_text(json.dumps(linked_system_nmi(disassembly,nm),indent=2)+'\n')
-    if a.sle_only_boot:
+    if a.sle_only_boot or a.vendor_flush_first:
         elf=out/(prefix+'.elf')
         section_text=subprocess.check_output([TOOL/'riscv32-linux-musl-readelf','-SW',elf],text=True)
-        boot_tasks=linked_boot_tasks(elf.read_bytes(),section_text,disassembly,nm,sle_only=True)
+        boot_tasks=linked_boot_tasks(elf.read_bytes(),section_text,disassembly,nm,sle_only=a.sle_only_boot)
         (out/'boot-tasks-link-audit.json').write_text(json.dumps(boot_tasks,indent=2)+'\n')
     if a.pcm_layout_capture:
         (out/'cold-record-link-audit.json').write_text(json.dumps(cold_record_link(disassembly,nm,a.pcm_tx_envelope,a.pcm_rx_envelope),indent=2)+'\n')

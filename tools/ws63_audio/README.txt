@@ -10939,3 +10939,16 @@ PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer OPENBLAS_NUM_THREADS=1 
   分界，不能用固定第 300 行切分。轨迹有缺口时独立报告。该命令不接触设备。
   主机复查用 ctest --test-dir <host-build> -R query_restart --output-on-failure
   和 PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_device_server_evidence。
+
+309 与方格的启动任务对照
+
+仅在已鉴权的 --query-vendor-install 单段 --vendor-bmic-input
+--vendor-flush-first 配置中允许额外选择 --sle-only-boot。A 保留正常任务，
+B 只加此开关。两者都使用原 build_audio.py 及其 SDK 依赖。
+重放上一轮已冻结 v9 的 driver-command.json 时替换 argv[2] 为未使用的
+输出目录名，B 再向末尾追加 --sle-only-boot。构建不操作设备。
+
+boot-tasks-link-audit.json 校验 ELF 中实际 g_app_tasks 和共享初始化调用。
+B 的后台任务实现仍须可链接，但从启动表删除。仅凭 ELF 或 API 返回不能判
+运行隔离。回归使用 PYTHONPATH=tools/ws63_audio python3 -B -m unittest
+test_device_server_evidence test_startup。
