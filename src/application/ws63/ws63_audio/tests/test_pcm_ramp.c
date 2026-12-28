@@ -13,12 +13,14 @@ static void independent(const audio_pcm_format *f,uint64_t base,uint64_t frame,u
     for(size_t i=0;i<f->sdu_bytes;i+=bytes,++scalar)
         for(unsigned b=0;b<bytes;b++)out[i+b]=(uint8_t)(scalar>>(8u*b));
 }
-/* Keep the reference scalar 64-bit. Force the public generator and verifier
- * through unaligned byte slices, including the last representable sample. */
-static void scalar_boundaries(void)
+/* Keep the reference scalar 64-bit. Check all four byte alignments,
+ * odd sample counts, pair rollover and the last representable sample. */
+static void scalar_boundaries(unsigned offset)
 {
-    static uint8_t expected[1440],storage[1442];
+    static uint8_t expected[1440];
+    _Alignas(4) static uint8_t storage[1448];
     const audio_pcm_format cases[]={
+        {1000,2000,4,16,1,1,1},{1000,3000,6,16,1,1,1},{1000,2000,8,16,2,1,1},
         {16000,10000,320,16,1,1,1},{16000,10000,640,16,2,1,1},
         {48000,10000,1440,24,1,1,1},{48000,5000,1440,24,2,1,1},
         {16000,10000,640,32,1,1,1},{16000,10000,1280,32,2,1,1}
@@ -27,9 +29,9 @@ static void scalar_boundaries(void)
         const audio_pcm_format *f=&cases[i];
         const size_t n=f->sdu_bytes;
         const uint64_t last=UINT64_MAX/f->channels-n/(f->bits/8u)/f->channels+1u;
-        const uint64_t bases[]={0,0xffffu/f->channels,0xffffffu/f->channels,
+        const uint64_t bases[]={0,0xfffeu/f->channels,0xffffu/f->channels,0xffffffu/f->channels,
                                 UINT32_MAX/f->channels,UINT64_C(1)<<55,last};
-        uint8_t *p=storage+1;
+        uint8_t *p=storage+offset;
         size_t at=7;
         memset(storage,0x53,sizeof(storage));
         assert(audio_pcm_generate_frame(f,AUDIO_PCM_RAMP,0,last+1,p,n)==AUDIO_E_ARGUMENT);
@@ -40,7 +42,7 @@ static void scalar_boundaries(void)
         for(size_t j=0;j<sizeof(bases)/sizeof(*bases);j++) {
             independent(f,bases[j],0,expected);
             assert(audio_pcm_generate_frame(f,AUDIO_PCM_RAMP,0x11223344,bases[j],p,n)==AUDIO_OK);
-            assert(storage[0]==0x53 && p[n]==0x53 && !memcmp(p,expected,n));
+            assert(storage[0]==0x53 && p[-1]==0x53 && p[n]==0x53 && !memcmp(p,expected,n));
             assert(audio_pcm_verify_frame(f,AUDIO_PCM_RAMP,0,bases[j],p,n,&at)==AUDIO_OK && at==SIZE_MAX);
         }
         for(size_t k=0;k<n;k++) {
@@ -104,6 +106,7 @@ static void bad_and_transactional(void)
 }
 int main(void)
 {
-    formats_and_wraps();bad_and_transactional();scalar_boundaries();
+    formats_and_wraps();bad_and_transactional();
+    for(unsigned offset=1;offset<=4;offset++)scalar_boundaries(offset);
     puts("compact ramp index/byte/wrap models PASS; no wire sequence, session or hardware claim");return 0;
 }

@@ -191,6 +191,17 @@ static audio_result frame_layout(const audio_pcm_format *f,audio_pcm_pattern pat
     return AUDIO_OK;
 }
 
+/* Only use aligned word copies for complete LE16 ramp
+ * pairs. The sample sequence wraps independently in each half, including
+ * across UINT32_MAX. Do not type-pun the caller's byte buffer. */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && (defined(__GNUC__) || defined(__clang__))
+#define PCM_RAMP_PAIRS 1
+static inline uint32_t ramp_pair(uint32_t x)
+{
+    return (x&UINT16_MAX)|((x+1u)<<16);
+}
+#endif
+
 audio_result audio_pcm_generate_frame(const audio_pcm_format *f,audio_pcm_pattern pattern,
     uint32_t seed,uint64_t first,uint8_t *out,size_t capacity)
 {
@@ -203,6 +214,15 @@ audio_result audio_pcm_generate_frame(const audio_pcm_format *f,audio_pcm_patter
      * the low word in the loop, including across 32-bit wrap. */
     if(pattern==AUDIO_PCM_RAMP) {
         uint32_t x=(uint32_t)scalar;
+#ifdef PCM_RAMP_PAIRS
+        if(p.sample_bytes==2 && !((uintptr_t)out&3u) && !(p.frame_bytes&3u)) {
+            for(size_t i=0;i<p.frame_bytes;i+=4u,x+=2u) {
+                uint32_t pair=ramp_pair(x);
+                __builtin_memcpy(__builtin_assume_aligned(out+i,4),&pair,sizeof(pair));
+            }
+            return AUDIO_OK;
+        }
+#endif
         for(size_t i=0;i<p.frame_bytes;i+=p.sample_bytes,++x) {
             out[i]=(uint8_t)x;out[i+1]=(uint8_t)(x>>8);
             if(p.sample_bytes>=3)out[i+2]=(uint8_t)(x>>16);
@@ -228,6 +248,20 @@ audio_result audio_pcm_verify_frame(const audio_pcm_format *f,audio_pcm_pattern 
         /* RX and the sink each validate the whole frame. Keep byte loads for
          * unaligned views and report the first differing byte even on wrap. */
         uint32_t x=(uint32_t)scalar;
+#ifdef PCM_RAMP_PAIRS
+        if(p.sample_bytes==2 && !((uintptr_t)pcm&3u) && !(length&3u)) {
+            for(size_t i=0;i<length;i+=4u,x+=2u) {
+                uint32_t pair;
+                __builtin_memcpy(&pair,__builtin_assume_aligned(pcm+i,4),sizeof(pair));
+                uint32_t diff=pair^ramp_pair(x);
+                if(!diff)continue;
+                size_t at=i;
+                while(!(diff&0xffu)){++at;diff>>=8;}
+                *mismatch=at;return AUDIO_E_DATA;
+            }
+            *mismatch=SIZE_MAX;return AUDIO_OK;
+        }
+#endif
         for(size_t i=0;i<length;i+=p.sample_bytes,++x) {
             size_t at;
             if(pcm[i]!=(uint8_t)x)at=i;
