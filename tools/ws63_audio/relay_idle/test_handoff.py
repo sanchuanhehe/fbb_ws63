@@ -40,6 +40,20 @@ def predecessor():
                 trial_sha='d8f4ceeea813c978b7bd9862acba46fae0fdc86558e260f42722db19d193f18b')
 
 class Host(unittest.TestCase):
+    def test_installed_receipt_belongs_only_to_current_window(self):
+        prior=predecessor()
+        with tempfile.TemporaryDirectory() as root,patch.object(h,'A',Path(root)):
+            spec=dict(window='active',prior=prior,prior_rows={s:{'pin':{'files':{h.APP:s}}} for s in h.PAIR})
+            obs=h._installed_observer(spec)
+            self.assertEqual(obs.G,prior['g'])
+            self.assertEqual(obs.q.solo.SIGNED,{s:s for s in h.PAIR})
+            new=h.A/spec['window']/'board/before-quiet'/obs.G/'quiet.json'
+            new.parent.mkdir(parents=True)
+            obs.save(new,{'scope':'test'})
+            self.assertEqual(obs.q.load(new),{'scope':'test'})
+            self.assertRaises(FileExistsError,obs.save,new,{})
+            self.assertRaises(ValueError,obs.save,h.A/prior['window']/'quiet.json',{})
+
     def test_private_instances_and_swap(self):
         a,b=[h._operator(fixture(s)) for s in h.PAIR]
         self.assertIsNot(a.q,b.q)

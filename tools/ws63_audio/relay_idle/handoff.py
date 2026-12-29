@@ -353,11 +353,17 @@ def _arm(p,reviewed,isolated):
     need(reviewed==digest(spec),'wrong plan')
     return c,spec
 
+def _installed_observer(spec):
+    # Verify the installed ELF and prior roles. Today's receipt belongs
+    # exclusively to the new window, never the sealed predecessor.
+    old=_operator({**spec['prior'],'window':spec['window']})
+    old.q.solo.SIGNED={s:spec['prior_rows'][s]['pin']['files'][APP] for s in old.PAIR}
+    return old
+
 def _pre(c,spec,fd=None):
     q,m=c.q,c.m
     state=m._state(fd) if fd is not None else None
-    old=_operator(spec['prior'])
-    old.q.solo.SIGNED={s:spec['prior_rows'][s]['pin']['files'][APP] for s in c.PAIR}
+    old=_installed_observer(spec)
     if state:
         q.R.mkdir(mode=0o700)
         for path in (q.S,q.M,q.S/'before-quiet',q.S/'old',q.S/'restore'):path.mkdir(mode=0o700)
