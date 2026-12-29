@@ -1220,7 +1220,7 @@ audio_result audio_backend_rx_returned(audio_context *c,audio_stream_handle h,co
     unlock(c,k);return AUDIO_E_BUSY;
 }
 
-static void sink_poll(audio_context *c)
+static audio_result sink_poll(audio_context *c,uint32_t due_generation)
 {
     static const uint8_t silence[AUDIO_MAX_SDU] = {0};
     /* Never run unbounded catch-up or burst stale PCM after worker starvation. */
@@ -1228,10 +1228,24 @@ static void sink_poll(audio_context *c)
     /* RX and completion callbacks have returned. Never backdate consumption
      * or calibrated deadline accounting to this poll's entry timestamp. */
     uint64_t t=now(c);
+    /* An early task pass may serve only an already delivered, on-axis
+     * slot. Use this SAME lock and fresh sample. Do not move the playback
+     * cursor for a miss, catch-up, sync change or an asynchronous STOP. */
+    if(due_generation) {
+        if(c->generation!=due_generation){unlock(c,k);return AUDIO_E_STALE;}
+        if(c->polling || c->rx_borrowed || c->sink_borrowed || c->pending || c->completed ||
+           c->state!=AUDIO_STREAMING || c->sync_notice_loss || c->sync_notice_restore ||
+           c->radio_lost || c->backend_fault || c->rebuffering || !c->have_playout ||
+           !c->callbacks.consume || !t || t<c->poll_time || t<c->next_playout ||
+           t-c->next_playout>=c->format.interval_us) {
+            unlock(c,k);return AUDIO_E_BUSY;
+        }
+    }
     /* A callback may have requested STOP after control_poll. Settle copies
      * and the drain deadline before advancing the playback cursor. */
     if(c->state==AUDIO_STOPPING)stop_tail_progress(c,t);
-    uint64_t previous_sink=c->previous_sink_us;c->previous_sink_us=t;
+    uint64_t previous_sink=c->previous_sink_us;
+    if(!due_generation)c->previous_sink_us=t;
     int draining=c->state==AUDIO_STOPPING && c->stop_status.policy==AUDIO_STOP_DRAIN &&
         c->stop_status.phase==AUDIO_STOPPING_DRAIN;
     if((c->state==AUDIO_STREAMING || draining) && c->rebuffering && c->rebuffer_ready && t>=c->rebuffer_due && !c->radio_lost) {
@@ -1239,7 +1253,7 @@ static void sink_poll(audio_context *c)
         c->have_playout=1;c->rebuffering=c->rebuffer_ready=0;
     }
     if (c->backend_fault || (c->state != AUDIO_STREAMING && !draining) ||
-        !c->have_playout || t<c->next_playout) { unlock(c,k); return; }
+        !c->have_playout || t<c->next_playout) { unlock(c,k); return AUDIO_E_BUSY; }
     uint16_t axis_sequence=c->next_sequence;uint64_t axis_due=c->next_playout;
     /* A normal wake still belongs to the current absolute slot. Keep the
      * full-width quotient for actual catch-up, including slow callbacks. */
@@ -1259,7 +1273,9 @@ static void sink_poll(audio_context *c)
     for (size_t i=0; !c->radio_lost && !c->rebuffering && i<AUDIO_RX_SLOTS; ++i) {
         audio_rx_slot *s=&c->rx[i];
         if (!s->state) { continue; }
-        if (seq_delta(s->info.sequence,c->next_sequence)<0) {
+        int delta=seq_delta(s->info.sequence,c->next_sequence);
+        if(due_generation && (s->state!=2 || delta<0)) {unlock(c,k);return AUDIO_E_BUSY;}
+        if (delta<0) {
             if(s->stop_tail) {
                 stop_failure_record(c,s,AUDIO_STOP_FAILURE_CURSOR,t,axis_sequence,axis_due,missed,previous_sink);
                 stop_trace_mark(c,s,AUDIO_STOP_TRACE_EXPIRED,AUDIO_STOP_FAILURE_CURSOR,t);
@@ -1273,7 +1289,12 @@ static void sink_poll(audio_context *c)
             s->state=0; c->stats.rx_used--; c->stats.rx_late++;
         } else if (s->state==2 && s->info.sequence==c->next_sequence) { selected=s; }
     }
-    if (selected && rx_past_deadline(selected,t)) {
+    if(due_generation) {
+        if(!selected || selected->stop_tail || rx_past_deadline(selected,t)) {
+            unlock(c,k);return AUDIO_E_BUSY;
+        }
+        c->polling=1;c->previous_sink_us=t;
+    } else if (selected && rx_past_deadline(selected,t)) {
         if(selected->stop_tail) {
             stop_failure_record(c,selected,AUDIO_STOP_FAILURE_FRAME_DEADLINE,t,axis_sequence,axis_due,missed,previous_sink);
             stop_trace_mark(c,selected,AUDIO_STOP_TRACE_EXPIRED,AUDIO_STOP_FAILURE_FRAME_DEADLINE,t);
@@ -1315,7 +1336,7 @@ static void sink_poll(audio_context *c)
     }
     if(draining && !selected) {
         stop_tail_empty(c,t); /* A skipped or expired slot may have been last. */
-        unlock(c,k);return; /* no synthetic STOP tail */
+        unlock(c,k);return AUDIO_E_BUSY; /* no synthetic STOP tail */
     }
     int observe_return=selected && (c->backend.capabilities&AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT);
     int tail=selected && selected->stop_tail;
@@ -1369,9 +1390,20 @@ static void sink_poll(audio_context *c)
         /* Backend STOP can finish in a later poll, past the drain limit.
          * Preserve the callback's actual return and any recorded timeout. */
         if(tail)stop_tail_empty(c,returned);
+        if(due_generation)c->polling=0;
         unlock(c,k);
     }
+    return AUDIO_OK;
 }
+
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_TASK_DISPATCH)
+audio_result audio_backend_consume_due(audio_context *c,uint32_t generation)
+{
+    if(!c || !generation)return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    return sink_poll(c,generation);
+}
+#endif
 
 /* Called with the core lock held at a fresh task-poll entry. */
 static void receive_watchdog(audio_context *c,uint64_t t)
@@ -1399,7 +1431,7 @@ audio_result audio_poll(audio_context *c)
     /* Retire the due consumption first. An RX-driven wake may already be past
      * that cursor; rejecting its clock observation before advancing the cursor
      * can suppress tracking indefinitely. Only future playback is slewed. */
-    control_poll(c); radio_poll(c); tx_poll(c); rx_poll(c); sink_poll(c); playout_poll(c);
+    control_poll(c); radio_poll(c); tx_poll(c); rx_poll(c); (void)sink_poll(c,0); playout_poll(c);
     k=lock(c);
     int finish_stop=c->state==AUDIO_STOPPING && c->pending && c->completed;
     unlock(c,k);

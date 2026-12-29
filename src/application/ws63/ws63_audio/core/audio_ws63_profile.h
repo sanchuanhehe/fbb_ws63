@@ -100,6 +100,31 @@ static inline uint64_t audio_ws63_dispatch_start(uint64_t target)
         "recalculate release + dispatch window - response budget");
     return target?target:UINT64_MAX;
 }
+
+/* An advisory job rank, in one local task-clock domain. No ready bit,
+ * deadline or publication is synthesized from a projected start. */
+typedef struct {
+    uint64_t admission,dispatch,consume;
+} audio_ws63_receive_order;
+
+static inline audio_ws63_receive_order audio_ws63_receive_starts(
+    uint64_t target,uint64_t held,uint64_t playout)
+{
+    /* Admission is strict; the final microsecond at r1 is already too
+     * late. A projected interval includes sample spread, clock margin is
+     * the configured allowance, not a physical error measurement. */
+    return (audio_ws63_receive_order){
+        audio_ws63_latest_start(target,AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US+1),
+        audio_ws63_dispatch_start(held),
+        audio_ws63_latest_start(playout,AUDIO_WS63_PERIODIC_CONSUME_US)
+    };
+}
+
+static inline uint64_t audio_ws63_tx_start(uint64_t through)
+{
+    return audio_ws63_latest_start(through,AUDIO_WS63_PERIODIC_SOURCE_WORK_US+
+        AUDIO_WS63_PERIODIC_CLOCK_US);
+}
 #endif
 
 /* Versioned adapter policy, NOT the complete standard/chip capability.

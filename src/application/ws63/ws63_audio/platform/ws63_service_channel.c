@@ -2260,8 +2260,8 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
     /* A matching ring entry bars a speculative TX until the true owner
      * retires it. Drain one, then let the pre-PUBLIC claim recheck the new
      * periodic slot and sink. Never poll a callback from inside ingress. */
-    uint64_t dispatch=audio_ws63_dispatch_start(held);
-    uint64_t play=audio_ws63_latest_start(p==AUDIO_OK?sink:0,AUDIO_WS63_PERIODIC_CONSUME_US);
+    audio_ws63_receive_order order=audio_ws63_receive_starts(0,held,p==AUDIO_OK?sink:0);
+    uint64_t dispatch=order.dispatch,play=order.consume;
     if(held && held<=at && dispatch<=play) {
         rx_entry_count(s,&pass->held);
         /* Only the original pre-PUBLIC held owner can dispatch here. The
@@ -2269,7 +2269,10 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
         return edge?AUDIO_OK:ws63_service_channel_body_held_rx(s,s->stream_generation);
     }
     if(!head) {rx_entry_count(s,&pass->empty);return AUDIO_OK;}
-    if(p==AUDIO_OK && sink<=at) {rx_entry_count(s,&pass->play);return AUDIO_OK;}
+    if(p==AUDIO_OK && sink<=at) {
+        rx_entry_count(s,&pass->play_due);
+        rx_entry_count(s,&pass->play);return AUDIO_OK;
+    }
     if(dispatch<=at+AUDIO_WS63_PERIODIC_HANDOFF_US) {
         rx_entry_count(s,&pass->held);
         return AUDIO_OK;
@@ -2278,9 +2281,10 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
      * handoff instead and let PUBLIC service it at the real playout edge. */
     if(play<=at+AUDIO_WS63_PERIODIC_HANDOFF_US) {
         uint64_t target=rx_target_hint(s,counter);
+        if(!target)rx_entry_count(s,&pass->no_target);
         /* A stale or unknown hint cannot displace protected playout. The
          * normal owner still projects and admits or rejects this exact head. */
-        if(target<=at || play<=audio_ws63_latest_start(target,AUDIO_WS63_PERIODIC_HOST_US)) {
+        if(target<=at || play<=audio_ws63_receive_starts(target,0,0).admission) {
             rx_entry_count(s,&pass->play);
             return AUDIO_OK;
         }
@@ -2289,6 +2293,65 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
     audio_result result=ingress_head(s,t);
     if(s->rx.causes.push_late!=late)rx_entry_count(s,&pass->late);
     return result;
+}
+/* Called only by the Host before PUBLIC, outside FIFO custody and before
+ * acquiring the prepared slot. A stale hint cannot run the application.
+ * The same core lock checks the current generation, callback/STOP state,
+ * deadline and next sequence. Preserve the original PUBLIC fall-through. */
+audio_result ws63_service_channel_play_due(ws63_service_channel *s,uint32_t parent,uint32_t stream)
+{
+    if(!context(s) || s->busy || s->body_task_service.running)return AUDIO_E_CONTEXT;
+    if(!parent || !stream || parent!=s->generation || stream!=s->stream_generation)
+        return AUDIO_E_STALE;
+    if(!s->bound || !s->ready || s->working || !s->receiving || !s->media_context ||
+       !s->media_enabled || !s->owner || !s->owner->active || s->owner->queued || s->owner->inflight ||
+       s->fault || s->radio_lost || s->closing || s->local_receive_closed || s->parent_update_pending ||
+       !s->rx_epoch_active || s->rx_totals.epochs>=2 || s->rx_resyncs || s->rx.stats.used ||
+       s->native.state!=WS63_CHANNEL_LINK_READY || s->native.stop_requested || s->native.native_retired ||
+       !ws63_native_llcp_parent_alive(s->acb,parent) ||
+       ws63_native_iob_rx_head_matches(s->native.handle,parent,s->rx_epoch))return AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_SECURE
+    audio_result live=ws63_native_iob_secure(s->native.handle,parent);
+    if(live!=AUDIO_OK)return live;
+#endif
+    s->busy=1;
+    audio_result r=audio_backend_consume_due(s->media_context,stream);
+    if(r==AUDIO_OK) {
+        rx_entry_count(s,&s->early_play[s->rx_totals.epochs]);
+        r=receive_admission(s);
+        if(r==AUDIO_OK && s->local_receive_closed)r=AUDIO_E_BUSY;
+    }
+    s->busy=0;return r;
+}
+/* The caller has returned from PUBLIC and the optional one-record
+ * ingress. A held delivery may now be due even with a totally empty
+ * native FIFO. Re-enter only the protected task dispatch, never ingress. */
+audio_result ws63_service_channel_after_public(ws63_service_channel *s,uint32_t parent)
+{
+    if(!context(s) || s->busy || s->body_task_service.running)return AUDIO_E_CONTEXT;
+    if(!parent || parent!=s->generation)return AUDIO_E_STALE;
+    unsigned slot=s->rx_totals.epochs;
+    if(!s->rx.stats.used || !s->rx_epoch_active || slot>=2 || s->rx_resyncs ||
+       s->fault || s->closing || s->parent_update_pending || !s->ready ||
+       !s->receiving || s->local_receive_closed || s->radio_lost || !s->media_context)
+        return AUDIO_OK;
+    uint64_t held=0,sink=0;
+    if(audio_periodic_next_delivery(&s->rx,&held)!=AUDIO_OK || !held)return AUDIO_OK;
+    uint64_t at=uapi_tcxo_get_us();
+    if(at<held)return AUDIO_OK;
+    audio_result p=audio_backend_next_playout(s->media_context,s->stream_generation,&sink);
+    if(p!=AUDIO_OK && p!=AUDIO_E_BUSY)return AUDIO_OK;
+    if(p==AUDIO_OK && sink<=at &&
+       audio_ws63_latest_start(sink,AUDIO_WS63_PERIODIC_CONSUME_US)<audio_ws63_dispatch_start(held))
+        return AUDIO_OK;
+    /* Readiness only orders work. Recheck the current radio, STOP,
+     * generation and security, including the unchanged dispatch cutoff. */
+    uint64_t accepted=s->rx.stats.delivered,late=s->rx.timing.late;
+    rx_entry_count(s,&s->after_public[slot].due);
+    audio_result r=ws63_service_channel_body_held_rx(s,s->stream_generation);
+    if(s->rx.stats.delivered!=accepted)rx_entry_count(s,&s->after_public[slot].delivered);
+    if(s->rx.timing.late!=late)rx_entry_count(s,&s->after_public[slot].late);
+    return r;
 }
 #endif
 audio_result ws63_service_channel_poll_rx_after_llcp(ws63_service_channel *s)
@@ -2560,6 +2623,7 @@ static inline __attribute__((always_inline)) audio_result body_dispatch_owned(ws
         s->busy=1;r=audio_backend_poll_rx(s->media_context,s->stream_generation);
         if(r==AUDIO_E_BUSY) {
             if(task_pass)body_service_count(t,&t->deferred);
+            task_pass=0;
             r=AUDIO_OK;
         } else if(r==AUDIO_OK && task_pass)body_service_count(t,&t->dispatch_runs);
         /* An app callback may accept async STOP. Close assembler admission

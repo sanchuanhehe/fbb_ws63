@@ -20,6 +20,17 @@ static audio_result expected_source_error;
 static uint32_t next_parent=30;
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 static unsigned test_turn,bound_turn;
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+static unsigned play_calls,test_play;
+audio_result audio_service_session_play_due(uint32_t parent,uint32_t stream)
+{
+    assert(parent==endpoint.parent_generation && stream==endpoint.tx.generation);
+    ++play_calls;
+    assert(test_play && core.have_playout && core.next_playout==clock_us && !source_attempt.pending);
+    core.next_playout+=10000;
+    return AUDIO_OK; /* callback and exact playback tested on real BODY separately */
+}
+#endif
 int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,uint32_t ordinal,uint64_t now,ws63_turn_edge *trace)
 {
     (void)trace;
@@ -242,6 +253,12 @@ static void relay_host(void *unused)
         if(test_turn) {
             assert(audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,3,NULL)==AUDIO_E_ARGUMENT);
             ws63_turn_edge trace={0};
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+            if(test_play) {
+                core.have_playout=1;core.next_playout=clock_us;
+                order_receive_result=AUDIO_E_BUSY;order_receive_due=clock_us+10000; /* next sink */
+            }
+#endif
             took=audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,test_turn,&trace);
             if(bound_turn)assert(trace.reason[TURN_BOUND]==1);
             assert(bound_turn==(took?test_turn:0));

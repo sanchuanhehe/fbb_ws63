@@ -3035,8 +3035,10 @@ void ws63_audio_control_poll(void *unused)
             audio_result after_public=pcm_ingress_edge(channel_poll,auth_confirmed,conn,1);
             if(after_public!=AUDIO_OK){fail("pcm_rx_after_public",(unsigned)after_public);return;}
 #endif
-            turn_source=pcm_source_radio_turn(&priority_ran,auth_confirmed,conn,2);
-            if(turn_source<0){fail("pcm_post_public_source",(unsigned)turn_source);return;}
+            int second=pcm_source_radio_turn(&priority_ran,auth_confirmed,conn,2);
+            if(second<0){fail("pcm_post_public_source",(unsigned)second);return;}
+            /* A counted priority skip must not erase the first edge result. */
+            if(second)turn_source=second;
         }
 #endif
     }

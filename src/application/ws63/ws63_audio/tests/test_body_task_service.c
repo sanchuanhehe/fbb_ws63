@@ -4,6 +4,45 @@
 #include "test_body_periodic_channel.c"
 #undef main
 static unsigned callback_stop,slow_callback,ordinary_callback;
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+static unsigned urgent_count;
+static void urgent_callback(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
+{
+    audio_context *c=u;
+    assert(!locked && !irq && !missing && n==320 && seq==sequence && due==play_us && now==due);
+    assert(c->polling && c->sink_borrowed && audio_poll(c)==AUDIO_E_CONTEXT);
+    assert(audio_backend_consume_due(c,generation)==AUDIO_E_BUSY);
+    check(p);++urgent_count;
+    assert(audio_request(c,AUDIO_STOP,NULL)==AUDIO_OK);
+}
+static void verify_playout_order(void)
+{
+    /* Clone a fully dispatched, authenticated fixture; no synthetic slot
+     * can grant the late pass permission to play or to fill silence. */
+    audio_context c=core;
+    c.callbacks.consume=urgent_callback;c.callbacks.user=&c;
+    uint64_t saved=now;
+    urgent_count=0;
+    now=play_us-1;
+    assert(audio_backend_consume_due(&c,generation)==AUDIO_E_BUSY);
+    now=play_us;
+    irq=1;assert(audio_backend_consume_due(&c,generation)==AUDIO_E_CONTEXT);irq=0;
+    assert(audio_backend_consume_due(&c,generation+1)==AUDIO_E_STALE);
+    c.sync_notice_loss=1;assert(audio_backend_consume_due(&c,generation)==AUDIO_E_BUSY);c.sync_notice_loss=0;
+    c.pending=1;assert(audio_backend_consume_due(&c,generation)==AUDIO_E_BUSY);c.pending=0;
+    c.rebuffering=1;assert(audio_backend_consume_due(&c,generation)==AUDIO_E_BUSY);c.rebuffering=0;
+    ++c.next_sequence;assert(audio_backend_consume_due(&c,generation)==AUDIO_E_BUSY);--c.next_sequence;
+    now+=10000;assert(audio_backend_consume_due(&c,generation)==AUDIO_E_BUSY);
+    assert(!c.polling && c.next_playout==play_us && !urgent_count && !c.stats.zero_filled);
+    now=play_us;
+    assert(audio_backend_consume_due(&c,generation)==AUDIO_OK);
+    assert(c.state==AUDIO_STOPPING && !c.polling && !c.sink_borrowed && urgent_count==1);
+    assert(c.next_playout==play_us+10000 && c.stats.rx_used==0 && !c.stats.zero_filled);
+    assert(audio_backend_consume_due(&c,generation)==AUDIO_E_BUSY);
+    now=saved;
+}
+#endif
+
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
 #include "ws63_native_deadline.h"
 static unsigned covered,covered_full,recovered,earlier_host_arm;
@@ -126,7 +165,7 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
             assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK && channel.rx_entry.runs==rx_runs);
             channel.timing.turn.first_rx_us=now-10000u;
             assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK && channel.rx_entry.runs==rx_runs);
-            channel.timing.turn.first_rx_us=now+AUDIO_WS63_PERIODIC_HOST_US-10000u;
+            channel.timing.turn.first_rx_us=now+AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US+1u-10000u;
             assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK && channel.rx_entry.runs==rx_runs);
             --channel.timing.turn.first_rx_us;
             channel.parent_update_pending=1;
@@ -175,10 +214,17 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
             assert(ws63_service_channel_rx_checkpoint(&channel,channel.generation,arm)==AUDIO_OK && !received);
             core.next_playout=0;core.have_playout=0;
             assert(ws63_service_channel_rx_checkpoint(&channel,channel.generation,arm)==AUDIO_OK && received==valid);
+        } else if(arm==1) {
+            assert(ws63_service_channel_after_public(&channel,channel.generation+1)==AUDIO_E_STALE);
+            channel.parent_update_pending=1;
+            assert(ws63_service_channel_after_public(&channel,channel.generation)==AUDIO_OK && !received);
+            channel.parent_update_pending=0;
+            assert(ws63_service_channel_after_public(&channel,channel.generation)==AUDIO_OK && received==valid);
+            assert(channel.after_public[0].due==1 && channel.after_public[0].delivered==1);
         } else assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && received==valid);
         assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && received==valid &&
             channel.rx_entry.runs==before && !channel.body_task_service.running);
-        assert(channel.reserved_rx.advanced==(checkpoint!=5) && channel.reserved_rx.late==!valid &&
+        assert(channel.reserved_rx.advanced==(checkpoint!=5 && arm!=1) && channel.reserved_rx.late==!valid &&
             !channel.rx_entry.saturated && channel.rx.timing.late==!valid);
 #else
         now=due;
@@ -406,6 +452,23 @@ int main(int argc,char **argv)
         assert(model_child_secure_checks>secure_checks && channel.body_task_service.ready_due>=cycle+1u);
 #endif
         play_us=complete_us+60000u;assert(core.next_playout==play_us && consumed==cycle && core.stats.credits==2);
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+        if(!cycle && !callback_stop) {
+            verify_playout_order();
+            const uint32_t parent_id=channel.generation;
+            now=play_us-1;
+            assert(ws63_service_channel_play_due(&channel,parent_id,generation)==AUDIO_E_BUSY);
+            now=play_us;
+            assert(ws63_service_channel_play_due(&channel,parent_id,generation+1)==AUDIO_E_STALE);
+            channel.parent_update_pending=1;
+            assert(ws63_service_channel_play_due(&channel,parent_id,generation)==AUDIO_E_BUSY);
+            channel.parent_update_pending=0;
+            assert(!consumed && core.next_playout==now);
+            assert(ws63_service_channel_play_due(&channel,parent_id,generation)==AUDIO_OK);
+            assert(channel.early_play[0]==1 && consumed==1 && core.next_playout==now+10000u);
+            assert(ws63_service_channel_play_due(&channel,parent_id,generation)==AUDIO_E_BUSY);
+        }
+#endif
         if(callback_stop) {
             assert(core.state==AUDIO_STOPPING && channel.local_receive_closed);
             assert(audio_poll(&core)==AUDIO_OK); /* normal control still owns STOP submission */

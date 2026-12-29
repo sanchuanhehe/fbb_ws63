@@ -327,8 +327,10 @@ typedef struct ws63_service_channel {
      * follows PUBLIC, two follows the single source/flush pair. */
     struct ws63_ingress_pass {
         ws63_rx_checkpoint count;
-        uint32_t empty,held,play,invalid,late;
+        uint32_t empty,held,play,invalid,late,play_due,no_target;
     } ingress[2][3];
+    uint32_t early_play[2];
+    struct { uint32_t due,delivered,late; } after_public[2];
 #endif
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
@@ -471,6 +473,8 @@ audio_result ws63_service_channel_poll_rx_entry(ws63_service_channel *);
 audio_result ws63_service_channel_poll_rx_after_llcp(ws63_service_channel *);
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *,uint32_t parent,unsigned edge);
+audio_result ws63_service_channel_after_public(ws63_service_channel *,uint32_t parent);
+audio_result ws63_service_channel_play_due(ws63_service_channel *,uint32_t parent,uint32_t stream);
 #endif
 #endif
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS

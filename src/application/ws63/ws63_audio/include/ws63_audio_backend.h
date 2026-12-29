@@ -182,6 +182,12 @@ audio_result audio_backend_receive(audio_context *ctx, audio_stream_handle strea
  * Application callbacks may submit/accept async STOP; synchronous poll reentry
  * remains forbidden. Normal full poll must still follow in the owning task. */
 audio_result audio_backend_poll_rx(audio_context *,uint32_t generation);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* Same serialized owner, after a successful guarded periodic dispatch.
+ * Attempt one due, already returned PCM copy. No control, underrun fill,
+ * catch-up, RX or STOP progress here. BUSY leaves the full poll intact. */
+audio_result audio_backend_consume_due(audio_context *,uint32_t generation);
+#endif
 #endif
 /* Owner-task snapshot, no callbacks/clock/state change. OK only while an exact
  * timed SDU still occupies a formally delivered slot AFTER the application

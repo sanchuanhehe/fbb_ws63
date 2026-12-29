@@ -150,6 +150,9 @@ int main(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+    if(mode==50){test_play=1;mode=46;}
+#endif
     if(mode>=46 && mode<=49) {
         test_turn=mode==47?2u:1u;
         mode=mode-6; /* reuse success, urgent RX and STOP fixtures */
@@ -178,6 +181,9 @@ int main(int argc,char **argv)
                 assert(!source_owner.prepared_done && !core.source_borrows);
             }
         }
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+        assert(play_calls==test_play);
+#endif
         assert(transmissions==(unsigned)(mode!=43) && endpoint.submitted==transmissions);
         assert(source_owner.status.skipped==(mode==45?2u:0u));
         assert(!core.stats.tx_used && core.stats.credits==2 && !source_attempt.pending);
@@ -398,14 +404,14 @@ int main(int argc,char **argv)
         task_id=15;
         uint64_t now=0,host_due=UINT64_MAX;
         clock_us=start-1u;
-        assert(!source_claim_fence(endpoint.tx.generation,index,&now,&host_due,NULL));
+        assert(!source_claim_fence(endpoint.tx.generation,index,&now,&host_due,NULL,NULL));
         assert(!now && host_due==UINT64_MAX);
         clock_us=start;
-        assert(source_claim_fence(endpoint.tx.generation,index,&now,&host_due,NULL)==end && now==start && !host_due);
+        assert(source_claim_fence(endpoint.tx.generation,index,&now,&host_due,NULL,NULL)==end && now==start && !host_due);
         clock_us=end-1u;
-        assert(source_claim_fence(endpoint.tx.generation,index,&now,&host_due,NULL)==end && now==end-1u);
+        assert(source_claim_fence(endpoint.tx.generation,index,&now,&host_due,NULL,NULL)==end && now==end-1u);
         clock_us=end;
-        assert(!source_claim_fence(endpoint.tx.generation,index,&now,&host_due,NULL) && now==end-1u);
+        assert(!source_claim_fence(endpoint.tx.generation,index,&now,&host_due,NULL,NULL) && now==end-1u);
 
         audio_pcm_source_record unchanged={.ticket=99};
         assert(audio_pcm_source_claim_prepared(&source_owner,lease,index,end,&unchanged)==AUDIO_E_BUSY);

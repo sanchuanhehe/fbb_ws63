@@ -2501,6 +2501,16 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         timing->turn.matched,timing->turn.expired,timing->turn.stale,timing->turn.different,
         timing->turn.ticket,osal_in_interrupt());
     for(unsigned i=0;i<2;++i) {
+#if defined(WS63_AUDIO_PCM_RX_AFTER_LLCP) && defined(WS63_AUDIO_PCM_RX_ENTRY)
+        const ws63_turn_stream *w=&timing->turn.rows[i];
+        const struct ws63_ingress_pass *a=channel.ingress[i];
+        osal_printk("[AUDIOPCM] SINK_SPLIT version=1 parent=%u slot=%u stream=%u turn_due=%u,%u held_due=%u,%u rx_due=%u,%u,%u no_hint=%u,%u,%u early_play=%u dispatch=%u delivered=%u late=%u irq=%d\r\n",
+            channel.generation,i,w->stream,w->edge[0].sink_due,w->edge[1].sink_due,
+            w->edge[0].held_due,w->edge[1].held_due,a[0].play_due,a[1].play_due,a[2].play_due,
+            a[0].no_target,a[1].no_target,a[2].no_target,channel.early_play[i],
+            channel.after_public[i].due,channel.after_public[i].delivered,
+            channel.after_public[i].late,osal_in_interrupt());
+#endif
         const ws63_queue_slack *p=&channel.queue_slack[i];
         osal_printk("[AUDIOPCM] QUEUE_SLACK version=1 parent=%u slot=%u stream=%u valid=%u invalid=%u min_us=%u max_us=%u bins=%u,%u,%u,%u,%u overflow=%u irq=%d\r\n",
             channel.generation,i,p->stream,p->valid,p->invalid,p->min_us,p->max_us,
@@ -2836,8 +2846,19 @@ __attribute__((noinline)) audio_result audio_service_session_body_task_service(u
 { return channel.bound?ws63_service_channel_body_task_service(&channel,boundary):AUDIO_OK; }
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
+audio_result audio_service_session_play_due(uint32_t parent,uint32_t stream)
+{
+    if(!audio_service_session_pcm_idle_eligible(stream) || !channel.transmitting)return AUDIO_E_BUSY;
+    return ws63_service_channel_play_due(&channel,parent,stream);
+}
 audio_result audio_service_session_rx_checkpoint(uint32_t parent,unsigned edge)
-{ return channel.bound?ws63_service_channel_rx_checkpoint(&channel,parent,edge):AUDIO_OK; }
+{
+    if(!channel.bound)return AUDIO_OK;
+    audio_result r=ws63_service_channel_rx_checkpoint(&channel,parent,edge);
+    if(r==AUDIO_OK && edge==1 && channel.rx.stats.used)
+        r=ws63_service_channel_after_public(&channel,parent);
+    return r;
+}
 #endif
 audio_result audio_service_session_rx_after_llcp(void)
 { return channel.bound?ws63_service_channel_poll_rx_after_llcp(&channel):AUDIO_OK; }

@@ -12,6 +12,7 @@ typedef enum {
 
 typedef struct {
     uint16_t seen,reason[TURN_REASONS],published,expired,other;
+    uint16_t sink_due,held_due;
     uint8_t saturated;
 } ws63_turn_edge;
 

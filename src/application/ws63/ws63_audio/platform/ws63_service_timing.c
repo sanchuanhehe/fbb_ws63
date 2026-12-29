@@ -629,8 +629,12 @@ int ws63_service_timing_turn(ws63_service_timing *s,uint32_t parent,uint32_t str
         return 0;
     }
     ++s->turn.considered;
-    const uint32_t budget=WS63_PCM_SOURCE_JOB_US+AUDIO_WS63_PERIODIC_CLOCK_US+AUDIO_WS63_PERIODIC_HANDOFF_US;
-    if(at>s->turn.through_us || s->turn.through_us-at>budget) {
+    /* Same 3750 us guard, evaluated on the original collection axis.
+     * The real collection, copy and publication gates are independent. */
+    _Static_assert((unsigned)WS63_PCM_SOURCE_JOB_US==(unsigned)AUDIO_WS63_PERIODIC_SOURCE_WORK_US,
+        "TX latest-start budget changed");
+    uint64_t start=audio_ws63_tx_start(s->turn.through_us);
+    if(at>s->turn.through_us || (start>at && start-at>AUDIO_WS63_PERIODIC_HANDOFF_US)) {
         s->turn.decision=at>s->turn.through_us?TURN_EXPIRED:TURN_EARLY;
         return 0;
     }
