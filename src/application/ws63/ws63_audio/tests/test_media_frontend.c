@@ -2,6 +2,9 @@
 #define WS63_TEST_MEDIA_INSTALL 1
 #define WS63_TEST_MEDIA_FRONTEND 1
 #define main retained_empty_frontend_models
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+static void active_phase_return(unsigned side);
+#endif
 #include "test_update_install.c"
 #undef main
 #include "media_install_stubs.h"
@@ -157,6 +160,64 @@ static audio_result old_send(void *user,uint16_t op,const audio_iob_wire *w)
 { assert(op==AUDIO_IOB_PARAMETERS_RSP);return old_validate(user,w); }
 static audio_result old_quiet(void *user)
 { (void)user;return label_owner.acked?AUDIO_OK:AUDIO_E_BUSY; }
+static void active_phase_return(unsigned side)
+{
+    ws63_service_timing *t=&service.timing;
+    t->turn.parent=service.generation;t->turn.stream=service.stream_generation;
+    t->turn.anchor_tick=service.wire.instant;
+    ws63_service_update_record *v=&service.update.record[1];
+    uint64_t group=v->formal_group;
+    if(side) { assert(!ws63_service_update_rejoined(&service,group,now));return; }
+
+    /* Both jobs really committed, including actual Host completion and
+     * delivery under the replacement epoch. Break one witness at a time. */
+    assert(ws63_service_update_rejoined(&service,group,now));
+    assert(!ws63_service_update_rejoined(&service,group-1u,now));
+    assert(!ws63_service_update_rejoined(&service,UINT64_C(1)<<39,now));
+    assert(!ws63_service_update_rejoined(&service,group,v->radio_us-1u));
+#define REFUSE_CHANGE(what,wrong) do { \
+    const __typeof__(what) saved_value=(what); \
+    (what)=(wrong);assert(!ws63_service_update_rejoined(&service,group,now)); \
+    (what)=saved_value; \
+} while(0)
+    REFUSE_CHANGE(context.state,AUDIO_STOPPING);
+    REFUSE_CHANGE(service.owner->queued,1);
+    REFUSE_CHANGE(service.update.radio_wait,1);
+    REFUSE_CHANGE(service.update.label_pending,1);
+    REFUSE_CHANGE(service.update.request_pending,1);
+    REFUSE_CHANGE(service.update.used,1);
+    REFUSE_CHANGE(m.retired,0);
+    REFUSE_CHANGE(m.media_epoch,m.media_epoch+1u);
+    REFUSE_CHANGE(m.core.active,1);
+    REFUSE_CHANGE(m.select.map_owned,1);
+    REFUSE_CHANGE(v->native.verified,0);
+    REFUSE_CHANGE(v->native.map_verified,0);
+    REFUSE_CHANGE(v->native.installation,0);
+    REFUSE_CHANGE(v->native.handle,0);
+    REFUSE_CHANGE(v->result.new_revision,0);
+    REFUSE_CHANGE(v->result.tag,0);
+    REFUSE_CHANGE(v->formal_us,0);
+    REFUSE_CHANGE(v->valid_after,0);
+    REFUSE_CHANGE(service.native.crypto_epoch,service.native.crypto_epoch+1u);
+    REFUSE_CHANGE(service.native.origin_group,0);
+    REFUSE_CHANGE(service.native.wire.first_sdu,0);
+    REFUSE_CHANGE(t->turn.anchor_tick,t->turn.anchor_tick+1u);
+    REFUSE_CHANGE(service.stream_generation,0);
+    REFUSE_CHANGE(service.rx_epoch,0);
+    REFUSE_CHANGE(service.generation,0);
+    REFUSE_CHANGE(m.core.sequence,m.core.sequence+1u);
+    REFUSE_CHANGE(m.core.origin_group,0);
+    REFUSE_CHANGE(m.core.current.instant,m.core.current.instant+1u);
+    REFUSE_CHANGE(service.native.build.map_installation,service.native.build.map_installation+1u);
+#undef REFUSE_CHANGE
+    uint32_t old=service.wire.instant;
+    service.wire.instant=t->turn.anchor_tick=old+1u; /* interval alone is insufficient */
+    assert(!ws63_service_update_rejoined(&service,group,now));
+    service.wire.instant=t->turn.anchor_tick=old;
+    assert(ws63_service_update_rejoined(&service,group,now));
+}
+
+
 static void passive_wait(int defer_ind)
 {
     frontend_setup(1);

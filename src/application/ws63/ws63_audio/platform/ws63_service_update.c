@@ -403,6 +403,57 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* G may reuse its original scheduling hint after the finite pair of normal
+ * updates only if the installed instant really returns to that axis. The
+ * bound lease has already been released: use its captured readback, never
+ * a live read through the old lease. Actual TX selection and publication
+ * still validate the Controller clock and resources. */
+int ws63_service_update_rejoined(ws63_service_channel *s,uint64_t previous,uint64_t now)
+{
+    ws63_service_update *u=&s->update;
+    ws63_iob_update_install *m=&u->install;
+    const ws63_native_channel *n=&s->native;
+    const ws63_service_timing *t=&s->timing;
+    if(!now || s->role || !u->done || u->used!=2 || u->fault || u->overflow || u->radio_wait ||
+       u->request_pending || u->label_pending || !ws63_service_update_quiet(s) ||
+       !m->retired || m->cancelling || m->select.busy || m->select.needs_parent_close ||
+       m->select.channel!=n || !n->owned || m->rx_epoch!=&s->rx_epoch ||
+       n->generation!=s->generation || !n->build.map_installation ||
+       t->turn.parent!=s->generation || t->turn.stream!=s->stream_generation ||
+       !n->origin_group || !n->wire.group_interval || t->turn.anchor_group ||
+       t->turn.anchor_tick!=s->wire.instant || previous>=(UINT64_C(1)<<39))return 0;
+
+    const ws63_service_update_record *v=&u->record[1];
+    const audio_iob_update_result *r=&v->result;
+    const ws63_iob_period_status *p=&v->native;
+    const audio_iob_update_owner *o=&m->core;
+    if(!r->applied || r->result || r->needs_parent_close || !r->sequence ||
+       r->sequence!=m->sequence || m->sequence!=o->sequence || r->tag!=o->tag ||
+       r->generation!=s->generation || r->iso_epoch!=n->epoch ||
+       r->old_revision!=u->record[0].result.committed_revision ||
+       r->new_revision!=r->committed_revision || r->committed_revision!=m->select.revision ||
+       r->committed_revision!=o->revision || o->current.instant!=n->wire.instant ||
+       o->origin_group!=n->origin_group || m->select.origin_group!=n->origin_group ||
+       !p->published || !p->configured || !p->verified || !p->map_verified || p->fault || p->writing ||
+       p->generation!=s->generation || p->handle!=n->handle || p->installation!=m->select.installation ||
+       p->old_period!=p->new_period || p->new_period!=n->wire.group_interval ||
+       p->event!=(uint16_t)n->origin_group || p->local_tick!=n->wire.instant || p->fine ||
+       p->last_old_group!=n->origin_group-1u)return 0;
+    if(v->origin!=n->origin_group || v->source_generation!=s->stream_generation ||
+       v->media_epoch!=s->rx_epoch || v->rx_epoch!=s->rx_epoch ||
+       !v->barrier_us || v->barrier_us<v->completed_us || v->formal_us<v->barrier_us ||
+       v->formal_us>v->radio_us || v->radio_us>now || v->formal_group<v->origin ||
+       previous<v->formal_group || v->valid_after<=v->valid_before)return 0;
+
+    /* Full group for the ordering check. Only the 30-bit instant wraps. */
+    uint32_t expected=(uint32_t)(t->turn.anchor_tick+n->origin_group*n->wire.group_interval)&AUDIO_RADIO_MASK;
+    audio_iob_collect_cutover axis;
+    return n->wire.instant==expected && ws63_native_iob_update_timeline(m,&axis)==AUDIO_OK &&
+        axis.old_origin==axis.new_origin && axis.old_origin==n->origin_group &&
+        update_empty_guard(s,0)==AUDIO_OK &&
+        audio_iob_wire_establish_phase_match(&s->wire,&n->wire)==AUDIO_OK;
+}
+
 /* A scheduling hint, never an installation or publication grant. Only
  * the passive T has no control TX or map lease of its own. Its received
  * IND must already be waiting for application, with one poll's genuine

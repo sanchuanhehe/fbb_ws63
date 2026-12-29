@@ -58,6 +58,10 @@ typedef struct {
     /* Disjoint from the passive update subset. */
     uint16_t gap_fit,gap_bound,gap_published,gap_expired,gap_other;
     uint32_t gap_ticket;
+    /* Subset whose original phase was restored by confirmed media updates.
+     * Each successful GAP decision replaces the flag before ticket binding. */
+    uint16_t rejoin_fit,rejoin_bound,rejoin_published,rejoin_expired,rejoin_other;
+    uint8_t rejoin_candidate;
     uint16_t gap_blocked[GAP_REFUSALS];
 #endif
 } ws63_turn_stream;

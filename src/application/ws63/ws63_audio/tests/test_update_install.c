@@ -607,6 +607,10 @@ static void frontend_normal(unsigned side)
         assert(a.group_interval==80 && b.group_interval==80 && a.first_sdu==b.first_sdu && a.instant!=b.instant);
         if(i)assert(!memcmp(v->old_wire,service.update.record[0].new_wire,56));
     }
+
+#if defined(WS63_TEST_MEDIA_FRONTEND) && defined(WS63_AUDIO_PCM_TX_RESERVE)
+    active_phase_return(side);
+#endif
     assert(ws63_service_update_report(&service)==AUDIO_E_BUSY && !prints);
     channel.owned=service.tx_open=service.rx.initialized=0;
     assert(ws63_service_update_report(&service)==AUDIO_OK && prints);unsigned old_prints=prints;

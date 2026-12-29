@@ -2543,6 +2543,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         const struct ws63_ingress_pass *a=channel.ingress[i];
 #ifdef WS63_TURN_RX_GAP
         const uint16_t *gaps=w->gap_blocked;
+        osal_printk("[AUDIOPCM] TURN_REJOIN version=1 parent=%u slot=%u stream=%u fit=%u bound=%u published=%u expired=%u other=%u irq=%d\r\n",
+            channel.generation,i,w->stream,w->rejoin_fit,w->rejoin_bound,w->rejoin_published,
+            w->rejoin_expired,w->rejoin_other,osal_in_interrupt());
         osal_printk("[AUDIOPCM] GAP_BARRIER version=1 parent=%u slot=%u stream=%u blocked=%u,%u,%u,%u,%u,%u,%u,%u irq=%d\r\n",
             channel.generation,i,w->stream,gaps[GAP_LINEAGE],gaps[GAP_NEIGHBOR],gaps[GAP_DELIVERY],
             gaps[GAP_HELD],gaps[GAP_CLOCKS],gaps[GAP_PENDING],gaps[GAP_AGE],gaps[GAP_SLACK],osal_in_interrupt());
@@ -3568,6 +3571,7 @@ void audio_service_session_pcm_turn_bind(uint32_t ticket,unsigned edge)
          * reservation rewrites decision before the synchronous copy. */
         ws63_turn_stream *row=&channel.timing.turn.rows[channel.timing.turn.used-1u];
         row->gap_ticket=ticket;
+        if(row->rejoin_candidate)ws63_turn_count(&row->edge[1],&row->rejoin_bound);
         ws63_turn_count(&row->edge[1],&row->gap_bound);
     }
 #endif

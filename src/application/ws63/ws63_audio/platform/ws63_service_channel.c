@@ -2457,8 +2457,7 @@ int ws63_service_channel_reserve_gap(ws63_service_channel *s,uint32_t ordinal,ui
     if(period!=10000u || !A || A>=period || !R || R>period-A ||
        w->group_interval!=period/AUDIO_WS63_SLOT_US || w->first_period_us!=period ||
        w->second_period_us!=period || w->first_frame!=1 || w->second_frame!=1 ||
-       w->first_bw!=2 || w->second_bw!=2 || n->origin_group!=t->turn.anchor_group ||
-       w->instant!=t->turn.anchor_tick || !a->epoch || a->epoch!=s->rx_epoch ||
+       w->first_bw!=2 || w->second_bw!=2 || !a->epoch || a->epoch!=s->rx_epoch ||
        !a->native_epoch || a->native_epoch!=n->epoch || a->origin!=n->origin_group ||
        a->instant!=w->instant || a->period_us!=period || a->parent!=s->generation ||
        a->stream!=s->stream_generation)return gap_refused(row,GAP_LINEAGE);
@@ -2472,6 +2471,15 @@ int ws63_service_channel_reserve_gap(ws63_service_channel *s,uint32_t ordinal,ui
     const audio_periodic_rx *r=&s->rx;
     if(!r->initialized || !r->timed || r->busy || r->stats.used || !r->have_highest ||
        r->highest!=a->group || !(r->completed&1u) || !r->causes.dispatch_valid)return gap_refused(row,GAP_HELD);
+
+    int rejoined=n->origin_group!=t->turn.anchor_group || w->instant!=t->turn.anchor_tick;
+    if(rejoined) {
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+        if(!ws63_service_update_rejoined(s,a->group,now))return gap_refused(row,GAP_LINEAGE);
+#else
+        return gap_refused(row,GAP_LINEAGE);
+#endif
+    }
 
     /* R<=P, so next opening cannot precede group.earliest - setup.
      * Require a strict opening and inclusive cutoff on BOTH axes. */
@@ -2498,6 +2506,8 @@ int ws63_service_channel_reserve_gap(ws63_service_channel *s,uint32_t ordinal,ui
     if(finish-step-t->turn.prepare_us>=period || finish>earliest-A-setup ||
        finish>=order.admission || finish>=order.consume ||
        finish>=audio_ws63_latest_start(sink,AUDIO_WS63_PERIODIC_HOST_US+clock))return gap_refused(row,GAP_SLACK);
+    row->rejoin_candidate=(uint8_t)rejoined;
+    if(rejoined)ws63_turn_count(trace,&row->rejoin_fit);
     ws63_turn_count(trace,&row->gap_fit);
     t->turn.ordinal=ordinal;t->turn.expected=target;
     return 1;

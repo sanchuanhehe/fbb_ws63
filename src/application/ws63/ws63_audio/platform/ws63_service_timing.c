@@ -327,7 +327,9 @@ static void turn_finish(ws63_service_timing *s,audio_result result)
             else if(s->turn.edge==2 && w->gap_ticket && s->turn.ticket==w->gap_ticket) {
                 ws63_turn_count(e,result==AUDIO_OK?&w->gap_published:
                     result==AUDIO_E_TIMEOUT?&w->gap_expired:&w->gap_other);
-                w->gap_ticket=0;
+                if(w->rejoin_candidate)ws63_turn_count(e,result==AUDIO_OK?&w->rejoin_published:
+                    result==AUDIO_E_TIMEOUT?&w->rejoin_expired:&w->rejoin_other);
+                w->gap_ticket=0;w->rejoin_candidate=0;
             }
 #endif
         }
