@@ -67,8 +67,84 @@ static void rx_only_cursor_boundary(void)
         assert(task.core.stats.credits==2);
     }
 }
+#ifdef AUDIO_RX_PENDING_MASK
+static unsigned releases,inject_at,stall;
+static unsigned order[3];
+static void pending_irq(fixture *f,uint16_t seq)
+{
+    audio_rx_info info={.sequence=seq,.length=320,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+    assert(!f->locked && !f->irq);f->irq=1;
+    assert(audio_backend_receive(&f->core,(audio_stream_handle){f->core.generation,2},pcm,&info)==AUDIO_OK);
+    f->irq=0;
+}
+static void pending_release(void *u,uintptr_t key)
+{
+    fixture *f=u;unsigned expected=0;
+    for(unsigned i=0;i<AUDIO_RX_SLOTS;++i)if(f->core.rx[i].state==1)expected|=1u<<i;
+    assert(f->core.rx_pending==expected);
+    give(u,key);
+    if(++releases==inject_at) { inject_at=0;pending_irq(f,0); }
+}
+static void pending_receive(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
+{
+    fixture *f=u;
+    assert(f->core.rx_borrowed && (f->core.rx_pending&(1u<<(f->core.rx_borrowed-1u))));
+    assert(audio_backend_poll_rx(&f->core,h.generation)==AUDIO_E_BUSY);
+    assert(f->received<3);order[f->received]=info->sequence;
+    if(info->sequence==1) { pending_irq(f,2);pending_irq(f,3); }
+    received(u,h,p,info);
+    if(stall && info->sequence==3)f->time+=20000;
+}
+static void pending_cases(void)
+{
+    init(&task,2);start(&task,10000);task.core.backend.unlock=pending_release;
+    uint32_t g=task.core.generation;
+    releases=0;assert(audio_backend_poll_rx(&task.core,g)==AUDIO_OK && releases==3);
+    releases=0;inject_at=2; /* after the empty suffix was sampled */
+    assert(audio_backend_poll_rx(&task.core,g)==AUDIO_OK && !inject_at && !task.received && task.core.rx_pending==1);
+    for(unsigned i=0;i<AUDIO_RX_SLOTS;i++) {
+        if(i)pending_irq(&task,(uint16_t)i);
+        assert(task.core.rx_pending==(1u<<i));
+        releases=0;
+        assert(audio_backend_poll_rx(&task.core,g)==AUDIO_OK && task.received==i+1u);
+        /* Entry, borrow, return, optional empty suffix, exit, plus three
+         * checks made by the fixture inside the application callback. */
+        assert(releases==(i+1u==AUDIO_RX_SLOTS?7u:8u));
+    }
+    assert(task.core.stats.rx_used==AUDIO_RX_SLOTS && !task.core.rx_pending);
+    releases=0;assert(audio_backend_poll_rx(&task.core,g)==AUDIO_OK && releases==3);
+    op(&task,AUDIO_STOP,NULL);
+    assert(audio_request(&task.core,AUDIO_START,NULL)==AUDIO_OK);
+    pending_irq(&task,10);task.control_result=AUDIO_E_UNSUPPORTED;
+    assert(audio_poll(&task.core)==AUDIO_OK && task.core.state==AUDIO_READY && !task.core.rx_pending);
+    task.control_result=AUDIO_OK;op(&task,AUDIO_START,NULL);
+    for(unsigned i=0;i<AUDIO_RX_SLOTS;i++)pending_irq(&task,(uint16_t)i);
+    assert(task.core.rx_pending==AUDIO_RX_PENDING_MASK);
+    assert(audio_backend_radio(&task.core,task.core.generation,1)==AUDIO_OK && !task.core.rx_pending);
+
+    for(unsigned full=0;full<2;full++) {
+        init(&task,2);start(&task,10000);task.core.backend.unlock=pending_release;
+        task.core.callbacks.receive=pending_receive;stall=full;
+        pending_irq(&task,0);pending_irq(&task,1);
+        task.time=task.core.next_playout+10000; /* expires slot 0 just before borrowing slot 1 */
+        if(full)assert(audio_poll(&task.core)==AUDIO_OK);
+        else assert(audio_backend_poll_rx(&task.core,task.core.generation)==AUDIO_OK);
+        /* Callback 1 fills slots 0 and 2. Only 2 is ahead of the cursor. */
+        assert(task.received==2 && order[0]==1 && order[1]==3);
+        if(full)assert(!task.core.rx_pending && task.core.stats.rx_expire_before==2 && task.consumed==1);
+        else {
+            assert(task.core.rx_pending==1 && task.core.stats.rx_expire_before==1);
+            assert(audio_backend_poll_rx(&task.core,task.core.generation)==AUDIO_OK);
+            assert(!task.core.rx_pending && task.core.stats.rx_expire_before==1 && task.received==3 && order[2]==2);
+        }
+    }
+}
+#endif
 int main(void)
 {
+#ifdef AUDIO_RX_PENDING_MASK
+    pending_cases();
+#endif
     assert(retained_core_models()==0);
     formal_receipt();
     rx_only_cursor_boundary();
@@ -95,6 +171,9 @@ int main(void)
     assert(audio_submit(&task.core,txh,pcm,sizeof(pcm),task.time,&ticket)==AUDIO_OK);
     assert(audio_poll(&task.core)==AUDIO_OK && task.core.stats.credits==1 && task.borrowed);
     assert(receive_frame(&task,65535,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+#ifdef AUDIO_RX_PENDING_MASK
+    task.core.backend.unlock=pending_release;
+#endif
     assert(receive_frame(&task,0,pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);task.stop_in_rx=1;
     assert(audio_backend_poll_rx(&task.core,h.generation)==AUDIO_OK && task.received==1 &&
         task.core.state==AUDIO_STOPPING && task.core.pending && task.core.stats.rx_used==2 &&

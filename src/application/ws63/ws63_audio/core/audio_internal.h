@@ -32,6 +32,11 @@ typedef struct {
     uint8_t data[AUDIO_MAX_SDU];
 } audio_rx_slot;
 
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_TASK_DISPATCH) && !defined(WS63_AUDIO_PCM_CORE_SCAN)
+_Static_assert(AUDIO_RX_SLOTS<=16u,"bounded RX bitmap");
+#define AUDIO_RX_PENDING_MASK ((1u<<AUDIO_RX_SLOTS)-1u)
+#endif
+
 struct audio_context {
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
     audio_zero_trace zero_trace;
@@ -57,6 +62,9 @@ struct audio_context {
     uint64_t previous_sink_us;
     uint8_t rx_borrowed,sink_borrowed,stop_trace_fault; /* slot index+1 / trace fault */
     uint8_t tx_head,tx_tail; /* pending handoffs in acceptance order, index + 1 */
+#ifdef AUDIO_RX_PENDING_MASK
+    uint16_t rx_pending; /* bit i iff rx[i].state==1, including a callback borrow */
+#endif
     uint64_t poll_time;
     uint64_t rebuffer_due;
     uint16_t rebuffer_sequence;

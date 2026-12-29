@@ -136,12 +136,30 @@ int main(int argc,char **argv)
         assert(audio_backend_poll_tx(&f.core,gen)==AUDIO_OK && taken==released);
 #ifdef WS63_AUDIO_PCM_CORE_SCAN
         assert(taken==3u+(AUDIO_TX_SLOTS+3u)/4u);
+#elif defined(WS63_AUDIO_PCM_TX_RESERVE)
+        assert(taken==3u+2u);
+        /* A charged slot 1 may still own the only completion after slot 0
+         * was freed. Never use tx_used or remaining credits as the limit. */
+        uint32_t a=enqueue(&f),b=enqueue(&f);
+        assert(audio_backend_poll_tx(&f.core,gen)==AUDIO_OK && f.transmit_calls==2);
+        assert(audio_backend_tx_done(&f.core,gen,a,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+        assert(audio_backend_poll_tx_completions(&f.core,gen)==AUDIO_OK && f.sent==1 &&
+               !f.core.tx[0].state && f.core.tx[1].state==2 && f.core.stats.credits==1);
+        assert(audio_backend_tx_done(&f.core,gen,b,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+        assert(audio_backend_poll_tx(&f.core,gen)==AUDIO_OK && f.sent==2 &&
+               !f.core.stats.tx_used && f.core.stats.credits==2 && taken==released);
+        for(unsigned capacity=1;capacity<=AUDIO_TX_SLOTS;capacity++) {
+            counted_init(&f,capacity);gen=f.core.generation;
+            assert(audio_backend_poll_tx(&f.core,gen)==AUDIO_OK && taken==released && taken==3u+capacity);
+        }
 #else
         assert(taken==3u+AUDIO_TX_SLOTS);
 #endif
         reset_counts();assert(audio_backend_poll_rx(&f.core,gen)==AUDIO_OK && taken==released);
 #ifdef WS63_AUDIO_PCM_CORE_SCAN
         assert(taken==2u+(AUDIO_RX_SLOTS+3u)/4u);
+#elif defined(AUDIO_RX_PENDING_MASK)
+        assert(taken==3u);
 #else
         assert(taken==2u+AUDIO_RX_SLOTS);
 #endif
@@ -174,9 +192,28 @@ int main(int argc,char **argv)
             assert(receive_frame(&f,(uint16_t)i,scan_pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
             if(i+1u<AUDIO_RX_SLOTS)assert(audio_backend_poll_rx(&f.core,gen)==AUDIO_OK);
         }
-        reset_counts();advance_at=2;
+        reset_counts();
+#ifdef AUDIO_RX_PENDING_MASK
+        /* The first unlock leaves the poll gate. The next unlock already
+         * lends slot 11, since slots 0..10 no longer take their own locks.
+         * Interrupt before that slot's fresh clock, never after the loan. */
+        advance_at=1;
+#else
+        advance_at=2;
+#endif
         assert(audio_backend_poll_rx(&f.core,gen)==AUDIO_OK && !advance_at && f.received==AUDIO_RX_SLOTS-1u &&
             f.core.stats.rx_expire_before==1 && f.core.stats.rx_used==AUDIO_RX_SLOTS-1u && !f.locked);
+#ifdef AUDIO_RX_PENDING_MASK
+        assert(!f.core.rx_pending);
+        /* The former second-unlock interrupt now happens after the fresh
+         * clock and borrow. A valid loan is delivered once, not revoked. */
+        assert(receive_frame(&f,AUDIO_RX_SLOTS-1u,scan_pcm,AUDIO_TIME_LOCAL)==AUDIO_OK);
+        assert(f.core.rx_pending==(1u<<(AUDIO_RX_SLOTS-1u)));
+        reset_counts();advance_at=2;
+        assert(audio_backend_poll_rx(&f.core,gen)==AUDIO_OK && !advance_at &&
+               f.received==AUDIO_RX_SLOTS && !f.core.rx_pending &&
+               f.core.stats.rx_expire_before==1 && !f.locked);
+#endif
     } else if(!strcmp(argv[1],"interrupt")) {
         interrupt_at=2;
         assert(audio_backend_poll_rx(&f.core,gen)==AUDIO_OK && !interrupt_at && !f.received && f.core.stats.rx_used==1 && !f.locked);

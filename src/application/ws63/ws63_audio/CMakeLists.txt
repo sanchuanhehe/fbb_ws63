@@ -3598,11 +3598,16 @@ target_compile_options(ws63_audio_scan_test_core PRIVATE -Wall -Wextra -Werror -
 if(AUDIO_SANITIZERS)
     target_compile_options(ws63_audio_scan_test_core PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
 endif()
-foreach(scan_mode on off)
+foreach(scan_mode on off reserve)
     add_executable(test_core_scan_${scan_mode} tests/test_core_scan.c)
     target_include_directories(test_core_scan_${scan_mode} PRIVATE core)
     if(scan_mode STREQUAL "on")
         target_link_libraries(test_core_scan_${scan_mode} PRIVATE ws63_audio_scan_test_core)
+    elseif(scan_mode STREQUAL "reserve")
+        # Reuse the real reservation model and its compile definitions below.
+        target_link_libraries(test_core_scan_reserve PRIVATE ws63_audio_body_task_reservewake_core)
+        target_compile_definitions(test_core_scan_reserve PRIVATE
+            "$<TARGET_PROPERTY:ws63_audio_body_task_reservewake_core,COMPILE_DEFINITIONS>")
     else()
         target_link_libraries(test_core_scan_${scan_mode} PRIVATE ws63_audio_rx_task_test_core)
     endif()
@@ -4480,6 +4485,18 @@ foreach(body_task_mode plain secure pretx control held rxwake reservewake)
         endif()
     endforeach()
 endforeach()
+
+# Repeat the task RX/STOP contract with the actual reservewake build.
+add_executable(test_reserve_rx_pending tests/test_rx_task_core.c)
+target_include_directories(test_reserve_rx_pending PRIVATE core)
+target_compile_definitions(test_reserve_rx_pending PRIVATE ${body_task_defs_reservewake})
+target_compile_options(test_reserve_rx_pending PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+target_link_libraries(test_reserve_rx_pending PRIVATE ws63_audio_body_task_reservewake_core)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_reserve_rx_pending PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_reserve_rx_pending PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME reserve_rx_pending_borrow_stop COMMAND test_reserve_rx_pending)
 
 # Same actual native FIFO/channel/core with an explicit500us ingress wait.
 # OFF/ON both run: expected LOST versus valid callback is the ordering oracle,

@@ -555,6 +555,9 @@ audio_result audio_backend_receive(audio_context *c, audio_stream_handle h,
         audio_rx_slot *s = &c->rx[i];
         if (s->state) { continue; }
         s->info = *info; s->arrival_us = t; memcpy(s->data,pcm,info->length); s->stop_tail=0;s->state = 1;
+#ifdef AUDIO_RX_PENDING_MASK
+        c->rx_pending|=(uint16_t)(1u<<i);
+#endif
         c->stats.rx_used++; c->stats.rx_accepted++;
         if(late)++c->stats.late_complete_accepted;
         if (c->stats.rx_used > c->stats.rx_high_water) { c->stats.rx_high_water = c->stats.rx_used; }
@@ -718,6 +721,9 @@ static void clear_receive(audio_context *c,uint64_t t,unsigned reason)
         }
         c->rx[i].state=c->rx[i].stop_tail=0;
     }
+#ifdef AUDIO_RX_PENDING_MASK
+    c->rx_pending=0;
+#endif
     c->stats.rx_used=0;c->have_playout=c->have_highest=0;
     c->rebuffering=c->rebuffer_ready=0;
     c->playout_clock=(audio_playout_clock){0};c->playout_observed=0;
@@ -757,6 +763,9 @@ static void stop_tail_progress(audio_context *c,uint64_t t)
                 ++c->stats.late_complete_cancel_before;
             c->rx[i].state=c->rx[i].stop_tail=0;--c->stats.rx_used;
         }
+#ifdef AUDIO_RX_PENDING_MASK
+        c->rx_pending=0;
+#endif
         if(c->stats.rx_used && !c->callbacks.consume) {
             s->tail_result=AUDIO_E_UNSUPPORTED;clear_receive(c,t,AUDIO_STOP_TRACE_NO_CONSUMER);
         }
@@ -976,6 +985,13 @@ static void tx_poll(audio_context *c)
     uint32_t through=UINT32_MAX;
     int corrupt=0;
     for (size_t at=0; at<AUDIO_TX_SLOTS;) {
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && !defined(WS63_AUDIO_PCM_CORE_SCAN)
+        /* First-free allocation charges one credit under the same lock.
+         * Filling index N would require N charged slots and one credit
+         * left. Only the immutable capacity bounds the reachable prefix,
+         * never tx_used. Scan the whole pool after an order fault. */
+        if(at==c->backend.tx_credits && !corrupt)break;
+#endif
 #ifdef WS63_AUDIO_PCM_CORE_SCAN
         uintptr_t k=0;at=core_scan_tx(c,at,&k);if(at==AUDIO_TX_SLOTS)break;
 #else
@@ -1113,6 +1129,18 @@ static void playout_poll(audio_context *c)
     unlock(c,k);
 }
 
+#ifdef AUDIO_RX_PENDING_MASK
+/* Input is a nonzero 16-bit suffix. Keep the scan bounded inside the
+ * existing lock without an out-of-line compiler support call on RV32. */
+static inline __attribute__((always_inline)) unsigned pending_offset(unsigned bits)
+{
+    unsigned offset=0;
+    if(!(bits&0xffu)) { offset+=8u;bits>>=8; }
+    if(!(bits&0x0fu)) { offset+=4u;bits>>=4; }
+    if(!(bits&0x03u)) { offset+=2u;bits>>=2; }
+    return offset+!(bits&1u);
+}
+#endif
 #ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
 static __attribute__((noinline)) void rx_poll(audio_context *c)
 #else
@@ -1124,7 +1152,15 @@ static void rx_poll(audio_context *c)
         uintptr_t k=0;i=core_scan_rx(c,i,&k);if(i==AUDIO_RX_SLOTS)break;
         audio_rx_slot *s=&c->rx[i];
 #else
-        uintptr_t k = lock(c); audio_rx_slot *s = &c->rx[i];
+        uintptr_t k = lock(c);
+#ifdef AUDIO_RX_PENDING_MASK
+        /* Skip the empty prefix under this slot's lock. Never carry a mask
+         * across an unlock. A refill below i still waits for the next poll. */
+        unsigned bits=(c->rx_pending&AUDIO_RX_PENDING_MASK)>>i;
+        if(!bits) { unlock(c,k);break; }
+        i+=pending_offset(bits);
+#endif
+        audio_rx_slot *s = &c->rx[i];
 #endif
         if (c->backend_fault || c->radio_lost || c->state != AUDIO_STREAMING || s->state != 1) { unlock(c,k); continue; }
         uint64_t t=now(c);
@@ -1143,6 +1179,9 @@ static void rx_poll(audio_context *c)
         audio_result late_result=late?late_receive_window(c,&s->info,t):AUDIO_OK;
         if(late_result!=AUDIO_OK)expired=1;
         if (expired) { c->stats.rx_expire_before++;s->state=0; c->stats.rx_used--; c->stats.rx_late++;
+#ifdef AUDIO_RX_PENDING_MASK
+            c->rx_pending&=(uint16_t)~(1u<<i);
+#endif
             if(late) {
                 ++c->stats.late_complete_expire_before;
                 ++c->stats.late_complete_refused_before;
@@ -1154,6 +1193,9 @@ static void rx_poll(audio_context *c)
         c->rx_borrowed=(uint8_t)(i+1u);unlock(c,k);
         if (c->callbacks.receive) { c->callbacks.receive(c->callbacks.user,h,s->data,&s->info); }
         k=lock(c);c->rx_borrowed=0;s->state=2; c->stats.rx_delivered++; c->stats.rx_bytes+=s->info.length;
+#ifdef AUDIO_RX_PENDING_MASK
+        c->rx_pending&=(uint16_t)~(1u<<i);
+#endif
         if(late)++c->stats.late_complete_dispatched;
         unlock(c,k);
     }
@@ -1287,6 +1329,9 @@ static audio_result sink_poll(audio_context *c,uint32_t due_generation)
                 else ++c->stats.late_complete_expire_after;
             }
             s->state=0; c->stats.rx_used--; c->stats.rx_late++;
+#ifdef AUDIO_RX_PENDING_MASK
+            c->rx_pending&=(uint16_t)~(1u<<i);
+#endif
         } else if (s->state==2 && s->info.sequence==c->next_sequence) { selected=s; }
     }
     if(due_generation) {
