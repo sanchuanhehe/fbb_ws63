@@ -4651,3 +4651,53 @@ PUBLIC 前绑定 375 次过期 226 次。优先试验已到期且有效的播放
 |G301 维护|96917f7b99f7f83b51101c50f164b8d807f3dba503d2126426b1ea17129a35de|
 |G301 采集|e24cb9b1eea7037218850e86d993e7378928795614c5fdf0605b1b43e1b4b9f5|
 |relay-advance-20261229，含原读者拒绝、补充计数及两组回执|0c43d57af5f2dcbcbe81f2176e8fffc06e7f5d0fb1a8d4dcf048388aaffa029e|
+
+### AUTHPLAY D2c，2026-12-29，双向调度对照
+
+本版检验一个问题。Host 在认证检查后已看到准备完毕的帧，但数字消费
+已到期。能否就在该点先完成一个有效播放，再重新判断同一个已备序号，
+从而减少进入原生前的 TX 超时。保留所有常规接收检查、公共轮询和 STOP。
+AUTH 及 PUBLIC 前共用栈内一次机会。没有真实有效到期帧则走原路，拒绝
+也耗用机会。回调后重查连接、STOP、代次、真实 FIFO、时间窗和额度。
+不在新消费分支上额外收割会触发回调的 TX 完成。入口依据 claim 前
+的原 prepared_index 和当前绝对格，既不平移截止也不重建时间轴。
+AUTH_PLAY 的 checked、consumed、open 与 CYCLE_AUTH_CLAIM 的 taken、
+最终发布结果分开。未在留样中唯一关联的记录，只做集合统计。
+
+e18e29e8e 初版因 GCC 生成 pcm_source_after_auth.constprop.12，SDK 拒绝
+唯一入口核验，未烧录。见 relay-authplay-link-rejected-20261229，
+清单 65ad5c19bc36d98de7225d584f73113c99afaf92f7168dcaa525818755ea6f9a。
+沿用相邻函数的编译属性，保留原核验。正式源码 d9b30a4934283fb7447c157c6b2f86fc76941aff。
+
+相对 ADVANCE 只变 Host 供给与已到期数字消费的次序及必要的分账。
+G305／T301 后 G301／T305，各一次，零重试。保持 FT2、Polar、4 MHz、
+MCS、导频、时隙、BN 及原重传、双向加密 MIC 和正常鉴权。320 B/10 ms、
+60 ms 缓存、r1、2 ms、3750 µs 判定、两份 credit 均不变。每方向两段
+各名义 300 格，实际跨度、生成、跳格需从板端重新核对。观察 60 s。
+保留 TURN 与 ADVANCE 的过期、补零、RX 晚、回调、消费、取消及资源判据。
+不得借减少源格、转移丢弃或改变严格读者来判改善。若身份、备份、恢复、
+实装回读或安全退场有疑点立即停止，质量 FAIL 单独留存，不加跑次。
+无 309、方格或 RF 设备操作。
+
+主机包 relay-authplay-host-20261229，Clang ASan/UBSan 2155/2155，
+两个角色实际 FIFO 到 sink 夹具各交付和消费 2 帧，源、时钟、Controller、
+加密与退休为夹具。relay_radio 58 项，旧 ADVANCE 两份 turn_counts 回放
+均逐字节相等。清单 e16b87d96ff1e66bec39d9d6553170b84e8b84fbafd59453f57ff9de38b08766。
+SDK 包 relay-authplay-sdk-20261229，check_candidate.py 核对两份 86 项 argv
+及 542 份源码、1000 份工具。最终 ELF 核对三处接收、两处 TURN 与认证后
+调用。可写输入段增加 24 B 至 178852 B，Host 控制入口 400→416 B，
+选定 RX 入口和 624 B，提前消费路径 TURN 816 B、AUTH 848 B。最长选定
+路径 2992 B。含间接调用与中断的完整峰值未知。清单
+a5c3f272a65bbf7cfca11ccf6f0ee34dcb189c3e99533dcf9335bcd90df8e6b5。
+
+* build-host-relay-authplay-node1-20261229。G 签名 1804480 B
+  1b19ac50d9fee951012f5dc4168afdb905b0f22c17c48c4b6a93d7a06de2c287。
+  FF 补齐 6f5c79f6a135f628b83a0bd281832429aa634b32afc623648d6ce51adfd42c3e。
+* build-host-relay-authplay-node2-20261229。T 签名 1804736 B
+  e1f5138a31467f6108384e9bf82636ce24ad6d8d24c6758b2ae3271506fcfe1d。
+  FF 补齐 b8a01d45094fd8dc8c19cb1711a1b29c29711e1429d69aff4f812421caf35562。
+* 两端均 [0x230000,0x3e9000)，无新增页。沿用同一已验证备份范围，
+  操作时逐板比对上次完整读回并核恢复件。详见 relay-authplay-20261229
+  下 pins、install-profile 和 install-plan。首轮 G305 计划
+  e53070867aca56ed0d15835387ed376c3e4c40697f482327dc8656df502ea6c9。
+  换向以上一轮两端已证实状态为准。此处为冻结，实板结果另记。

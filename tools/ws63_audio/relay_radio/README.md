@@ -125,3 +125,17 @@ post/token。n 和 late 依次按缺失、PERIODIC、PUBLIC、FLUSH、ROOT_RX �
 adjacent 是三个真实检查点使用相邻组提示的次数。两个字段在两行相同，只读
 一次。输出见每板 ingress.fifo_phase.streams。未激活的路由及缺证据独立
 保留，禁止相加检查次数当作成功交付，不能推定某阶段占用的 CPU 时间。
+
+### AUTHPLAY 的认证后到期消费
+
+同一组只读命令。使用 turn_counts.py 及本节前述七个参数，试验名为
+`control-relay-authplay-g{305,301}-20261229-r1`，源码提交为
+`d9b30a4934283fb7447c157c6b2f86fc76941aff`。输出见 `ingress.auth_play.streams`。
+按原始顺序读取 AUTH_PLAY、SINK_SPLIT，以两次 START、两端固件身份、
+父和流代次核对。checked 为到达本地到期消费调用，consumed 仅计核心
+已消费有效数据，open 是回调后本地接收仍开放。回调可能请求 STOP。
+三个数都不能推定同票 TX 被接管或已发射。提前两处消费总和不得超过该段
+有效消费；补零另计。缺项或跨版本拒绝，不改变原严格读者和实板判据。
+
+从仓库根运行 `python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio`。
+test_authplay 仅合成边界输入，不操作串口或调试器，不修改固件。

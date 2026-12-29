@@ -76,7 +76,18 @@ ADVANCE = {**BALANCE,
     'platform/ws63_service_channel.c': '64a35256a434d38d39d9e8cf7f29d713d84e0cdb13d188992646700214eab09b',
     'platform/ws63_service_channel.h': '9ac0c82577254be007ae629d97ab14c78747c7791e0f5688c9042542b0e444f2',
 }
-SPLIT_PINS = {'balance':BALANCE,'advance':ADVANCE}
+# D2c includes the stack-owned playback pass in the endpoint header.
+AUTHPLAY_COMMIT = 'd9b30a4934283fb7447c157c6b2f86fc76941aff'
+AUTHPLAY = {**ADVANCE,
+    'app/audio_control.c': 'c5be2b32255c848f7a84b8cd640980513e5ddbb7351b3d009597dfe8811f5d9f',
+    'app/audio_pcm_endpoint.c': 'c226f52ccbcf8367c095a6b81a72058a0135ba7d96b192aba3d51d34c819b8a0',
+    'app/audio_pcm_endpoint.h': '6a946f5157ef852c55e708e0943edb4a71afd0ae13eeb1d7b3a9138712589837',
+    'app/audio_service_session.c': '9ca3075f7cc2f01efe96718ac91bf96f1be376ff6a0657aced05a92d7b4d657b',
+    'app/audio_service_session.h': '98957c3cd9c3eb1eccd01c68c2d4d638b31fc7e01d14083468ccdc5c9a0a4a23',
+    'platform/ws63_service_channel.c': '79dcfe3ac7d128a30764ff15c19572fba47b3b3ac472bc0e9194f5390a5663f8',
+    'platform/ws63_service_channel.h': '6526959ce9a5e5f306dd7eb393e144091601c735e5668bebc3e69c4d5e636f05',
+}
+SPLIT_PINS = {'balance':BALANCE,'advance':ADVANCE,'authplay':AUTHPLAY}
 TIMED_PRODUCERS.update({tuple(pins[p] for p in PUBLISHERS):pins['platform/ws63_service_timing.c']
                         for pins in SPLIT_PINS.values()})
 
@@ -84,11 +95,13 @@ TIMED_PRODUCERS.update({tuple(pins[p] for p in PUBLISHERS):pins['platform/ws63_s
 def split_family(build):
     channel = build['files'].get('source/'+PUBLISHERS[0],{}).get('sha256')
     check(channel, 'missing channel identity')
-    if channel == ADVANCE[PUBLISHERS[0]]:
-        check(re.fullmatch('[0-9a-f]{40}',ADVANCE_COMMIT) and
-              build.get('repository',{}).get('base_commit') == ADVANCE_COMMIT and
-              all(re.fullmatch('[0-9a-f]{64}',h) for h in ADVANCE.values()), 'unbound ADVANCE')
-        return 'advance'
+    for family,commit in (('advance',ADVANCE_COMMIT),('authplay',AUTHPLAY_COMMIT)):
+        pins = SPLIT_PINS[family]
+        if channel == pins[PUBLISHERS[0]]:
+            check(re.fullmatch('[0-9a-f]{40}',commit) and
+                  build.get('repository',{}).get('base_commit') == commit and
+                  all(re.fullmatch('[0-9a-f]{64}',h) for h in pins.values()), 'unbound '+family.upper())
+            return family
     return 'balance' if balance(build) else None
 
 

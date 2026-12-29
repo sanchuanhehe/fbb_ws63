@@ -149,14 +149,15 @@ def checkpoints(data, timing, last, totals, streams):
                 records=marks, after_llcp=a, reserved_rx=held, entry=e)
 
 
-def sink_split(data, formal, report, *, phase=False):
+def sink_split(data, formal, report, *, phase=False, auth=False):
     """Reuse the full TURN verifier even when the lifecycle reader returns early."""
     from turn_counts import turn
     fields = b'parent slot stream turn_due:2 held_due:2 rx_due:3 no_hint:3 early_play dispatch delivered late'
     split = rows(data,b'SINK_SPLIT',fields,2)
-    order = re.findall(rb'^\[AUDIOPCM\] (TX_TURN|SINK_SPLIT|QUEUE_SLACK|RX_FIFO_WAIT|RX_FIFO_PHASE) ',data,re.M)
+    order = re.findall(rb'^\[AUDIOPCM\] (TX_TURN|AUTH_PLAY|SINK_SPLIT|QUEUE_SLACK|RX_FIFO_WAIT|RX_FIFO_PHASE) ',data,re.M)
     fifo = [b'RX_FIFO_WAIT'] + ([b'RX_FIFO_PHASE']*2 if phase else [])
-    check(order == [b'TX_TURN']+[b'SINK_SPLIT',b'QUEUE_SLACK']*2+fifo*2,
+    segment = ([b'AUTH_PLAY'] if auth else []) + [b'SINK_SPLIT',b'QUEUE_SLACK']
+    check(order == [b'TX_TURN']+segment*2+fifo*2,
           'misplaced SINK_SPLIT')
     times = formal['timing']['records']
     windows = []
@@ -191,6 +192,33 @@ def sink_split(data, formal, report, *, phase=False):
                  post_checks=rx[1]['checks'],dispatch_valid=d['dispatch_valid'],dispatch_late=d['dispatch_late'])
     return dict(version=1,streams=split,scope='By START. Due subsets of TURN sink/held and RX play. '
         'Early consumption can precede another decision. Delivered and late count calls, may overlap.')
+
+
+def auth_play(data, board, build, report):
+    """D2c. Count guarded sink calls separately from TX ownership."""
+    from pcm_restart_evidence import cycle_time_observation
+    from rx_wake_drain_evidence import auth_cycles, source_after_auth_policy
+    play = rows(data,b'AUTH_PLAY',b'parent slot stream checked consumed open',2)
+    times = cycle_time_observation(data,2,receive_budget=True,semantics_version=2)
+    t = board['timing']
+    check(times['observation_pass'] and times['records'] == board['formal']['timing']['records'] and
+          source_after_auth_policy(build) == 1, 'AUTH_PLAY missing STOP or claim policy')
+    claims = auth_cycles(data,report['parent'],times['records']['CYCLE_TIME'],1)
+    check(claims['observation_pass'] and claims == t['source_after_auth'] and
+          t['checks']['selected_post_auth_claims'] is True, 'AUTH_PLAY claim evidence')
+    for r,s,c,a in zip(play,report['sink_split']['streams'],times['records']['CYCLE_RX'],claims['cycles'],strict=True):
+        q = a['record']
+        check((r['parent'],r['slot'],r['stream']) == (s['parent'],s['slot'],s['stream']) ==
+              (q['parent'],q['index'],q['generation']), 'crossed AUTH_PLAY')
+        # Both early sites use consume_due with a nonzero generation. It
+        # rejects missing PCM before zero-fill. A callback may close RX.
+        check(r['open'] <= r['consumed'] <= r['checked'] <= q['ready'] and
+              s['early_play']+r['consumed'] <= c['consumed'], 'AUTH_PLAY population')
+        r.update(ready=q['ready'],taken=q['taken'],early_play=s['early_play'],
+                 sink_pcm=c['consumed'],sink_zero=c['zero'])
+    return dict(version=1,streams=play,full_acceptance=False,
+                scope='Guarded after-auth calls, core OK and local RX still open. '
+                      'Separate from pre-PUBLIC, TX taken, delivery and retirement.')
 
 
 def fifo_phase(data, report, chain):
@@ -246,7 +274,9 @@ def audit(data, board, build, *, wake=None):
     # WINDOW's channel. Do not mistake missing rows on a new build for legacy.
     channel = build['files']['source/platform/ws63_service_channel.c']['sha256']
     family = split_family(build)
-    phase = family == 'advance'
+    auth = family == 'authplay'
+    phase = family in ('advance','authplay')
+    check(auth == (b'AUTH_PLAY' in data), 'missing or unexpected AUTH_PLAY')
     check(phase == (b'RX_FIFO_PHASE' in data), 'missing or unexpected RX_FIFO_PHASE')
     check(bool(family) == (b'SINK_SPLIT' in data), 'missing or unexpected SINK_SPLIT')
     if family:
@@ -302,7 +332,9 @@ def audit(data, board, build, *, wake=None):
                       'Checkpoints are lifetime owner calls, not delivered SDUs.',
                 full_acceptance=False)
     if family:
-        out['sink_split'] = sink_split(data,board['formal'],out,phase=phase)
+        out['sink_split'] = sink_split(data,board['formal'],out,phase=phase,auth=auth)
     if phase:
         out['fifo_phase'] = fifo_phase(data,out,t['retained_rx_chain']['rows'])
+    if auth:
+        out['auth_play'] = auth_play(data,board,build,out)
     return out

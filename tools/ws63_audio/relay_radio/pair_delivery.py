@@ -120,9 +120,9 @@ def load(name, seal, g, builds_sha, *, memory_prefix=False):
         family = queue_slack.split_family(builds[s])
         for kind in queue_slack.SPLIT_PINS:
             need((family == kind) == name.startswith('control-relay-'+kind+'-'), 'wrong '+kind.upper()+' family')
-        if family == 'advance':
-            need(name == f'control-relay-advance-g{g[-3:]}-20261229-r1' and
-                 path.name == f'build-host-relay-advance-node{node}-20261229', 'wrong ADVANCE identity')
+        if family in ('advance','authplay'):
+            need(name == f'control-relay-{family}-g{g[-3:]}-20261229-r1' and
+                 path.name == f'build-host-relay-{family}-node{node}-20261229', 'wrong '+family.upper()+' identity')
         source_contract(path, builds[s])
         need(m['pcm_secure_experiment'] is True and m['pcm_body_psk4m_version'] == 1 and
              m['pcm_ready_project_version'] == 1 and m['pcm_receive_cache_ms'] == 60 and
