@@ -56,3 +56,32 @@ TURN 继续使用 v3 的 QUEUE_SLACK 口径。queue_slack.timing_digest 将已�
 通道、会话和投影三份文件摘要绑定到同版 timing 适配器，旧组合仍只接受旧
 timing。运行 `python3 -IB tools/ws63_audio/relay_radio/test_queue_slack.py`
 核验边界及混版拒绝。TX_TURN 的 matched 不代表空口结果。
+
+### TURN 检查点分账
+
+仅离线读取两端已封控制根、同轮维护根与 SDK 产物。使用 Python 3.10+
+标准库，在仓库根执行。下例的控制与维护清单摘要须先同
+docs/ws63_audio/native-tx-copy.md 交叉核对。不会操作设备。
+
+```sh
+p=tools/ws63_audio/relay_radio
+a=artifacts/ws63-audio
+git_src=928d2c879a2477ad0777efd71358471ee72b0295
+g=305
+run=relay-turn-g$g-20261229
+trial=control-$run-r1
+digest() { sha256sum "$1" | cut -c1-64; }
+set -- "$trial" "$(digest "$a/$trial/SHA256SUMS")" "23121$g" \
+  c93998589126eca49fcde7031fbba8063493ecb53cc51cc61763f41050f9f884 \
+  a646c49f94b80b1f120667e773470d6768d0a755fad4ed9004d86e9b60fab9e2
+python3 -IB "$p/turn_counts.py" "$@" "$(digest "$a/$run/SHA256SUMS")" "$git_src"
+python3 -IB "$p/pair_counts.py" --candidate "$@"
+python3 -IB "$p/test_turn_counts.py"
+```
+
+换向用 g=301 重新生成各路径和摘要。输出 JSON。原 pair_delivery 和固件判据
+独立保留。缺两段正常生命周期时 turn_counts 只列原判和原因。通过检查时
+再核验整区回读与快照、FIFO 至交付分账、TX_TURN 总数及两个 START
+各自的边际范围。considered 可重复，different 和失败分类会重叠，未结票
+不产生范围。范围端点不可相加推断实际分段命中。历史夹具测试需要封存的
+WINDOW 证据，正式统计只读原串口。
