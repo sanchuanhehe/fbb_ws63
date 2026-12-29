@@ -24,6 +24,21 @@ static inline void advance_window(audio_radio_task_window *v,uint32_t period)
 {
     v->delta_us+=period;v->earliest_us+=period;v->latest_us+=period;
 }
+/* A validated nominal group has a signed delta bounded by 1 s. Its
+ * 24-bit reference and 20-bit period cannot reach a half radio wrap.
+ * Both openings keep the same margin. Check the leftmost and rightmost
+ * distance and TCXO endpoints before publishing either private point. */
+static inline int nominal_openings(audio_iob_collect_window *v,uint32_t ref,uint32_t period,uint32_t distance)
+{
+    int32_t delta=(int32_t)v->group.delta_us-(int32_t)ref;
+    if(delta<-(int32_t)distance || delta+(int32_t)period>(int32_t)distance ||
+       v->group.earliest_us<ref || v->group.latest_us-ref>UINT64_MAX-period)return 0;
+    uint64_t low=v->group.earliest_us-ref,high=v->group.latest_us-ref;
+    uint32_t margin=v->group.model_margin_us;
+    v->opening=(audio_radio_task_window){low,high,delta,margin};
+    v->next_opening=(audio_radio_task_window){low+period,high+period,delta+(int32_t)period,margin};
+    return 1;
+}
 WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result audio_iob_collect_project_origin(const audio_iob_wire *w,unsigned first,uint64_t group_origin,
     const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
     const audio_radio_task_limits *limits,uint64_t counter,uint32_t setup,
@@ -52,18 +67,21 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result audio_
         advance_window(&out->group,period);
         advance_window(&out->next_opening,period);
     } else {
-        /* First/cutover, rate expansion and boundary failures use the
-         * original projections, including their precise rejection order. */
+        /* Each fresh axis needs its own validated group. Any unproven
+         * translation uses the original projections in rejection order. */
         r=audio_radio_task_project(sample,generation,now,out->group_start,limits,&out->group);
         if(r!=AUDIO_OK)return r;
-        audio_radio_instant opening=shift(out->group_start,-(int32_t)w->reference_delay_us);
-        if(adjacent)out->opening=*prior_opening;
-        else {
-            r=audio_radio_task_project(sample,generation,now,opening,limits,&out->opening);
+        if(adjacent || limits->rate_error_ppm ||
+           !nominal_openings(out,w->reference_delay_us,period,limits->max_distance_us)) {
+            audio_radio_instant opening=shift(out->group_start,-(int32_t)w->reference_delay_us);
+            if(adjacent)out->opening=*prior_opening;
+            else {
+                r=audio_radio_task_project(sample,generation,now,opening,limits,&out->opening);
+                if(r!=AUDIO_OK)return r;
+            }
+            r=audio_radio_task_project(sample,generation,now,shift(opening,(int32_t)period),limits,&out->next_opening);
             if(r!=AUDIO_OK)return r;
         }
-        r=audio_radio_task_project(sample,generation,now,shift(opening,(int32_t)period),limits,&out->next_opening);
-        if(r!=AUDIO_OK)return r;
     }
     if(out->group.earliest_us<setup)return AUDIO_E_DATA;
     out->after_us=out->opening.latest_us;

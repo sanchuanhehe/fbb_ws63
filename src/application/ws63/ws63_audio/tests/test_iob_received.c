@@ -47,9 +47,37 @@ static void nominal(const audio_iob_wire *w,const audio_radio_task_sample *s,uin
         audio_iob_sdu_receipt r={expected.after_us+1u,expected.after_us+3u};
         RESET_COUNTS();
         assert(audio_iob_collect_assign_received_origin(w,first,origin,s,7,now,&model,current,1000,&r,&v)==AUDIO_OK);
-        CHECK_COUNTS(1,3);
+        CHECK_COUNTS(1,1);
         same_window(&v,&expected);
     }
+}
+static void initial_limits(void)
+{
+    /* On the first candidate the opening is farther in the past than
+     * the group. All three distances and both TCXO bounds still apply. */
+    audio_radio_task_limits l=limits;
+    audio_iob_collect_window v,saved;
+    memset(&saved,0xa5,sizeof(saved));memcpy(&v,&saved,sizeof(v));
+    l.max_distance_us=11999;
+    RESET_COUNTS();
+    assert(audio_iob_collect_at(&wire,1,&sample,7,1000000,&l,3,1000,&v)==AUDIO_E_ARGUMENT);
+    CHECK_COUNTS(1,2);
+    assert(!memcmp(&v,&saved,sizeof(v)));
+    l.max_distance_us=12000;
+    RESET_COUNTS();
+    assert(audio_iob_collect_at(&wire,1,&sample,7,1000000,&l,3,1000,&v)==AUDIO_OK);
+    CHECK_COUNTS(1,1);
+    assert(v.opening.delta_us==-12000 && v.next_opening.delta_us==-2000);
+    assert(v.opening.earliest_us==sample.before_us-12000u-126u &&
+        v.next_opening.latest_us==sample.after_us-2000u+1u);
+    audio_radio_task_sample low=sample;
+    low.reference.observed_us=10000;low.before_us=12125;low.after_us=12130;
+    memcpy(&v,&saved,sizeof(v));
+    assert(audio_iob_collect_at(&wire,1,&low,7,13000,&l,3,1000,&v)==AUDIO_E_DATA);
+    assert(!memcmp(&v,&saved,sizeof(v)));
+    ++low.before_us;
+    assert(audio_iob_collect_at(&wire,1,&low,7,13000,&l,3,1000,&v)==AUDIO_OK &&
+        !v.opening.earliest_us && v.opening.latest_us==131);
 }
 static void nominal_limits(void)
 {
@@ -163,7 +191,7 @@ int main(void)
         assert((edge.after_us>v.through_us)==(i==2));
     }
     /* Actual 30-bit radio wrap is not task time or a native counter wrap. */
-    nominal_limits();
+    initial_limits();nominal_limits();
     nominal(&wire,&sample,0);
     successors(&wire,&sample,0);
     wire.instant=AUDIO_RADIO_MASK-399u;sample.remote.coarse=sample.local_tick=sample.reference.remote_tick=sample.reference.local_tick=AUDIO_RADIO_MASK-111u;
