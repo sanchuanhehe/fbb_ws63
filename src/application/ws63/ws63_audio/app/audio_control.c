@@ -2673,7 +2673,14 @@ static int pcm_tail_eligible(const audio_pcm_play_pass *pass)
 #endif
 /* One opportunity only after a successful parent poll and the existing
  * receive checkpoints. A miss leaves the ordinary channel/tail order intact. */
-static __attribute__((noinline)) int pcm_source_after_auth(unsigned *ran,unsigned confirmed,uint16_t conn,
+/* Keep the authenticated handoff as one identifiable ELF function just
+ * like the two radio-turn sites below. GCC otherwise clones the live pass. */
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noinline,noclone))
+#else
+__attribute__((noinline))
+#endif
+static int pcm_source_after_auth(unsigned *ran,unsigned confirmed,uint16_t conn,
     audio_pcm_play_pass *pass)
 {
     if(!confirmed || *ran || !pcm_attached || stage!=8 || property_connection_error!=AUDIO_OK)return 0;
