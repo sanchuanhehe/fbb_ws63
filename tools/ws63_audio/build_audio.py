@@ -1600,6 +1600,8 @@ def main():
     p.add_argument('--pcm-host-source-early',action='store_true',help='try the same guarded Host claim immediately after root RX service')
     p.add_argument('--pcm-claim-before-root-rx',action='store_true',help='try the existing guarded prepared-source claim before root RX; keep the original retry')
     p.add_argument('--pcm-source-after-llcp',action='store_true',help='retry the same guarded prepared-source claim after LLCP and bounded RX')
+    p.add_argument('--pcm-tx-reserve',action='store_true',
+        help='reserve early PCM preparation in the live 4 MHz collection window, with guarded Host release')
     p.add_argument('--pcm-source-after-auth',action='store_true',
                    help='compare one same-job claim after confirmed parent authentication and before CHANNEL')
     p.add_argument('--pcm-system-nmi',action='store_true',
@@ -1811,7 +1813,7 @@ def main():
         allowed.add('pcm_host_source_early')
         allowed.add('pcm_claim_before_root_rx')
         allowed.add('pcm_source_after_llcp')
-        allowed.add('pcm_source_after_auth')
+        allowed.update(('pcm_source_after_auth','pcm_tx_reserve'))
         allowed.add('pcm_system_nmi')
         allowed.add('pcm_runtime_irq_totals')
         allowed.add('pcm_host_wall')
@@ -1869,6 +1871,9 @@ def main():
         p.error('--pcm-claim-before-root-rx requires BODY, --pcm-host-source-early and --pcm-rx-wake-drain for retained FIFO custody')
     if a.pcm_source_after_llcp and not (a.pcm_host_source_early and a.pcm_rx_after_llcp):
         p.error('--pcm-source-after-llcp requires --pcm-host-source-early and --pcm-rx-after-llcp')
+    if a.pcm_tx_reserve and not (a.pcm_source_after_auth and a.pcm_source_slack and
+            idle_timeout_version==2 and a.pcm_body_psk4m and a.pcm_normal_stop):
+        p.error('--pcm-tx-reserve requires the secure IDLE/PSK4M source timer with post-auth claim and normal STOP')
     if a.pcm_source_after_auth and not (retention_composed and a.pcm_body_periodic and
             a.pcm_restart and a.pcm_secure and a.pcm_source_after_llcp and a.pcm_host_source_claim and
             a.pcm_source_owner and a.pcm_relay_source and a.pcm_source_prepare and a.pcm_host_wall and
@@ -2364,6 +2369,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_BUDGET']=str(int(a.pcm_source_budget))
     env['WS63_AUDIO_PCM_SOURCE_JOBS']=str(int(a.pcm_source_jobs))
     env['WS63_AUDIO_PCM_POST_PHASES']=str(int(a.pcm_post_phases))
+    env['WS63_AUDIO_PCM_TX_RESERVE']=str(int(a.pcm_tx_reserve))
     env['WS63_AUDIO_PCM_SOURCE_SLACK']=str(int(a.pcm_source_slack))
     env['WS63_AUDIO_PCM_SOURCE_TRACE_DEFER']=str(int(a.pcm_source_trace_defer))
     env['WS63_AUDIO_PCM_IDLE_TIMEOUT']=str(int(a.pcm_idle_timeout))
@@ -2770,7 +2776,9 @@ def main():
         raise RuntimeError('linked core fault diagnostic selection mismatch')
     if (b'SOURCE_CLOCK_SCOPE version=1 ' in raw.read_bytes())!=bool(a.pcm_body_psk4m and a.pcm_relay_source):
         raise RuntimeError('linked source clock continuity selection mismatch')
-    if (b'SOURCE_PHASE_POLICY version=2 ' in raw.read_bytes())!=a.pcm_source_slack:
+    raw_phase=raw.read_bytes()
+    if ((b'SOURCE_PHASE_POLICY version=2 ' in raw_phase)!=(a.pcm_source_slack and not a.pcm_tx_reserve)
+            or (b'SOURCE_PHASE_POLICY version=3 ' in raw_phase)!=a.pcm_tx_reserve):
         raise RuntimeError('Source phase objective marker mismatch')
     if (b'SOURCE_CLOCK_PLACEMENT version=1 ' in raw.read_bytes())!=a.pcm_source_trace_defer:
         raise RuntimeError('linked source diagnostic placement declaration mismatch')
@@ -3691,7 +3699,7 @@ def main():
         'native_cancel_source_version':int(a.native_cancel_source),
         'pcm_idle_cancel_observation_version':int(a.native_cancel_source and idle_timeout_version==1),
         'pcm_source_clock_diag_version':int(a.pcm_body_psk4m and a.pcm_relay_source),
-        'pcm_source_slack_version':2 if a.pcm_source_slack else 0,
+        'pcm_source_slack_version':3 if a.pcm_tx_reserve else 2 if a.pcm_source_slack else 0,
         'pcm_source_trace_defer_version':int(a.pcm_source_trace_defer),
         'pcm_parent_entry_timing_version':int(bool(a.pcm_session)),
         'pcm_idle_timeout_version':idle_timeout_version,

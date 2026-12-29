@@ -2182,7 +2182,12 @@ static __attribute__((noinline)) void service_timing_report(void)
         t->clock_errors,t->origin_checks,t->origin_valid,t->tx_used);
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_SLACK
-    osal_printk("[AUDIOPCM] SOURCE_PHASE_POLICY version=2 parent=%u generation=%u objective=max-slack window=unchanged absolute_period=1 bound_verified=0 previous_rx_before_us=%llu previous_rx_after_us=%llu grace_us=%u irq=0\r\n",channel.generation,t->source_generation,
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+#define WS63_PHASE_VERSION "3"
+#else
+#define WS63_PHASE_VERSION "2"
+#endif
+    osal_printk("[AUDIOPCM] SOURCE_PHASE_POLICY version=" WS63_PHASE_VERSION " parent=%u generation=%u objective=max-slack window=unchanged absolute_period=1 bound_verified=0 previous_rx_before_us=%llu previous_rx_after_us=%llu grace_us=%u irq=0\r\n",channel.generation,t->source_generation,
         (unsigned long long)(t->source_rx.earliest_us>channel.native.wire.first_period_us?t->source_rx.earliest_us-channel.native.wire.first_period_us:0),
         (unsigned long long)(t->source_rx.latest_us>channel.native.wire.first_period_us && t->source_rx.latest_us<UINT64_MAX-AUDIO_WS63_PERIODIC_RESPONSE_US?t->source_rx.latest_us-channel.native.wire.first_period_us+AUDIO_WS63_PERIODIC_RESPONSE_US:0),AUDIO_WS63_PERIODIC_RESPONSE_US);
 #endif
@@ -2474,6 +2479,14 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             channel.generation,i,d->samples,d->invalid,(unsigned long long)d->sum_us,
             (unsigned long long)d->max_us,osal_in_interrupt());
     }
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    for(unsigned i=0;i<2;++i) {
+        const ws63_queue_slack *p=&channel.queue_slack[i];
+        osal_printk("[AUDIOPCM] QUEUE_SLACK version=1 parent=%u slot=%u stream=%u valid=%u invalid=%u min_us=%u max_us=%u bins=%u,%u,%u,%u,%u overflow=%u irq=%d\r\n",
+            channel.generation,i,p->stream,p->valid,p->invalid,p->min_us,p->max_us,
+            p->bins[0],p->bins[1],p->bins[2],p->bins[3],p->bins[4],channel.queue_slack_overflow,osal_in_interrupt());
+    }
+#endif
     osal_printk("[AUDIOPCM] TX_STARTUP_SCOPE parent=%u generation=%u count=%u irq=%d\r\n",
         channel.generation,channel.tx_started_generation,channel.tx_startup_count,osal_in_interrupt());
     for(unsigned i=0;i<channel.tx_startup_count;i++) {

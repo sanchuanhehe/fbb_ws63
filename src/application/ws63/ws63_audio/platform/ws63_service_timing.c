@@ -124,6 +124,16 @@ static __attribute__((noinline)) audio_result plan_source_phase(ws63_service_tim
 #endif
 #endif
         r=audio_iob_source_phase_measure(&request,&s->source_trial);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        /* The original complete Host/RX exclusion must fit first. Reserve
+         * only the scratch preparation earlier. A live Host claim gates
+         * submission until urgent RX, sink and control work have cleared. */
+        if(r==AUDIO_OK) {
+            request.blocked_end_us-=AUDIO_WS63_PERIODIC_RESPONSE_US;
+            request.blocked_end_us+=request.handoff_us;
+            r=audio_iob_source_phase_measure(&request,&s->source_trial);
+        }
+#endif
     }
     if(r!=AUDIO_OK)++s->source_phase_failures;
     return r;

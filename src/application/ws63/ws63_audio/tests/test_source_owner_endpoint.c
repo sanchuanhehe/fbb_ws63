@@ -149,6 +149,37 @@ static void check_auth_capture(unsigned scenario)
 int main(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    if(mode>=40 && mode<=45) {
+        relay_setup(mode==41?2:1);
+        if(mode==44)clock_us+=AUDIO_WS63_PERIODIC_RESPONSE_US;
+        if(mode==45)clock_us+=20000u;
+        assert(ws63_native_work_kick()==AUDIO_OK);
+        if(mode==44) {
+            assert(source_attempt.pending && core.stats.tx_used==1);
+        } else {
+            assert(source_owner.prepared_done && !source_attempt.pending &&
+                   !core.stats.tx_used && !source_owner.status.attempts && core.stats.credits==2);
+            try_host_claim=mode==42?2:mode==43?3:1;
+        }
+        relay_run(0);
+        if(mode==42 || mode==43) {
+            assert(!transmissions && !endpoint.submitted && !core.stats.tx_used);
+            if(mode==42) {
+                clock_us=endpoint.origin+1500;
+                assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
+                try_host_claim=1;relay_run(0);
+            } else {
+                task_id=15;source_run_closed(2);
+                assert(!source_owner.prepared_done && !core.source_borrows);
+            }
+        }
+        assert(transmissions==(unsigned)(mode!=43) && endpoint.submitted==transmissions);
+        assert(source_owner.status.skipped==(mode==45?2u:0u));
+        assert(!core.stats.tx_used && core.stats.credits==2 && !source_attempt.pending);
+        relay_finish();return 0;
+    }
+#endif
     if(mode<2)source_and_cancel(mode+1u);
     else if(mode<4) {
         stop_before_host(mode-1u);

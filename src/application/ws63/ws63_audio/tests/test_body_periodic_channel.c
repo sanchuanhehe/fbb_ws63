@@ -426,7 +426,11 @@ int main(int argc,char **argv)
             channel.timing.source_budget.phase_us>=AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US &&
             channel.timing.source_budget.source_end_us<=channel.timing.choice.through_us &&
             channel.timing.source_budget.rx_ready_us<=channel.timing.source_rx.earliest_us);
-#ifdef WS63_AUDIO_PCM_SOURCE_SLACK
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        uint64_t prior=channel.timing.source_rx.latest_us-10000u;
+        assert(source_due>=prior+AUDIO_WS63_PERIODIC_HANDOFF_US &&
+               source_due<prior+AUDIO_WS63_PERIODIC_RESPONSE_US);
+#elif defined(WS63_AUDIO_PCM_SOURCE_SLACK)
         assert(channel.timing.source_budget.source_due_us>=channel.timing.source_rx.latest_us-10000u+AUDIO_WS63_PERIODIC_RESPONSE_US);
 #endif
         now=source_due+1000; /* fixture job takes1ms, NOT its3ms declared maximum */
@@ -479,11 +483,22 @@ int main(int argc,char **argv)
         test_returns[0]=(ws63_native_tx_result){.generation=owner.generation,.source_generation=generation,
             .ticket=ticket,.length=323,.result=AUDIO_E_TX_UNCONFIRMED,.wire_counter=current_group,.targeted=1,
             .target_wire_counter=current_group,.generated_valid=1};
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        test_returns[0].collection_valid=1;test_returns[0].accepted_valid=1;
+        test_returns[0].collect_after_us=now-1;
+        test_returns[0].submitted_us=now;test_returns[0].accepted_us=now;
+        test_returns[0].collect_through_us=now+cycle*500u;
+#endif
         test_return_count=1;test_return_cursor=0;tx_inflight=tx_done=0;
         assert(ws63_service_channel_poll(&channel)==AUDIO_OK && channel.ready && tx_live && tx_paused &&
             ws63_service_tx_quiet(&channel.tx_sdus)==AUDIO_OK);
         assert(audio_backend_complete(&core,stop_gen,stop_token,AUDIO_OK)==AUDIO_OK && audio_poll(&core)==AUDIO_OK &&
             core.state==AUDIO_READY && core.stats.credits==2 && sent_count==cycle+1u && !core.stats.rx_used);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        const ws63_queue_slack *queue=&channel.queue_slack[cycle];
+        assert(!channel.queue_slack_overflow && queue->stream==generation && !queue->invalid &&
+               queue->valid==1 && queue->bins[cycle?2:0]==1 && queue->min_us==cycle*500u);
+#endif
     }
     method(&owner,AUDIO_AS_RELEASE,0);assert(ws63_service_channel_poll(&channel)==AUDIO_E_BUSY);
     retired=1;assert(ws63_service_channel_poll(&channel)==AUDIO_OK && !channel.ready && !tx_live && tx_opens==created+1u);

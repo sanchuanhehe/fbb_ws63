@@ -909,12 +909,12 @@ def periodic_body_scope(data,parent,generation,epoch,role,wire,*,body_budget=Non
 
 def source_phase_policy_matches(data,parent,stream,version,blocked_begin=0,blocked_end=0):
     """Cold declaration check only; no service/physical-bound proof."""
-    if type(version) is not int or version not in (0,1,2):raise ValueError('source phase objective revision0/1/2 required')
+    if type(version) is not int or version not in (0,1,2,3):raise ValueError('unknown source phase objective revision')
     count=data.count(b'] SOURCE_PHASE_POLICY ')
     if not version:return count==0
     fields='version parent generation absolute_period bound_verified irq'
     expected=dict(version=version,parent=parent,generation=stream,objective='max-slack',window='unchanged',absolute_period=1,bound_verified=0,irq=0)
-    if version==2:
+    if version in (2,3):
         if not 0<blocked_begin<blocked_end:return False
         fields+=' previous_rx_before_us previous_rx_after_us grace_us'
         expected.update(previous_rx_before_us=blocked_begin,previous_rx_after_us=blocked_end,grace_us=2000)
@@ -934,7 +934,7 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
     if type(rx_identity_diagnostic_version) is not int or rx_identity_diagnostic_version not in (1,2) or rx_identity_diagnostic_version==2 and not body_periodic:
         raise ValueError('RX diagnostic2 requires explicit periodic BODY')
     if type(rx_controller) is not int or rx_controller not in (0,1) or rx_controller and (not body_periodic or clock_provider):raise ValueError('typed RX-only source requires ordinary TX BODY')
-    if type(source_slack) is not int or source_slack not in (0,1,2) or source_slack and not (body_periodic and body_psk4m_version):raise ValueError('typed source slack requires periodic PSK4M')
+    if type(source_slack) is not int or source_slack not in (0,1,2,3) or source_slack and not (body_periodic and body_psk4m_version):raise ValueError('typed source slack requires periodic PSK4M')
     pcm_bytes=320 if body_periodic else 1440
     a=acceptance_observation(data,generation,stream,323 if body_periodic else pcm_bytes,body_periodic=body_periodic)
     counter=native_tx_counter_observation(data,1,generation,stream)
@@ -1045,10 +1045,17 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
                 feasible=[v for v in range(250,2001,125) if opening+v+3000<=through and
                     opening+v+3500<=window['earliest_us']]
                 slack=source_slack
-                blocked_begin=window['earliest_us']-period if slack==2 else 0
-                blocked_end=window['latest_us']-period+2000 if slack==2 else 0
-                if slack==2:
-                    feasible=[v for v in feasible if opening+v+3500<=blocked_begin or opening+v>=blocked_end]
+                blocked_begin=window['earliest_us']-period if slack in (2,3) else 0
+                blocked_end=window['latest_us']-period+2000 if slack in (2,3) else 0
+                if slack in (2,3):
+                    # Preserve the full dispatch exclusion proof for both. In
+                    # v3 only scratch preparation has an earlier reservation.
+                    conservative=[v for v in feasible if opening+v+3500<=blocked_begin or opening+v>=blocked_end]
+                    if slack==2 or not conservative:
+                        feasible=conservative
+                    else:
+                        start=window['latest_us']-period+500
+                        feasible=[v for v in feasible if opening+v+3500<=blocked_begin or opening+v>=start]
                 phase=(min(feasible) if slack else max(feasible)) if feasible else None
                 if slack:
                     checks['source_phase_objective']=source_phase_policy_matches(data,generation,stream,slack,blocked_begin,blocked_end)

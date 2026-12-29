@@ -3912,3 +3912,13 @@ PYTHONPATH=tools/ws63_audio/relay_idle python3 -B -c 'import json,campaign,recei
 `4b6cf34ca4db164cf400bb098cef0a9d89f686333e45507a8f0026de87b99e2f`、
 `d8f4ceeea813c978b7bd9862acba46fae0fdc86558e260f42722db19d193f18b`、
 `e82fb1a31d0a8aac8de0e029ae1297bfbdaca873cae07ccd8dc5a2094e04668a`。
+
+### 2026-12-29 P1 第一项改动，提前预约可撤销的准备
+
+执行顺序沿用 execution-plan.txt。IDLE 实测 T301 的发送受理比 DUE 少 130 次，正式交付少 132 次。T 生成结束至 Host 处理至少 1 ms 的计数从 98 增为 225。先在既有 relay 所有者和原生发布入口之间争取准备时间，不从个别 IRQ 样本推定全部失约原因。
+
+* 在 IDLE 的两份 driver-command.json 上各改构建目录名并追加 `--pcm-tx-reserve`。构建参数存 `relay-reserve-sdk-20261229/commands.json`，新测试记录存 `relay-reserve-host-20261229/`。不改变 v2 及早期控制组。v3 仅供这组配对编译，不能与 v2 混用。
+* `ws63_service_timing_origin` 沿用当前原生组、收集映射、无线时钟投影和 RX 目标。先要求 v2 完整准备预算可行，再用相同截止点、3 ms 工作预算、0.5 ms 交接预算及 125 µs 量化求最早可准备时刻。上一 RX 投影上界后先留一个交接预算给既有任务。若两个判定任一失败即不预约。原协议交付后 2 ms 本地时限保持。没有改变无线 instant、相位、收集截止、生成绝对周期或接收缓存。
+* 在提前唤醒后的保护区，producer 即使有 credit 也只能准备原有单个暂存帧。Host 在任务上下文复核流、预约、剩余槽时间、信用、紧急 RX、播放和控制状态，仍须通过原生窗口、鉴权和资源复核。保留迟唤醒的原有路径。首版没有按单次迟到平移业务网格，尚未闭合连续相位反馈。
+* 完成处理只在已有 take 和归属校验后统计。按本地 START 隔离 `QUEUE_SLACK`，记录此次原生目标收集上界减 QUEUED 后读钟值（同机 µs）的最小、最大和区间次数。分界为 250、500、1000、2000 µs，左闭右开，末档无上限。缺时刻、采样越界、超过两代分别报告，统计缺失不补零。冷输出保留超时和原始拒绝。该指标只计已受理且收回的票，另查首次越限、TXPD 装载、退休、正式接收与消费，不能推导 ACK 或跨机时延。
+* 首次 Python 校验中旧工具测试把版本 3 当作未知，保留 phase-tests.log。现在显式验证 v2/v3 不可互换、2 ms 未变及未知版本拒绝。硬件质量仍按原判据。

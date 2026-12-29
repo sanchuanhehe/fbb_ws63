@@ -3468,6 +3468,19 @@ void audio_pcm_endpoint_produce(void *unused)
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
     /* Leave a single prepared copy in the existing scratch, for the Host
      * callback that this same producer wake already publishes. */
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    /* Until the previous delivery grace has elapsed, even a source with
+     * credits is preparation-only. The existing Host claim rechecks the
+     * live stream, urgent RX/control bits, sink deadline and credit before
+     * the one authorized submission. A jump uses its own absolute slot. */
+    uint64_t age=elapsed-advance;
+    if(age>=window.period_us)age%=window.period_us;
+    if(age<AUDIO_WS63_PERIODIC_RESPONSE_US) {
+        audio_result ready=audio_pcm_source_prepare(&source_owner,window.lease,now);
+        ws63_native_work_note_source_preparation(ready);
+        return;
+    }
+#endif
     if(!window.credits) {
         audio_result prepared=audio_pcm_source_prepare(&source_owner,window.lease,now);
         ws63_native_work_note_source_preparation(prepared);

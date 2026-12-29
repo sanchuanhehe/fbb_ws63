@@ -1343,6 +1343,28 @@ static audio_result tx_completions(ws63_service_channel *s,uint16_t *collected)
             return fail(s,AUDIO_E_STALE);
         ws63_service_tx_completion done;
         r=ws63_service_tx_collected(&s->tx_sdus,&result,&done);if(r!=AUDIO_OK)return fail(s,r);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        /* Account only after successful ownership checks and native take.
+         * Do not read the clock or retain any slot/payload references. */
+        ws63_queue_slack *p=s->queue_slack;
+        if(p->stream && p->stream!=result.source_generation)++p;
+        if(!result.source_generation || (p->stream && p->stream!=result.source_generation) ||
+           p->valid==UINT32_MAX || p->invalid==UINT32_MAX) {
+            if(s->queue_slack_overflow!=UINT32_MAX)++s->queue_slack_overflow;
+        } else {
+            p->stream=result.source_generation;
+            if(!result.targeted || !result.collection_valid || !result.accepted_valid ||
+               !result.accepted_us || result.submitted_us>result.accepted_us ||
+               result.accepted_us<=result.collect_after_us || result.accepted_us>result.collect_through_us ||
+               result.collect_through_us-result.accepted_us>UINT32_MAX)++p->invalid;
+            else {
+                uint32_t slack=(uint32_t)(result.collect_through_us-result.accepted_us);
+                if(!p->valid || slack<p->min_us)p->min_us=slack;
+                if(slack>p->max_us)p->max_us=slack;
+                ++p->valid;++p->bins[slack<250?0:slack<500?1:slack<1000?2:slack<2000?3:4];
+            }
+        }
+#endif
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
         ws63_pcm_gpio_native(s->stream_generation,&result);
 #endif

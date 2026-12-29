@@ -11028,3 +11028,8 @@ A 的全组合复算保留原始六处歧义上限失败。B 的原始 prefix bi
   在工具目录运行 python3 -B -m unittest test_tx_mcs_evidence test_periodic_body_psk4m。
   tx_mcs_evidence.linked(build) 只核原厂写入钩子和最终 ELF。
   TX_PHY 与独立 PD 记录均须匹配。没有完整 envelope 时不得据此判空口生效。
+
+  P1 提前准备试验复用 build_audio.py。在 IDLE 两份构建 argv 上分别换空输出名并追加
+  --pcm-tx-reserve，要求两端都为 v3。仅构建 SDK 和离线证据，不连接、复位或写设备。
+  在工具目录运行 python3 -B -m unittest test_source_slack test_service_timing_evidence。
+  预约和 QUEUE_SLACK 的读法见 docs/ws63_audio/native-tx-copy.md。

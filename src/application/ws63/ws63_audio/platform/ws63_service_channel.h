@@ -9,6 +9,13 @@
 #endif
 #include "ws63_service_tx.h"
 #include "ws63_radio_planner.h"
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* Task-owned, one per observed START. Uses the upper QUEUED time bracket,
+ * never a TXPD timestamp or a statement about RF transmission. */
+typedef struct {
+    uint32_t stream,valid,invalid,min_us,max_us,bins[5];
+} ws63_queue_slack;
+#endif
 #ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
 #if (defined(WS63_AUDIO_PCM_SERVICE_TIMING) && !defined(WS63_AUDIO_PCM_BODY_PERIODIC)) || (defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && !defined(WS63_AUDIO_PCM_BODY_MEDIA_UPDATE)) || defined(WS63_AUDIO_PCM_1440_SESSION) || (defined(WS63_AUDIO_PCM_PSK4M) && !defined(WS63_AUDIO_PCM_BODY_PSK4M))
 #error BODY transport experiment is baseline local320 only; no timing/update/high-format mixing
@@ -370,6 +377,10 @@ typedef struct ws63_service_channel {
      * Keep outside tx_stats to avoid multiplying copies in pool snapshots. */
     ws63_native_tx_result tx_startup[4];
     uint8_t tx_startup_count;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    ws63_queue_slack queue_slack[2];
+    uint32_t queue_slack_overflow;
+#endif
 #ifdef WS63_AUDIO_VENDOR_TX_RETIRE
     ws63_tx_retire_trace tx_retire;
 #endif
