@@ -48,13 +48,18 @@ def source_contract(path, m):
         need(raw.count(start) == 1, 'ambiguous source block')
         i = raw.index(start)
         return raw[i:raw.index(end,i)+len(end)]
+    balance = queue_slack.balance(m)
+    if balance:
+        need(m['pcm_source_slack_version'] == 3 and all(sha256(source(k)).hexdigest() == h
+             for k,h in queue_slack.BALANCE.items()), 'mixed or unknown BALANCE producer')
     tx = block(source('platform/ws63_native_tx.c'),
                b'static __attribute__((noinline)) void tx_cutoff_before_copy',
                b'            path.scheduling=(uint8_t)(targeted?2:1);')
     sink = block(source('app/audio_pcm_endpoint.c'), b'    osal_printk("[%s] CONSUMPTION consumed=', b');\n')
     for raw, digest in (
         (source('platform/ws63_service_timing.c'), queue_slack.timing_digest(m, source)),
-        (source('core/audio_core.c'), '49b0bf805df80114534a4e8a5f908e756e9dd9f3a5d9df8365dcba846be079b2'),
+        (source('core/audio_core.c'), queue_slack.BALANCE['core/audio_core.c'] if balance else
+         '49b0bf805df80114534a4e8a5f908e756e9dd9f3a5d9df8365dcba846be079b2'),
         (tx, '9b5a5aeee461af5106f33c732794bcd2916e90d827acad5c361cf688ac3b7b5f'),
         (sink, 'a8fc991da8db445b2ac9f5d6df0f18ccb72d4689307caa74ab92d248ddef9995')):
         need(sha256(raw).hexdigest() == digest, 'unreviewed clock, cutoff or consumption code')
@@ -111,6 +116,7 @@ def load(name, seal, g, builds_sha, *, memory_prefix=False):
         need(path.parent == A and path.name.startswith('build-host-relay-')
              and m['node'] == node and m['build_manifest_sha256'] == sha, 'wrong build or role')
         builds[s] = json.loads(pinned(path/'manifest.json', sha), object_pairs_hook=ledger.unique_object)
+        need(queue_slack.balance(builds[s]) == name.startswith('control-relay-balance-'), 'wrong BALANCE family')
         source_contract(path, builds[s])
         need(m['pcm_secure_experiment'] is True and m['pcm_body_psk4m_version'] == 1 and
              m['pcm_ready_project_version'] == 1 and m['pcm_receive_cache_ms'] == 60 and

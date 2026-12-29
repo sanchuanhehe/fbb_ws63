@@ -2,7 +2,7 @@
 from bisect import bisect_right
 import re
 
-from queue_slack import PRODUCERS, UINT
+from queue_slack import PRODUCERS, UINT, BALANCE, balance
 
 # Source in the pinned build manifest distinguishes missing output from legacy.
 PRODUCER = '532394db35368959c0f3e74424906eda10ce8e6605862d442d86ea0d33cabda2'
@@ -149,12 +149,60 @@ def checkpoints(data, timing, last, totals, streams):
                 records=marks, after_llcp=a, reserved_rx=held, entry=e)
 
 
+def sink_split(data, formal, report):
+    """D2a only. Reuse the full TURN verifier even when the lifecycle reader returns early."""
+    from turn_counts import turn
+    fields = b'parent slot stream turn_due:2 held_due:2 rx_due:3 no_hint:3 early_play dispatch delivered late'
+    split = rows(data,b'SINK_SPLIT',fields,2)
+    order = re.findall(rb'^\[AUDIOPCM\] (TX_TURN|SINK_SPLIT|QUEUE_SLACK|RX_FIFO_WAIT) ',data,re.M)
+    check(order == b'TX_TURN SINK_SPLIT QUEUE_SLACK SINK_SPLIT QUEUE_SLACK RX_FIFO_WAIT RX_FIFO_WAIT'.split(),
+          'misplaced SINK_SPLIT')
+    times = formal['timing']['records']
+    windows = []
+    for i,(a,s) in enumerate(zip(formal['stopped_tx_reject_archive']['records'],times['CYCLE_SOURCE'],strict=True)):
+        check(a['index'] == s['index'] == i and a['generation'] == s['generation'] and
+              a['parent'] == report['parent'], 'source split identity')
+        windows.append(dict(index=i,tx_generation=a['generation'],generated=s['generated'],
+            accepted=a['accepted'],tx_expired=a['expired'],tx_other=a['rejected']-a['expired'],
+            stale=a['stale'],select=a['select'],cancel_before_transport=s['generated']-a['attempts']))
+    trace = turn(data,report['parent'],windows,require_edges=True)
+    for i,(r,w) in enumerate(zip(split,trace['edges']['by_START'],strict=True)):
+        tx = [w['before'],w['after']]
+        rx = report['lifetime']['records'][3*i:3*i+3]
+        c = times['CYCLE_RX'][i]
+        d = formal['native']['deltas'][i]
+        check(r['parent'] == report['parent'] and r['slot'] == w['index'] == c['index'] == i and
+              r['stream'] == w['generation'] == c['generation'] == report['streams'][i]['stream'],
+              'crossed SINK_SPLIT')
+        check(all(a <= t['sink'] and b <= t['held'] for a,b,t in
+                  zip(r['turn_due'],r['held_due'],tx,strict=True)), 'TURN due subset')
+        # A missing target is in the not-yet-due PLAY guard, never in play_due.
+        check(all(a+b <= p['play'] for a,b,p in zip(r['rx_due'],r['no_hint'],rx,strict=True)), 'RX play subset')
+        # A successful consume may then recheck the fence and record another first decision.
+        pre = tx[0]
+        check(r['early_play'] <= min(c['consumed'],pre['checks']-pre['priority']-pre['control']-pre['empty']),
+              'early consume outside pre-PUBLIC or sink')
+        # One after-PUBLIC call can retire multiple slots. These are two independent change flags.
+        check(max(r['delivered'],r['late']) <= r['dispatch'] <= rx[1]['checks'] and
+              r['delivered'] <= d['dispatch_valid'] and r['late'] <= d['dispatch_late'], 'post-PUBLIC dispatch')
+        r.update(turn_sink=[t['sink'] for t in tx],turn_held=[t['held'] for t in tx],
+                 rx_play=[p['play'] for p in rx],pre_checks=pre['checks'],consumed=c['consumed'],
+                 post_checks=rx[1]['checks'],dispatch_valid=d['dispatch_valid'],dispatch_late=d['dispatch_late'])
+    return dict(version=1,streams=split,scope='By START. Due subsets of TURN sink/held and RX play. '
+        'Early consumption can precede another decision. Delivered and late count calls, may overlap.')
+
+
 def audit(data, board, build, *, wake=None):
     """After pair_delivery.load. None for uninstrumented boots, never a quality verdict."""
     # source_contract checks the whole publisher tuple first. TURN reuses
     # WINDOW's channel. Do not mistake missing rows on a new build for legacy.
     channel = build['files']['source/platform/ws63_service_channel.c']['sha256']
-    if channel != PRODUCER:
+    selected = balance(build)
+    check(selected == (b'SINK_SPLIT' in data), 'missing or unexpected SINK_SPLIT')
+    if selected:
+        check(all(build['files'].get('source/'+k,{}).get('sha256') == h for k,h in BALANCE.items()),
+              'mixed BALANCE manifest')
+    if channel != PRODUCER and not selected:
         check(build['pcm_source_slack_version'] == 2 or
               (build['pcm_source_slack_version'] == 3 and channel in {p[0] for p in PRODUCERS}),
               'unreviewed channel')
@@ -196,10 +244,13 @@ def audit(data, board, build, *, wake=None):
                             push_accepted=d['push_accepted'],push_late=d['push_late'],
                             dispatch_late=d['dispatch_late'], admission_omitted=d['push_late']-len(saved_here),
                             stage_observed=sum(bool(s['notify_stage']) for s in saved_here)))
-    return dict(version=1,parent=last['parent'],streams=streams,limits_us=list(LIMITS),
+    out = dict(version=1,parent=last['parent'],streams=streams,limits_us=list(LIMITS),
                 total=prior['push_attempts'],bins=[sum(x) for x in zip(*(s['bins'] for s in streams),strict=True)],
                 admission_omitted=wake['omitted'],lifetime=checkpoints(data,t,last,periods[-1],streams),
                 scope='Per-START push attempts. FIFO bins use enqueue_after to dequeue, lower edges inclusive. '
                       'Notices are saved late admissions only. Last Host marker, not a cause. '
                       'Checkpoints are lifetime owner calls, not delivered SDUs.',
                 full_acceptance=False)
+    if selected:
+        out['sink_split'] = sink_split(data,board['formal'],out)
+    return out

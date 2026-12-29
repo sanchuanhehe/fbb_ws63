@@ -46,11 +46,37 @@ TIMED_PRODUCERS = {
 }
 
 
+# D2a only. One coherent producer, including its changed playback core.
+BALANCE = {
+    'app/audio_control.c': '4e42cfa8ff616c6c025401e5a34e4314993e072a55abf68ca538f8e938b2820c',
+    'app/audio_pcm_endpoint.c': 'c848ec037eb66634295e6982de547d0eb56fbdf8193bbdcfcb129afd981a1b22',
+    'app/audio_service_session.c': 'fe24982396272a5ca6e110363ea648ebccb284d80f04331a78f3dc06eba74f8b',
+    'app/audio_service_session.h': 'af71344c6aad7a5810f020f484a7187eb63b40dfd7a689d75c5d70a2f198e283',
+    'core/audio_core.c': 'ac3c60d924ae3f8405429b43d7438471368f1ef0fa0bf02a8a7c0571ba2d3caa',
+    'core/audio_iob_collect.c': 'a7191ed592b9098071436253cf9e7aa7c3318aa35dda2f0b8a4cf6c3ef556a85',
+    'core/audio_periodic.c': '3b40cf43ee8335c888689220abc4137b3ee76535507bb3817c8e3b4e5eefde25',
+    'core/audio_ws63_profile.h': 'b97484be5c9bb627b4ace35ab2f39c120948d612589228a1bc8c78709cbd3657',
+    'include/ws63_audio_backend.h': '5c99f394de59ab8923ec8fe8840fee3f20c1b33940809b2b22a6109b93b547a0',
+    'platform/ws63_native_iob.c': '3a3492419261a7c3cba3c5d85f817132c073a503669bad7b0987b5334597a647',
+    'platform/ws63_native_work.c': '610d919033d2151aa89eb7c7a1d77fbfa04620f19c03abda8d45f58e0f77a296',
+    'platform/ws63_service_channel.c': '2dbeefd4d03971a5b66de67c6c0715c5aea4b488585f38ba382eaf87df17b181',
+    'platform/ws63_service_channel.h': '8a50652d137427a405101dc3b1583605f790c3bdfd13096b7032019e9259b83f',
+    'platform/ws63_service_timing.c': '87cbd9e96b7e4ea2649ae7a2bd0c249746c51e166a541ade6ef989774a238efc',
+    'platform/ws63_service_timing.h': '77dd9b0ec8aaebceec3f429dc0b1207326ff6810b3f6ce8f1b243183d1eb803b',
+    'platform/ws63_turn_trace.h': '2891a66fcf9f9065d58cddc3a240dce61442875269a5c0f756d71d9674a211fe',
+}
+PUBLISHERS = ('platform/ws63_service_channel.c','app/audio_service_session.c','core/audio_iob_collect.c')
+TIMED_PRODUCERS[tuple(BALANCE[p] for p in PUBLISHERS)] = BALANCE['platform/ws63_service_timing.c']
+
+
+def balance(build):
+    return build['files']['source/'+PUBLISHERS[0]]['sha256'] == BALANCE[PUBLISHERS[0]]
+
+
 def timing_digest(build, source):
     """Only v3 has the early scratch reservation and the two-slot cold report."""
     if build['pcm_source_slack_version'] == 3:
-        names = ('platform/ws63_service_channel.c','app/audio_service_session.c','core/audio_iob_collect.c')
-        producer = tuple(sha256(source(name)).hexdigest() for name in names)
+        producer = tuple(sha256(source(name)).hexdigest() for name in PUBLISHERS)
         if producer in TIMED_PRODUCERS:
             return TIMED_PRODUCERS[producer]
         check(producer in PRODUCERS, 'unreviewed producer')

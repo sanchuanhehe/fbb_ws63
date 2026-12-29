@@ -100,3 +100,12 @@ TURN_EDGE 的每次检查只记录实际遇到的第一条条件。expired 是�
 等待区间从入队结束算到取队，按 250、500、1000、2000、3000 µs 划分，
 等号进后一档。active 只指当时通知与取队可对应的同一或紧邻 post，未知另记。
 不把 IRQ 最近阶段当作 CPU 耗时或完整因果。分项不得覆盖原封存与正式判据。
+
+### BALANCE 的 SINK_SPLIT
+
+沿用 turn_counts.py 的七个参数，试验名改用 control-relay-balance-g{305,301}-日期-r1。
+仅整套 BALANCE 源码及清单匹配时读取两段 SINK_SPLIT。结果在每板 ingress.sink_split.streams。
+turn_due、held_due 分别是对应 TURN_EDGE 的 sink、held 子集，rx_due 与 no_hint
+互斥且均属于对应 RX_CHECKPOINT 的 play。early_play 只计公开轮询前实际消费，
+之后仍可复查并记录决策。dispatch 计公开轮询后持有帧已到期的调用，delivered、late
+分别计调用中相应计数有变化的次数，一次调用可同时出现两者。保留原生命周期与交付判定。
