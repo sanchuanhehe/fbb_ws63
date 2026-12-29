@@ -3965,3 +3965,19 @@ G 第 4 阶段连接发起返回到断开相隔本地 10000040 µs，未获连�
 
 * 证据目录为 `artifacts/ws63-audio/` 下 `relay-reserve-g301-20261229` 和 `control-relay-reserve-g301-20261229-r1`。SHA256SUMS 的 SHA256 分别为 `2442e8d0bb8622dbb827c1c0e6eca3fb3f188c8aa89981ce72d1ad48f11b4887`、`dc05f42adf33681428ff27fbc73d2bee3d4cb6cc35c6c6953178ab6b427aec8e`。
 * 同上命令将 g305 改为 g301 可回放故障。原维护入口要求媒体目录未创建，第一次退场核查在加锁前拒绝，回执 `relay-reserve-20261229/retire-prehost-no-entry.txt`。退场专用入口要求媒体进程已结束、完整 FAIL 和控制清退，同时使用原排他锁。读回及归档见同目录 review-g301.json、retire-prehost-g301.json。G305 的补充计数在 counts-g305.json，1 次取消归到回调前。
+
+### WINDOW 实板前冻结，2026-12-29
+
+主机修改 `1e0f64071` 和 `fcda56d7f` 共同生效。以下为 Host 联合候选，不能拆作单项因果。RESERVE 的 G305/T301 首次越限中 95/137 在选择或之后；另有已完整的帧因 Host 派发迟到丢弃。按此选择两处修改。
+
+* `core/audio_iob_collect.c` 以本次有效无线组投影复用零扩展率下的同一差值轴，并校验两个相邻开点的距离和时间表示。非零速差、不满足边界或复用相邻点时保留原检查和错误顺序。没有缓存上次事件或放宽发布窗。
+* `ws63_service_channel_poll_rx_after_llcp` 只在保留发送和 LLCP 后检查的组合下，原生头不匹配、周期槽已持有且目标到达时交由同一 Host 的受保护入口复核，早于后续准备好的发送认领。不改变 r1 和 2 ms 截止。原 after_llcp 直接取队入口仍不直接调应用，新间接到期路径可以在任务中交付。退休后读 RESERVED_RX。原 QUEUE_SLACK 仍是原生 QUEUED，不是 TXPD 或空口时刻。
+* 2116 项主机测试、33 项无线对账测试通过。实验输出 `relay-window-host-20261229/`。前版 G301 早期失败后，独立运行态快照见 `relay-reserve-20261229/{control-read,prehost-es}/`。G 的扫描和发起描述符仍分配，T 的 discovery_count=1、adv 掩码 1、事件表掩码 256。两端 stage=99，scan_active、connected、pcm_watch、channel_owned、SSAP 绑定、LM 连接及 9 个排程表在各自读点均空。没有强清对象。没有连续静默或广播 remove 成功证据。原始失败不作新的实板分母。
+* 候选先 G305/T301，再 G301/T305，各一轮，零重试。沿用 RESERVE 全部 SDK 参数，包括 16 kHz S16LE 单声道 320 B/10 ms、原加密及 MIC、PHY FT2、Polar、4 MHz、逐包 MCS、原重传、时隙、缓存 60 ms、r1、2 ms 和两份原生额度。保持原正式服务和启停，每轮两个名义 300 网格的绝对 3 s 段，60 s 只作观察。以原始正式回调、逐帧、消费、补零、取消、各阶段过期和退出快照为准。任何资源非静止、身份或回读不符立即停止，先隔离故障，不重试或清标志。父连接未成的轮次无媒体样本。正常清退而质量不达标仍保留失败，完成另一映射。无新 RF、跨端时延校准、互通或长测结论。
+
+构建基准 `fcda56d7fcd07abacc3bcaf70b274662e5250c64`。用 `artifacts/ws63-audio/relay-window-sdk-20261229/commands.json` 的两个 argv 在新输出名下依次运行，均 rc=0。维护只触及两板 [0x230000,0x3e7000) 应用区，按本板当前全区回读做独立恢复包。每个新镜像补齐擦除尾部的逐字节期望如下。
+
+| 角色 | 签名应用 SHA256 | 全区 SHA256 |
+|---|---|---|
+| G / node1 | `8c29eb8488a2651e8b4949c04697151b6ff6991cd5c490dede56866a03fa2d09` | `4244a2b3c4bfbfedb80a32d6796375742d00133b8deb2f59c170385488bd36a2` |
+| T / node2 | `f30682a34f556ec5a3772ac092c1e20e6c6d0cc789ed2de83451823b1b390f83` | `4d7e0b46ebd925b03f6afa80faf4e32d2a84330411fae654dc6d575081cc1572` |
