@@ -4924,3 +4924,53 @@ g305-observation/{proof,anchors,phase}.py 的标准输出与同名 json 核对�
 |relay-tailplay-g301-20261229|8b823a6953ba87a66356903d1275ff0fa7f8a642d24bd9e45e636bd681d895bb|
 |control-relay-tailplay-g301-20261229-r1|7cba087852300ec97fa16ac2020e9a71ceab97a2f192ebe6aed258ba9379c770|
 |relay-tailplay-20261229|42a74d1ce3e6a96349fd009186e10ee3c4a464734044dcc5f5fe839d3669ac83|
+### FASTPOLL D2e，2026-12-29，双向实时调度对照
+
+源码 f44bb17646b4aeb993d9fdc99b50d2e8941765f6。保持 TAILPLAY 的检查点，仅减少
+Host 在没有工作可做的公开槽上循环加锁的次数。TX 分配每次用首个空位，
+占用和扣额度同锁，分配索引 i 需要同时有 i 个占用及至少一份可用额度。
+所以扫描上界为不可变的总额度，与暂时可用数及 tx_used 无关。顺序故障
+仍全表清查。RX 用原上下文的填充空间保存 state=1 的 12 位集合，
+与槽状态同锁变更。借用中保持标记，回调退出重新上锁，后续只看新读的集合。
+保持原槽顺序、解锁后回调、真实时间、晚到判定和停止语义。每轮不追已走过
+位置的重填。全满时不合并锁，原 CORE_SCAN 对照单列。
+
+主机夹具空 TX 和空 RX 的加锁次数分别由 11 和 14 降至 5 和 3，不计回调自身加锁，单个 RX
+槽 0 为 5、槽 11 为 4。实际处理时间由 IRQ、任务与真实工作量共同决定。
+优先比较 G 两端相邻轮等待、T 两端取队时已晚比例、TX 过期与供给。
+两端合计及分方向正式交付、消费、补零、跳格、内容、重启与清退均需复核。
+与 AUTHPLAY、TAILPLAY 作短窗对照，不以局部耗时或单臂提高替代正式验收。
+
+G305／T301 后 G301／T305，各一次，零重试。保持 FT2、Polar、4 MHz、
+MCS、导频、时隙、BN 及原重传、双向加密 MIC 和正常鉴权。320 B/10 ms、
+60 ms 缓存、r1、2 ms、3750 µs 判定、两份 credit 均不变。每方向两段
+各名义 300 格，实际跨度、生成、跳格需从板端重新核对。观察 60 s。
+保留 TURN、AUTHPLAY、TAILPLAY 的过期、补零、RX 晚、回调、消费、取消及资源判据。
+不得借减少源格、转移丢弃或改变严格读者来判改善。若身份、备份、恢复、
+实装回读或安全退场有疑点立即停止，质量 FAIL 单独留存，不加跑次。
+无 309、方格或 RF 设备操作。
+
+主机包 relay-fastpoll-host-20261229。Clang ASan/UBSan 2169/2169，
+含实际 FIFO 至应用回调和消费、回调中停止、边界跨期、空和满槽、不同额度。
+沿用 Controller、加密、时钟和退休夹具。relay_radio 62 项，TAILPLAY
+两次 turn_counts 重放与原件完全一致，保留换向时的原拒绝。清单
+d7de0d697a2b88cae4ca29dc559e9027d72e83e814e1d3f09c41e79241339e50。
+
+SDK 包 relay-fastpoll-sdk-20261229。86 项 argv 沿用，核对 542 份源和
+1001 份工具。poll.py 从两份 ELF 独立提取 tx_poll 和 rx_poll，对比
+linked.asm 并查额度、位图、解锁、回调及重上锁。检查脚本修正了本地
+srl 偏移为 +0x12，固件无变化。实例大小 0x4450，SRAM 可写输入段
+178876 B 不变。audio_backend_receive 入口 80→96 B，控制 416 B，
+最长选定路径 2992 B。静态入口和不含全部间接调用、ROM 和上下文。
+清单 73a120b874f8c20863d48e0ad07a38d06888b15fab181807720a9267af18f751。
+
+* build-host-relay-fastpoll-node1-20261229。G 签名 1805312 B
+  68fe8a3f9eac3d95f713dba8a6c58dde56ae139a152f7b9aabf051e48ced494a。
+  FF 补齐 146dcb88891092f0244de4ed783c25a8f79ef109b2a1180262ff2c82db502219。
+* build-host-relay-fastpoll-node2-20261229。T 签名 1805504 B
+  83801c978558ddc34f9858202b377acb435c27c149c65516500d31e2234bb2a5。
+  FF 补齐 33e5a5202edf9c2e81ec06c2930716ee26c91210c2af2200aecd910b17f4ce4c。
+* 两端均 [0x230000,0x3e9000)，无新增扇区。逐板重读旧区，对照上轮
+  实装与恢复件，写后全区逐字节比对。relay-fastpoll-20261229 的 G305 计划
+  090f74eeada2ba6664a84a2f748ab4a4b250f9d65368e2b17f76a796684cd252。
+  仅在该臂退场通过后按同源固件和上轮回读生成换向计划。

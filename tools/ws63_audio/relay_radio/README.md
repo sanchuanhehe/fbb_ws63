@@ -150,3 +150,12 @@ test_authplay 仅合成边界输入，不操作串口或调试器，不修改固
 时刻后的尝试，consumed 不含补零，open 额外要求回调后接收开放且队头
 身份不变。与 AUTH 和 PUBLIC 前的提前消费之和不得超过有效消费总数。
 队头未借出。不能用该计数推算免于迟到的帧数。重放及单元测试均不操作设备。
+### FASTPOLL 的构建身份
+
+对照 f44bb1764 的两个角色时使用上述 `turn_counts.py` 命令，传入该提交的
+完整哈希、实际角色清单和采集/维护摘要。沿用 TAILPLAY 的字段、两个
+START 的顺序及拒绝条件。queue_slack 另核对 audio_core.c 和 audio_internal.h
+的留存字节，防止把同一 UART 格式的其他调度候选归入本轮。没有改变旧提交的
+来源清单。输出仍供计数核查，未观测到的交付、退休及无线结果不补推。
+在工程根目录运行 `python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio`。
+只读本地清单和日志，不连接设备。

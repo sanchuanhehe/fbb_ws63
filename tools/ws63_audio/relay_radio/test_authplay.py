@@ -62,6 +62,23 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rx.audit(raw,self.board,bad)
 
+    def test_fastpoll_layout(self):
+        m = deepcopy(self.manifest)
+        m['repository']['base_commit'] = q.FASTPOLL_COMMIT
+        for k,h in q.FASTPOLL.items():
+            m['files']['source/'+k] = {'sha256':h}
+        raw = self.raw.replace(A,A.replace(b'AUTH_PLAY',b'TAIL_PLAY')+A)
+        raw = raw.replace(B,B.replace(b'AUTH_PLAY',b'TAIL_PLAY')+B)
+        self.assertEqual(q.split_family(m),'fastpoll')
+        self.assertFalse(rx.audit(raw,self.board,m)['tail_play']['full_acceptance'])
+        for key in ('core/audio_core.c','core/audio_internal.h','platform/ws63_service_timing.c'):
+            broken=deepcopy(m)
+            broken['files']['source/'+key]['sha256']='a'*64
+            with self.assertRaises(ValueError):
+                rx.audit(raw,self.board,broken)
+        with self.assertRaises(ValueError):
+            rx.audit(self.raw,self.board,m)
+
     def test_separate_domains(self):
         out=rx.audit(self.raw,self.board,self.manifest)
         auth=out.pop('auth_play')

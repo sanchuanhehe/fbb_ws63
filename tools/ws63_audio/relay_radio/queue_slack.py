@@ -100,11 +100,19 @@ TAILPLAY = {**AUTHPLAY,
     'platform/ws63_service_channel.h': '3778b76db4d76a427b1a7bdd45140189f93cf073fbe9e957d685eddc3f6d7e9f',
 }
 
+# Same two consumption checkpoints. Pin the core scan and context layout.
+FASTPOLL_COMMIT = 'f44bb17646b4aeb993d9fdc99b50d2e8941765f6'
+FASTPOLL = {**TAILPLAY,
+    'core/audio_core.c': '29faf23df896a7aab030a717dcbe37e4e1037990d5bbb0c4befd8561325b507b',
+    'core/audio_internal.h': '74a0283bf93623f0720368bdd5bbb8b4c85f84a09dab694926c45ee116848086',
+}
+
 # Fixed source commit, UTC day, UART layout and complete producer pins.
 def strict_arms():
     return {'advance':(ADVANCE_COMMIT,'20261229','advance',ADVANCE),
             'authplay':(AUTHPLAY_COMMIT,'20261229','authplay',AUTHPLAY),
-            'tailplay':(TAILPLAY_COMMIT,'20261229','tailplay',TAILPLAY)}
+            'tailplay':(TAILPLAY_COMMIT,'20261229','tailplay',TAILPLAY),
+            'fastpoll':(FASTPOLL_COMMIT,'20261229','tailplay',FASTPOLL)}
 
 
 SPLIT_PINS = {'balance':BALANCE,**{name:v[3] for name,v in strict_arms().items()}}
@@ -120,8 +128,10 @@ def arm_for_commit(commit):
         return None
     name = found[0]
     _,day,layout,pins = arms[name]
-    expected = {'advance':'advance','tailplay':'tailplay'}.get(name,'authplay')
+    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay'}.get(name,'authplay')
     required = {'advance':ADVANCE,'authplay':AUTHPLAY,'tailplay':TAILPLAY}[expected]
+    if name == 'fastpoll':
+        required = FASTPOLL
     check(len(found) == 1 and name not in ('turn','duplex','balance')
           and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name)
           and re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9]{8}',day)
