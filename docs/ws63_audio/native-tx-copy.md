@@ -4116,3 +4116,36 @@ TX_TURN 是全父代次已绑定数和结果，different 是失败子集，match
 owner_context 后唯一结果已从 source_attempt 移交 relay，分别断言两端
 状态。ctest-3.log 26 项通过，full-test.log 2120 项 Clang ASan/UBSan，
 relay-1.log 33 项 Python 测试通过。命令与原 WINDOW 相同。硬件待验。
+
+### TURN 实板前冻结，2026-12-29
+
+源码 `928d2c879a2477ad0777efd71358471ee72b0295`。复用 WINDOW 同一
+SDK 参数，见 `artifacts/ws63-audio/relay-turn-sdk-20261229/commands.json`。
+两个 SDK 构建、签名包内容检查和两种角色离线预检已完成。SDK 目录清单
+SHA-256 为 `f937f040e52ba1bc03d74b3d3f09d3a3250dadb4a32781ed6bd2c850d3b1fb57`。
+保留直接调用审计的未解项。按 `turn_stack.py` 对实际共享尾跳、两个
+逻辑站点及 SP 逐项复核，新增分支中选取的最大路径为 976 B，既有
+授权复制从 976 到 992 B。全表已解析的选定路径最高 2960 B。新增
+可写 SRAM 输入 88 B。增量 .su 文件不全，以上不证明含中断的运行峰值。
+
+|角色|签名应用 SHA-256|完整应用区 SHA-256|
+|---|---|---|
+|G / node1|`33fdc0890ab4b1d99d35be27f5915bbe467036e1b9350de35098cbf051f1b2ec`|`3a9ed379622ea5f107e7eba1b6f5624cae152e966eb7ce439800d35866c06ff8`|
+|T / node2|`de22254773175dd0ce926b1aa748d4ed5934ebfe8f0a487288d4fb106959d41d`|`b681a71f7beffe35ffbf537ca7d51b5883e3ad86228be1b4f0ff8936d9265440`|
+
+固定 G305/T301 后 G301/T305，各一轮，零重试。每轮正常 START、
+STOP、保留通道再 START、STOP 与 RELEASE。两段各名义 300 个
+10 ms 网格，60 s 为观察窗口。使用既有 320 B 加密 PCM、FT2、
+Polar、4 MHz、MCS、导频、时隙、BN、反馈、冲刷期限、鉴权、MIC、
+60 ms 缓存、r1、2 ms、本地两份原生额度及原验收器。比较原生
+受理前分阶段过期、源跳过、RX 准入及派发、有效回调、消费和退休，
+分别给出两向实测分母，不按短测推断长测。TX_TURN 按父连接对账，
+不拆猜两段命中。无新 RF 或独立时钟校准。D 的 FIFO 快取与期限比较
+不进入本轮。
+
+只操作两板 `[0x230000,0x3e7000)`。每轮核对前一轮已封退场与原区读回，
+保留原图供恢复，按 G、T 顺序写入、单板退场和逐字节读回；配对时 T
+先复位。身份、回读、所有权或退场异常立即停止，未静止时不覆盖或
+强清资源。安全退场后保留候选和恢复图，质量失败保留原判并按序换向。
+首轮计划摘要 `39dff343a47471330cb2d4b30eadc48007ba6e08936b217622fabde73a8971ee`。
+换向计划使用同一 SDK 清单和前一轮实际封存结果。
