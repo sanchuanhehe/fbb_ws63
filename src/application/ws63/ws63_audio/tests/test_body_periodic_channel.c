@@ -8,6 +8,10 @@
 #include <stdlib.h>
 #ifdef WS63_RX_FIFO_WAIT
 static unsigned fixture_irq_lock;
+#ifdef WS63_RX_NOTIFY_STAGE
+audio_result ws63_native_work_stage(unsigned stage)
+{assert(stage>=WS63_STAGE_ENTRY && stage<=WS63_HOST_STAGE_LAST);return AUDIO_OK;}
+#endif
 unsigned osal_irq_lock(void){assert(!fixture_irq_lock);fixture_irq_lock=1;return 0;}
 void osal_irq_restore(unsigned key){assert(!key && fixture_irq_lock);fixture_irq_lock=0;}
 audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *out)
@@ -498,6 +502,9 @@ int main(int argc,char **argv)
             .status=0x8000,.length=323,.native_base=current_group,.native_event=sequence,.group_counter=sequence};
         memcpy(input.payload,owned_body,323);
 #ifdef WS63_RX_FIFO_WAIT
+#ifdef WS63_RX_NOTIFY_STAGE
+        input.notify_stage=WS63_STAGE_PERIODIC;
+#endif
         input.enqueue_before_us=now-4029u;input.enqueue_after_us=now-4028u;input.dequeued_us=now;
         input.wake=(ws63_rx_wake_trace){.notify_token=215,.notify_post=215,.take_token=216,
             .take_post=216,.valid=1,.state=WS63_RX_PENDING|WS63_RX_ACTIVE,.route=WS63_RX_WAKE_ACTIVE};
@@ -510,6 +517,9 @@ int main(int argc,char **argv)
         }
         native_rx(&input,native_user);old=input;old_stream=tx;
 #ifdef WS63_RX_FIFO_WAIT
+#ifdef WS63_RX_NOTIFY_STAGE
+        input.notify_stage=WS63_STAGE_PUBLIC;
+#endif
         input.enqueue_after_us=now-250u;input.wake.notify_post=216;input.wake.notify_token=216;
 #endif
         native_rx(&input,native_user); /* same standard identity: never double-deliver */
@@ -520,6 +530,10 @@ int main(int argc,char **argv)
                fifo->bins[1]==1 && fifo->bins[5]==1 && fifo->max_us==4028 && fifo->event==sequence &&
                fifo->notify_post==215 && fifo->take_post==216 && fifo->route==WS63_RX_WAKE_ACTIVE &&
                fifo->same==1 && fifo->cross==1 && !fifo->unknown);
+#ifdef WS63_RX_NOTIFY_STAGE
+        assert(fifo->phase[1][1]==1 && fifo->phase[0][2]==1 && !fifo->late &&
+            !fifo->at_take && !fifo->after_take && !fifo->no_target);
+#endif
 #endif
         assert(channel.rx.stats.accepted==1 && !channel.rx.stats.delivered && received==cycle);
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE

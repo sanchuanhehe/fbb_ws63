@@ -93,8 +93,15 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
     assert(audio_as_owner_method(&owner,owner.generation,17,0,start,sizeof(start),answer,&length)==AUDIO_OK && !answer[3]);
     assert(ws63_service_channel_poll(&channel)==AUDIO_OK && ws63_service_channel_source_start(&channel,generation)==AUDIO_OK);
 
+    if(checkpoint==8) {
+        /* Model an installed change one tick from the original schedule.
+         * This fixture exercises ordering, not over-air negotiation. */
+        channel.native.origin_group=4;
+        channel.native.wire.instant=(channel.native.wire.instant+4u*channel.native.wire.group_interval+1u)&AUDIO_RADIO_MASK;
+    }
     audio_iob_periodic_identity id;
-    assert(audio_iob_periodic_identify_at(&channel.native.wire,role_now?1u:0u,0,0,current_group,0,&id)==AUDIO_OK);
+    assert(audio_iob_periodic_identify_at(&channel.native.wire,role_now?1u:0u,0,
+        channel.native.origin_group,current_group,0,&id)==AUDIO_OK);
     ws63_service_timing projection=channel.timing;
     assert(ws63_service_timing_project(&projection,channel.acb,channel.generation,id.delivery)==AUDIO_OK);
     uint64_t due=projection.projected.latest_us;
@@ -107,7 +114,7 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
     unsigned rx_runs=channel.rx_entry.runs;
     assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && channel.rx_entry.runs==rx_runs);
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-    unsigned arm=checkpoint>5?(unsigned)(checkpoint-5):0;
+    unsigned arm=checkpoint==8?1u:checkpoint>5?(unsigned)(checkpoint-5):0;
     if(checkpoint>=4) {
         /* Normal channel drained the old FIFO before this IRQ. */
         assert(ws63_service_channel_poll(&channel)==AUDIO_OK);
@@ -168,11 +175,45 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
             channel.timing.turn.first_rx_us=now+AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US+1u-10000u;
             assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK && channel.rx_entry.runs==rx_runs);
             --channel.timing.turn.first_rx_us;
+            if(checkpoint==8) {
+                channel.timing.turn.anchor_group=0;
+                channel.timing.turn.anchor_tick=(channel.native.wire.instant-
+                    4u*channel.native.wire.group_interval-1u)&AUDIO_RADIO_MASK;
+                struct ws63_rx_order_point a={.group=4,.origin=4,.due_us=due-10000u,
+                    .observed_us=due-11000u,.stream=generation,.parent=active_parent,
+                    .epoch=channel.rx_epoch,.native_epoch=channel.native.epoch,
+                    .instant=channel.native.wire.instant,.period_us=10000u};
+                for(unsigned j=0;j<12;++j) {
+                    struct ws63_rx_order_point v=a;
+                    switch(j) {
+                        case 0:v=channel.rx_order;break;
+                        case 1:++v.stream;break;
+                        case 2:++v.parent;break;
+                        case 3:++v.epoch;break;
+                        case 4:++v.native_epoch;break;
+                        case 5:--v.instant;break;
+                        case 6:--v.origin;break;
+                        case 7:--v.group;break;
+                        case 8:++v.group;break;
+                        case 9:v.observed_us=now+1;break;
+                        case 10:v.due_us=now-10000u;break;
+                        default:++v.period_us;break;
+                    }
+                    channel.rx_order=v;
+                    assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK &&
+                        channel.rx_entry.runs==rx_runs && !channel.ingress[0][arm].adjacent);
+                }
+                channel.rx_order=a;
+            }
             channel.parent_update_pending=1;
             assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK && channel.rx_entry.runs==rx_runs);
             channel.parent_update_pending=0;
             assert(ws63_native_iob_rx_head_matches(channel.native.handle,active_parent,channel.rx_epoch));
             assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK && now==complete_us);
+            if(checkpoint==8) {
+                assert(channel.ingress[0][arm].adjacent==1 && channel.rx_order.group==current_group &&
+                    channel.rx_order.due_us==due && channel.timing.turn.anchor_group==0);
+            }
             core.have_playout=0;core.next_playout=0;
             assert(!received && channel.rx.stats.used==1 && channel.ingress[0][arm].count.runs==1 &&
                 channel.ingress[0][arm].count.accepted==1 && !channel.rx_after_llcp.runs);
@@ -270,6 +311,7 @@ int main(int argc,char **argv)
     if(argc==4 && !strcmp(argv[3],"dispatch-public"))mode=5;
     if(argc==4 && !strcmp(argv[3],"after-public"))mode=6;
     if(argc==4 && !strcmp(argv[3],"after-source"))mode=7;
+    if(argc==4 && !strcmp(argv[3],"adjacent"))mode=8;
 #endif
     int llcp=argc==4 && (mode || !strcmp(argv[3],"llcp-baseline"));
     assert(argc==3 || (argc==4 && (!strcmp(argv[3],"tail") || llcp)));

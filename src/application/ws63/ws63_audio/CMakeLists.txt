@@ -4361,7 +4361,7 @@ foreach(body_periodic_mode plain secure host2000 ready controller psk4m psk4m_re
                 target_compile_definitions(${body_periodic_target} PRIVATE WS63_AUDIO_PCM_RX_ADMISSION_TRACE=1
                     WS63_AUDIO_PCM_R1_FAILURES=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_POST_PHASES=1
                     WS63_AUDIO_PCM_RELAY_SOURCE=1 WS63_AUDIO_PCM_SOURCE_PREPARE=1 WS63_AUDIO_PCM_RX_WAKE_DRAIN=1
-                    WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1)
+                    WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1 WS63_AUDIO_PCM_HOST_STAGES=1)
             endif()
         elseif(body_periodic_kind STREQUAL "native_rx")
             add_executable(${body_periodic_target} tests/test_body_native_channel.c platform/ws63_service_channel.c
@@ -4464,6 +4464,8 @@ foreach(body_task_mode plain secure pretx control held rxwake reservewake)
                     COMMAND ${body_task_target} ${body_task_role} ${stop_mode} after-public)
                 add_test(NAME actual_BODY_after_source_${body_task_role}_${stop_mode}
                     COMMAND ${body_task_target} ${body_task_role} ${stop_mode} after-source)
+                add_test(NAME actual_BODY_adjacent_${body_task_role}_${stop_mode}
+                    COMMAND ${body_task_target} ${body_task_role} ${stop_mode} adjacent)
             endforeach()
             foreach(edge on-time cutoff)
                 add_test(NAME actual_BODY_reserve_held_${body_task_role}_${edge}

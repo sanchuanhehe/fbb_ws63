@@ -25,6 +25,12 @@ typedef struct {
     uint32_t stream,epoch,max_us,notify_post,take_post;
     uint16_t samples,errors,bins[6],same,cross,unknown,event;
     uint8_t route;
+#ifdef WS63_RX_NOTIFY_STAGE
+    /* Indexed by the enqueue owner's last marker, never the consumer's.
+     * Each sum is bounded by the existing, saturation-checked samples. */
+    uint16_t late,at_take,after_take,no_target;
+    uint16_t phase[2][6],phase_late[2][6];
+#endif
 } ws63_rx_fifo_wait;
 #endif
 #endif
@@ -327,8 +333,14 @@ typedef struct ws63_service_channel {
      * follows PUBLIC, two follows the single source/flush pair. */
     struct ws63_ingress_pass {
         ws63_rx_checkpoint count;
-        uint32_t empty,held,play,invalid,late,play_due,no_target;
+        uint32_t empty,held,play,invalid,late,play_due,no_target,adjacent;
     } ingress[2][3];
+    /* One conditional RX ordering point. No Controller or payload borrow,
+     * no producer authority and no changes to the START TX reservation. */
+    struct ws63_rx_order_point {
+        uint64_t group,origin,due_us,observed_us;
+        uint32_t parent,stream,epoch,native_epoch,instant,period_us;
+    } rx_order;
     uint32_t early_play[2];
     struct { uint32_t due,delivered,late; } after_public[2];
 #endif

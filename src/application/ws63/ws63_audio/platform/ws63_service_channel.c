@@ -388,7 +388,7 @@ static __attribute__((noinline)) void zero_receive(ws63_service_channel *s,const
 /* Only after the existing owner, handle, epoch and identity checks and
  * synchronous periodic push. Skips pre-decoder rejects, includes late pushes.
  * No time reads, locks, dispatches or changes to the borrowed queue record. */
-static void fifo_wait(ws63_service_channel *s,const ws63_native_rx *r,uint64_t observed)
+static void fifo_wait(ws63_service_channel *s,const ws63_native_rx *r,uint64_t observed,uint64_t due)
 {
     unsigned slot=s->rx_totals.epochs;
     if(slot>=2 || s->rx_resyncs || !s->stream_generation || !s->rx_epoch) {
@@ -415,6 +415,19 @@ static void fifo_wait(ws63_service_channel *s,const ws63_native_rx *r,uint64_t o
     }
     ++p->samples;
     ++p->bins[us<250?0:us<500?1:us<1000?2:us<2000?3:us<3000?4:5];
+#ifdef WS63_RX_NOTIFY_STAGE
+    uint64_t total=s->rx.causes.push_late;
+    unsigned late=total!=p->late;
+    if(late) {
+        if(total!=p->late+1u){s->fifo_overflow=1;return;}
+        ++p->late;
+        if(!due)++p->no_target;
+        else if(r->dequeued_us>=due)++p->at_take;
+        else ++p->after_take;
+    }
+#else
+    (void)due;
+#endif
     /* Only ACTIVE has a running notify owner. A pending producer can still
      * report the preceding post. Never infer a stage from take_post. */
     if(!w->valid || w->cancelled || w->route<WS63_RX_WAKE_ACTIVE || w->route>WS63_RX_WAKE_WRITE)
@@ -422,10 +435,24 @@ static void fifo_wait(ws63_service_channel *s,const ws63_native_rx *r,uint64_t o
     else if(w->route==WS63_RX_WAKE_ACTIVE) {
         if((w->state&(WS63_RX_PENDING|WS63_RX_ACTIVE|WS63_RX_PRODUCING))!=(WS63_RX_PENDING|WS63_RX_ACTIVE) ||
            !w->notify_post || !w->notify_token)++p->unknown;
-        else if(w->notify_post==w->take_post && w->notify_token==w->take_token)++p->same;
-        else if(w->take_post && w->take_token && w->notify_post==w->take_post-1u &&
-                w->notify_token==w->take_token-1u)++p->cross;
-        else ++p->unknown;
+        else {
+            unsigned cross;
+            if(w->notify_post==w->take_post && w->notify_token==w->take_token) {
+                ++p->same;cross=0;
+            } else if(w->take_post && w->take_token && w->notify_post==w->take_post-1u &&
+                    w->notify_token==w->take_token-1u) {
+                ++p->cross;cross=1;
+            } else {++p->unknown;return;}
+#ifdef WS63_RX_NOTIFY_STAGE
+            unsigned m=r->notify_stage;
+            unsigned k=!m || m>WS63_HOST_STAGE_LAST?0:m==WS63_STAGE_PERIODIC?1:
+                m==WS63_STAGE_PUBLIC?2:m==WS63_STAGE_FLUSH?3:m==WS63_STAGE_ROOT_RX?4:5;
+            ++p->phase[cross][k];
+            if(late)++p->phase_late[cross][k];
+#else
+            (void)cross;
+#endif
+        }
     }
 }
 #endif
@@ -504,7 +531,7 @@ static void rx(const ws63_native_rx *r,void *user)
 #ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
     receive_chain(s,r,&identity,chain_begin,now,projected_us);
 #ifdef WS63_RX_FIFO_WAIT
-    fifo_wait(s,r,now);
+    fifo_wait(s,r,now,resolution.due);
 #endif
 #endif
 #endif
@@ -519,6 +546,28 @@ static void rx(const ws63_native_rx *r,void *user)
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
     zero_receive(s,r,&identity,0,zero_enter,result);
 #endif
+#endif
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+    /* Only accepted, timed, single-PDU controller groups can provide
+     * the next ordering point. A cutover may already be serving a
+     * prepared wire while the original channel is still installed. */
+    if(result==AUDIO_OK && s->native.origin_group>s->timing.turn.anchor_group &&
+       identity.counter==identity.group && identity.group==r->native_base &&
+       (uint16_t)identity.group==r->native_event && r->native_event==r->group_counter &&
+       identity.group>=s->native.origin_group && !s->radio_lost &&
+#ifdef WS63_AUDIO_PCM_READY_PROJECT
+       accepted==&s->native.wire &&
+#endif
+       s->native.wire.group_interval && s->native.wire.first_new_packets==1 &&
+       s->native.wire.second_new_packets==1 && s->native.wire.first_flush==1 &&
+       s->native.wire.second_flush==1 && s->timing.projected.earliest_us &&
+       s->timing.projected.latest_us-s->timing.projected.earliest_us<=AUDIO_WS63_PERIODIC_CLOCK_US) {
+        s->rx_order=(struct ws63_rx_order_point){
+            .group=identity.group,.origin=s->native.origin_group,.due_us=s->timing.projected.latest_us,
+            .observed_us=s->timing.clock.after_us,.parent=s->generation,.stream=s->stream_generation,
+            .epoch=s->rx_epoch,.native_epoch=s->native.epoch,.instant=s->native.wire.instant,
+            .period_us=s->native.wire.group_interval*AUDIO_WS63_SLOT_US};
+    }
 #endif
     if(result!=AUDIO_OK)++s->rx_push_failed;else ++s->rx_pushed;
 }
@@ -2206,13 +2255,45 @@ static inline __attribute__((always_inline)) audio_result ingress_head(ws63_serv
  * Controller clock, identity and admission projection still run on every
  * complete BODY. A changed anchor, earlier counter or missing stamp must
  * fall back to the protected bounded ingress, never invent a deadline. */
-static uint64_t rx_target_hint(const ws63_service_channel *s,uint64_t counter)
+static uint64_t rx_target_hint(ws63_service_channel *s,uint64_t counter,uint64_t now,
+    struct ws63_ingress_pass *pass)
 {
     const ws63_service_timing *t=&s->timing;
     if(t->turn.parent!=s->generation || t->turn.stream!=s->stream_generation ||
-       !t->turn.first_rx_us || !t->turn.period_us || t->turn.anchor_group!=s->native.origin_group ||
-       t->turn.anchor_tick!=s->native.wire.instant || s->rx_resyncs ||
+       !t->turn.first_rx_us || !t->turn.period_us || s->rx_resyncs ||
        counter<t->turn.first_pdu || counter>=(UINT64_C(1)<<39))return 0;
+    if(t->turn.anchor_group!=s->native.origin_group || t->turn.anchor_tick!=s->native.wire.instant) {
+        /* The original START projection cannot span a new instant. Learn
+         * from one already accepted group on the committed replacement axis.
+         * Never bridge a hole, a pending update, a resync or another START. */
+        const struct ws63_rx_order_point *a=&s->rx_order;
+        const ws63_native_channel *n=&s->native;
+        const audio_iob_wire *w=&n->wire;
+        if(s->fault || s->closing || s->parent_update_pending || s->local_receive_closed ||
+           !s->ready || n->stop_requested || n->native_retired || n->fault ||
+           n->state!=WS63_CHANNEL_LINK_READY || n->generation!=s->generation ||
+           !n->owned || n->acb!=s->acb || !s->media_enabled || !s->bound ||
+           !a->stream || a->stream!=s->stream_generation || a->parent!=s->generation ||
+           !a->epoch || a->epoch!=s->rx_epoch || !a->native_epoch || a->native_epoch!=n->epoch ||
+           a->instant!=w->instant || a->origin!=n->origin_group || a->origin<=t->turn.anchor_group ||
+           a->group<a->origin || !counter || counter-1u!=a->group ||
+           a->period_us!=10000u || a->period_us!=t->turn.period_us ||
+           a->period_us!=w->group_interval*AUDIO_WS63_SLOT_US ||
+           a->period_us!=w->first_period_us || a->period_us!=w->second_period_us ||
+           !a->observed_us || now<a->observed_us || a->due_us<=a->observed_us ||
+           now<a->due_us || a->due_us>UINT64_MAX-a->period_us || now>=a->due_us+a->period_us)return 0;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+        if(!ws63_service_update_quiet(s) || s->update.fault ||
+           s->update.request_pending || s->update.label_pending || s->update.radio_wait)return 0;
+#endif
+#ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
+        if(now-a->observed_us>WS63_CONTROLLER_CLOCK_MAX_AGE_US)return 0;
+#endif
+        /* Only an ordering hint. No fabricated radio time, reservation
+         * or callback. ingress_head still resolves this exact SDU. */
+        rx_entry_count(s,&pass->adjacent);
+        return a->due_us+a->period_us;
+    }
     uint64_t delta=counter-t->turn.first_pdu;
     if(delta>UINT32_MAX)return 0;
     uint64_t step=(uint64_t)(uint32_t)delta*t->turn.period_us;
@@ -2280,7 +2361,7 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
     /* An earlier pending consumption cannot be run early. Protect its last
      * handoff instead and let PUBLIC service it at the real playout edge. */
     if(play<=at+AUDIO_WS63_PERIODIC_HANDOFF_US) {
-        uint64_t target=rx_target_hint(s,counter);
+        uint64_t target=rx_target_hint(s,counter,at,pass);
         if(!target)rx_entry_count(s,&pass->no_target);
         /* A stale or unknown hint cannot displace protected playout. The
          * normal owner still projects and admits or rejects this exact head. */

@@ -2524,6 +2524,16 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             channel.generation,i,p->stream,p->epoch,p->samples,p->errors,channel.fifo_overflow,p->max_us,
             p->bins[0],p->bins[1],p->bins[2],p->bins[3],p->bins[4],p->bins[5],p->same,p->cross,p->unknown,
             p->event,p->route,p->notify_post,p->take_post,osal_in_interrupt());
+#ifdef WS63_RX_NOTIFY_STAGE
+        for(unsigned j=0;j<2;++j) {
+            const uint16_t *a=p->phase[j],*b=p->phase_late[j];
+            osal_printk("[AUDIOPCM] RX_FIFO_PHASE version=1 parent=%u slot=%u stream=%u epoch=%u cross=%u n=%u,%u,%u,%u,%u,%u late=%u,%u,%u,%u,%u,%u all=%u,%u,%u adjacent=%u,%u,%u irq=%d\r\n",
+                channel.generation,i,p->stream,p->epoch,j,a[0],a[1],a[2],a[3],a[4],a[5],
+                b[0],b[1],b[2],b[3],b[4],b[5],p->at_take,p->after_take,p->no_target,
+                channel.ingress[i][0].adjacent,channel.ingress[i][1].adjacent,channel.ingress[i][2].adjacent,
+                osal_in_interrupt());
+        }
+#endif
     }
 #endif
     osal_printk("[AUDIOPCM] TX_STARTUP_SCOPE parent=%u generation=%u count=%u irq=%d\r\n",
