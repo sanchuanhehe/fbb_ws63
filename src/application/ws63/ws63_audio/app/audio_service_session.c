@@ -2746,6 +2746,11 @@ static void retired_detail_report(void)
         channel.generation,channel.stream_generation,channel.native.epoch,channel.rx_after_llcp.checks,
         channel.rx_after_llcp.ready,channel.rx_after_llcp.runs,channel.rx_after_llcp.accepted,
         channel.rx_after_llcp.errors,channel.rx_entry.saturated);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    osal_printk("[AUDIOPCM] RESERVED_RX version=1 parent=%u due=%u advanced=%u late=%u saturated=%u scope=held-passes-after-llcp irq=0\r\n",
+        channel.generation,channel.reserved_rx.due,channel.reserved_rx.advanced,
+        channel.reserved_rx.late,channel.rx_entry.saturated);
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
     osal_printk("[AUDIOPCM] PRE_TX_INGRESS version=1 parent=%u generation=%u epoch=%u checks=%u runs=%u gated=%u errors=%u saturated=%u budget=1 dispatch=deferred scope=owner-calls-not-SDUs irq=0\r\n",

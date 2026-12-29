@@ -2132,7 +2132,25 @@ audio_result ws63_service_channel_poll_rx_after_llcp(ws63_service_channel *s)
     if(!s->rx_epoch_active || !s->media_context || audio_get_state(s->media_context)!=AUDIO_STREAMING)
         return AUDIO_OK;
     rx_entry_count(s,&s->rx_after_llcp.checks);
-    if(!ws63_native_iob_rx_head_matches(s->native.handle,s->generation,s->rx_epoch))return AUDIO_OK;
+    if(!ws63_native_iob_rx_head_matches(s->native.handle,s->generation,s->rx_epoch)) {
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        /* A completed SDU can become due during LLCP even with an empty
+         * native FIFO. Retire that existing obligation before trying the
+         * prepared source. This clock is a hint only. The normal held path
+         * rechecks the actual deadline, parent, STOP and security. */
+        uint64_t due;
+        if(s->rx.stats.used && audio_periodic_next_delivery(&s->rx,&due)==AUDIO_OK &&
+           uapi_tcxo_get_us()>=due) {
+            uint32_t before=s->rx.timing.dispatches,late=s->rx.timing.late;
+            audio_result held=ws63_service_channel_body_held_rx(s,s->stream_generation);
+            rx_entry_count(s,&s->reserved_rx.due);
+            if(before!=s->rx.timing.dispatches)rx_entry_count(s,&s->reserved_rx.advanced);
+            if(late!=s->rx.timing.late)rx_entry_count(s,&s->reserved_rx.late);
+            return held;
+        }
+#endif
+        return AUDIO_OK;
+    }
     rx_entry_count(s,&s->rx_after_llcp.ready);
     WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
 

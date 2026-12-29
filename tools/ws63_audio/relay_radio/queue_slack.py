@@ -1,4 +1,4 @@
-"""Audit fb6678ec5 QUEUED-to-collection slack on a selected two-START boot.
+"""Audit QUEUED-to-collection slack on a selected two-START boot.
 
 Input dictionaries are from the existing periodic, STOP and native credit readers.
 No reconstruction of unsaved tickets, admission threshold or radio verdict.
@@ -22,13 +22,21 @@ def check(ok, reason):
         raise ValueError('QUEUE_SLACK '+reason)
 
 
+# One producer revision per archived build, in this exact source order.
+PRODUCERS = (
+    ('7c19e15612fbdacb7e73421c8fb8fe3660bda9e1d1a9d1cd82982bb9a492751d',  # RESERVE
+     '3a40f16f0823a8e49f0bc0919573da8d36ecf9cc79dacd79ff7b4e5014ba10f4',
+     '94cfd8b7a8060089807db7888b8ef7deced3ce48206963ec58fde36d6589e312'),
+    ('0582e3b8fed35d10058afddde29c2bcca7cf21c5d2e0ddc5cc238df431e8b34b',  # WINDOW
+     '34eeb82ce02ae67f6885bf4388c79df6bcd54bd7971ac0c98b37443412418255',
+     'a7191ed592b9098071436253cf9e7aa7c3318aa35dda2f0b8a4cf6c3ef556a85'))
+
+
 def timing_digest(build, source):
     """Only v3 has the early scratch reservation and the two-slot cold report."""
     if build['pcm_source_slack_version'] == 3:
-        for name, digest in (
-            ('platform/ws63_service_channel.c','7c19e15612fbdacb7e73421c8fb8fe3660bda9e1d1a9d1cd82982bb9a492751d'),
-            ('app/audio_service_session.c','3a40f16f0823a8e49f0bc0919573da8d36ecf9cc79dacd79ff7b4e5014ba10f4')):
-            check(sha256(source(name)).hexdigest() == digest, 'unreviewed producer')
+        names = ('platform/ws63_service_channel.c','app/audio_service_session.c','core/audio_iob_collect.c')
+        check(tuple(sha256(source(name)).hexdigest() for name in names) in PRODUCERS, 'unreviewed producer')
         return '6322c1a17a2972d80020ffb036dbeb75c9eb19acecb07cd1047f9e9f3ba57a30'
     return 'f9eb5e71c11f7473d4305bf340bff2711ec88f0d3a7368317f49467206da460a'
 

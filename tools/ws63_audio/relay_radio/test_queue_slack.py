@@ -1,5 +1,8 @@
 """Synthetic boundary cases plus direct sample replay from the retired IDLE boot."""
+from hashlib import sha256
+from itertools import product
 from pathlib import Path
+from unittest.mock import patch
 import sys
 import unittest
 
@@ -40,6 +43,21 @@ class QueueSlack(unittest.TestCase):
 
     def read(self,data,version=3):
         return q.audit(data,dict(pcm_source_slack_version=version),self.formal,self.t,self.native)
+
+    def test_producer_tuple(self):
+        names = ('platform/ws63_service_channel.c','app/audio_service_session.c','core/audio_iob_collect.c')
+        rows = ((b'a',b'b',b'c'),(b'd',b'e',b'f'))
+        pins = tuple(tuple(sha256(b).hexdigest() for b in r) for r in rows)
+        def read(row):
+            return q.timing_digest(dict(pcm_source_slack_version=3),dict(zip(names,row)).__getitem__)
+        with patch.object(q,'PRODUCERS',pins):
+            for row in product(*zip(*rows)):
+                with self.subTest(row=row):
+                    if row in rows:
+                        self.assertEqual(read(row),'6322c1a17a2972d80020ffb036dbeb75c9eb19acecb07cd1047f9e9f3ba57a30')
+                    else:
+                        with self.assertRaisesRegex(ValueError,'unreviewed producer'):read(row)
+            with self.assertRaisesRegex(ValueError,'unreviewed producer'):read((b'a',b'b',b'?'))
 
     def test_boundaries_and_independent_counts(self):
         r = self.read(self.data)

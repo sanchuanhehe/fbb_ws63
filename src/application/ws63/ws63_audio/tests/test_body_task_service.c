@@ -78,7 +78,12 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
 
     rx_task_delay=360u; /* injected projection wall time, not CPU or hardware evidence */
     if(checkpoint) {
-        model_rx_feed(owned_body,current_group,sequence,0);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        const unsigned pending=0;
+#else
+        const unsigned pending=1;
+#endif
+        if(pending)model_rx_feed(owned_body,current_group,sequence,0);
         now=due-450u;complete_us=now+rx_task_delay;
         irq=1;assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_E_CONTEXT);irq=0;
         tid=77;assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_E_CONTEXT);tid=15;
@@ -88,14 +93,35 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
         assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && now==complete_us &&
             !received && channel.rx.stats.used==1 && channel.rx_after_llcp.runs==1 && channel.rx_after_llcp.accepted==1);
         ws63_native_rx_custody q;
-        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1 && !q.borrowed);
-        rx_task_delay=0;now=due;
+        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==pending && !q.borrowed);
+        rx_task_delay=0;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        /* The held SDU is no longer in the FIFO. A ready source must not
+         * overtake it at the LLCP checkpoint, or cause repeat delivery. */
+        now=due-1u;
+        assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && !received);
+        now=due;
+        channel.parent_update_pending=1;
+        assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && !received);
+        channel.parent_update_pending=0;
+        unsigned before=channel.rx_entry.runs;
+        if(checkpoint==2)now=due+1999u;
+        if(checkpoint==3)now=due+2000u;
+        unsigned valid=checkpoint!=3;
+        assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && received==valid);
+        assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && received==valid &&
+            channel.rx_entry.runs==before && !channel.body_task_service.running);
+        assert(channel.reserved_rx.advanced==1 && channel.reserved_rx.late==!valid &&
+            !channel.rx_entry.saturated && channel.rx.timing.late==!valid);
+#else
+        now=due;
         assert(ws63_service_channel_body_held_rx(&channel,generation)==AUDIO_OK && received==1);
-        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1 && !q.borrowed);
+#endif
+        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==pending && !q.borrowed);
         if(callback_stop) {
             assert(core.state==AUDIO_STOPPING && channel.local_receive_closed);
             assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK);
-            assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1 && !q.borrowed);
+            assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==pending && !q.borrowed);
         }
     } else {
         now=due+44u;
@@ -106,7 +132,7 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
     if(core.state!=AUDIO_STOPPING)operation(AUDIO_STOP);
     else assert(audio_poll(&core)==AUDIO_OK);
     assert(stop_token && ws63_service_channel_poll(&channel)==AUDIO_OK);
-    if(checkpoint) {
+    if(checkpoint && checkpoint!=3) {
         play_us=complete_us+60000u;now=play_us;
         assert(audio_poll(&core)==AUDIO_OK && consumed==1);
     }
@@ -123,7 +149,12 @@ int main(int argc,char **argv)
 {
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
-    int llcp=argc==4 && (!strcmp(argv[3],"llcp") || !strcmp(argv[3],"llcp-baseline"));
+    int mode=argc==4 && !strcmp(argv[3],"llcp");
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    if(argc==4 && !strcmp(argv[3],"on-time"))mode=2;
+    if(argc==4 && !strcmp(argv[3],"cutoff"))mode=3;
+#endif
+    int llcp=argc==4 && (mode || !strcmp(argv[3],"llcp-baseline"));
     assert(argc==3 || (argc==4 && (!strcmp(argv[3],"tail") || llcp)));
     unsigned tail=argc==4 && !llcp;
 #else
@@ -144,7 +175,7 @@ int main(int argc,char **argv)
     for(audio_operation op=AUDIO_DISCOVER;op<=AUDIO_ENABLE;op=(audio_operation)(op+1))operation(op);
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
     if(llcp) {
-        after_llcp_case(t,!strcmp(argv[3],"llcp"));
+        after_llcp_case(t,mode);
         return 0;
     }
 #endif

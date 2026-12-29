@@ -299,6 +299,9 @@ typedef struct ws63_service_channel {
     struct { uint32_t checks,runs,gated,errors,saturated; } rx_entry;
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
     struct { uint32_t checks,ready,runs,accepted,errors; } rx_after_llcp;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    struct { uint32_t due,advanced,late; } reserved_rx;
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
     uint8_t rx_cover_pending; /* the next target must be read from the assembler */
