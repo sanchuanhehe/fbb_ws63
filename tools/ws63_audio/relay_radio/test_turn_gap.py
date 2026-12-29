@@ -38,6 +38,40 @@ def fixture(role=0, *, gap=None, old=None, considered=12, valid=4):
     return data,report,trace,role,[dict(dispatch_valid=valid)]*2
 
 
+
+class Rejoin(unittest.TestCase):
+    def sample(self, role=0, **overrides):
+        d,r,t,_,v=fixture(role)
+        gap=turn_gap.audit(d,r,t,role,v)
+        for i in range(2):
+            k=dict(parent=5,slot=i,stream=i+3,fit=0,bound=0,published=0,expired=0,other=0)
+            if not i and not role:
+                k.update(fit=2,bound=2,published=1,expired=1)
+                k.update(overrides)
+            key=f'[AUDIOPCM] GAP_BARRIER version=1 parent=5 slot={i}'.encode()
+            d=d.replace(key,line('TURN_REJOIN',**k)+key)
+        return d,gap
+
+    def test_subset(self):
+        self.assertEqual(turn_gap.rejoin(*self.sample())['streams'][0]['published'],1)
+        self.assertFalse(turn_gap.rejoin(*self.sample(1))['full_acceptance'])
+
+    def test_ownership_and_outcomes(self):
+        for invalid in (dict(parent=9),dict(stream=0),dict(slot=1),dict(fit=5),dict(fit=1),
+                        dict(fit=3,bound=3,published=3,expired=0),dict(other=1)):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                turn_gap.rejoin(*self.sample(**invalid))
+
+    def test_adjacency_and_reset(self):
+        d,g=self.sample()
+        for raw in (d.replace(b'TURN_REJOIN',b'SKIP',1),d+d,
+                    d.replace(b'GAP_BARRIER',b'\n[AUDIOPCM] GAP_BARRIER',1),
+                    d.replace(b'stream=4 fit=0',b'stream=4 fit=1',1)):
+            with self.assertRaises(ValueError):turn_gap.rejoin(raw,g)
+        g['role']=1
+        with self.assertRaises(ValueError):turn_gap.rejoin(d,g)
+
+
 class TurnGap(unittest.TestCase):
     def test_original_early_is_not_fit(self):
         g=turn_gap.audit(*fixture())

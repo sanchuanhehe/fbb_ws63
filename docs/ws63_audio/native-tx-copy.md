@@ -5436,3 +5436,48 @@ rejection-original.err。三笔 BUSY 独立于过期，按每流核对其与未�
 |relay-rxgap-g301-20261229|c9b9343e8cae032d866ca65a47af69b09d152ac8d1eda67e90663010965c2d7e|
 |control-relay-rxgap-g301-20261229-r1|d19b8668c19b68503c57f120afa6534fc6d621aa736d137f9193adf8e6b17896|
 |relay-rxgap-20261229|d6ae682a4e01e4a179e852170fcd82f6344cb6263e6ab45ff2e822d59c9db340|
+
+### REJOIN D2h，2026-12-29，正式更新后的 G 同轴预约
+
+源码 181ba0291384eca61781563796b22ce27ac523be。复用 RXGAP 正式入口与 G 端
+PUBLIC 后的单票检查。两次正常业务更新均已完成，当前活动成员、密钥代次、
+安装、实际提交修订和原生读回、更新后有效无线观察与正式回调一并核对。
+以完整组号核对同一 START 的前序交付。仅在 30 位时基回相且建立参数除
+instant 外相同，才以原 START 投影与相邻实测投影中更保守的一条限制准备
+余量。已释放的排程租约只用在役期间的读回记录。使用现有时间线核对活通道，
+不凭历史读回自行发布。仍需原 STOP、持有、播放、FIFO、实时选组和发布检查。
+T 及第二次 START 不借用第一段的更新证据。TURN_REJOIN 单列 TURN_GAP 子集。
+首轮先判断是否有实际命中、发送余量、准入等待、TX 过期及双向正式交付。
+不能凭相同周期、调试计数或一次本地提交认定对端已接收。
+
+G305／T301 后 G301／T305，各一次，零重试。保持 FT2、Polar、4 MHz、
+MCS、导频、时隙、BN 及原重传、双向加密 MIC 和正常鉴权。320 B/10 ms、
+60 ms 缓存、r1、2 ms、3750 µs 判定、两份 credit 均不变。每方向两段
+各名义 300 格，实际跨度、生成、跳格需从板端重新核对。观察 60 s。
+保留 TURN、AUTHPLAY、TAILPLAY、FASTPOLL、OLDTURN、RXGAP 的过期、补零、RX 晚、回调、消费、取消及资源判据。
+不得借减少源格、转移丢弃或改变严格读者来判改善。若身份、备份、恢复、
+实装回读或安全退场有疑点立即停止，质量 FAIL 单独留存，不加跑次。
+无 309、方格或 RF 设备操作。
+
+主机 Clang ASan/UBSan 2178/2178。更新前端用实际两次事务及隔离反例，
+时钟、Controller 和加密为夹具。relay_radio 82 项通过，新读者对 RXGAP 两臂
+turn_counts 输出与封存结果逐字节一致。relay-rejoin-host-20261229 清单
+f3852b89fb85c83fa7b566de52ddcaba5ff9139a7ba87a65958fbef08c8d745b。
+两个 SDK 角色构建、最终 ELF 调用与输入核对通过。继承脚本首轮因前版本
+工具清单 1001 项与实际 1005 项不符、栈脚本多条 expect 赋值而拒绝。
+保留 prior-count、previous-selected 及错误。核对新增四个工具、逐项应用
+Git 内容和栈帧差量后重验通过。静态 SRAM 输入 187664 B、可写 180680 B，
+各增 24 B。reserve_gap 入口 112 B，新增 rejoined 入口 64 B。
+所选最大路径 2992 B，未覆盖全部 ROM 和中断路径。relay-rejoin-sdk-20261229
+清单 10bec747bf0f0d15004e2da59c5f2c9d9be853946b3b32639ea40ced56442447。
+
+* build-host-relay-rejoin-node1-20261229。G 签名 1816128 B
+  a31363abdc3cf7db54d75b4261a487339ff9ce9f20e0160b5ad6da5705f1c981。
+  FF 补齐 502594251f6a9668ddb75b3261c475112b22dca035c506da8350de2b937874bd。
+* build-host-relay-rejoin-node2-20261229。T 签名 1816320 B
+  105d429d28a073f51b059106a2b283eb48f2c497115e02aee2593b6697dc863f。
+  FF 补齐 d2320a7914181f95a486e11ccb0155c17c444c08cb5a4dbdbd94175526116f57。
+* 计划沿用已备份的 [0x230000,0x3ec000)，对前轮实际应用和恢复包，
+  写后整段 1818624 B 逐字节比对。未增加扇区。relay-rejoin-20261229 首臂
+  ed6d5cfe1d412c0e614869dc13448898170d57c26d650e7edb010d4552e5f34a。
+  首臂安全退场后才用同一候选换向。

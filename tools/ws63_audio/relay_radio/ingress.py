@@ -328,7 +328,9 @@ def audit(data, board, build, *, wake=None):
     phase = family in arms
     tail = phase and arms[family][2] == 'tailplay'
     auth = tail or (phase and arms[family][2] == 'authplay')
-    gap = family == 'rxgap'
+    rejoined = family == 'rejoin'
+    check(rejoined == (b'TURN_REJOIN' in data), 'missing or unexpected TURN_REJOIN')
+    gap = rejoined or family == 'rxgap'
     old = gap or family == 'oldturn'
     for k in (b'RX_CROSS',b'TURN_GAP',b'GAP_BARRIER'):
         check(gap == (k in data), 'missing or unexpected '+k.decode())
@@ -396,6 +398,9 @@ def audit(data, board, build, *, wake=None):
                   all(t['eligible']==0 for t in out['old_turn']['tx'])), 'passive opportunity on G')
     if phase:
         out['fifo_phase'] = fifo_phase(data,out,t['retained_rx_chain']['rows'])
+    if rejoined:
+        import turn_gap
+        out['rejoin'] = turn_gap.rejoin(data,out['turn_gap'])
     if gap:
         import rx_cross
         out['rx_cross'] = rx_cross.audit(data,out,build['pcm_host_stage_version'],

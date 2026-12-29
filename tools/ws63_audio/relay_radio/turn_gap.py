@@ -62,3 +62,19 @@ def audit(data, report, trace, role, native_deltas):
     return dict(version=1,role=role,streams=gaps,considered_bounds=[low,high],full_acceptance=False,
                 scope='G post-PUBLIC gap fits count checks. Published means local submission. '
                       'The independent passive update remains part of the original TURN accounting.')
+
+
+def rejoin(data, checked):
+    """A subset of the existing post-PUBLIC admission, never an extra transmission."""
+    items = rows(data,b'TURN_REJOIN',b'parent slot stream fit bound published expired other',2)
+    check(len(re.findall(rb'^\[AUDIOPCM\] TURN_REJOIN [a-z_0-9= ]{1,256}\r?\n(?=\[AUDIOPCM\] GAP_BARRIER )',
+                         data,re.M))==2,'missing or crossed rejoin record')
+    for i,(sub,gap) in enumerate(zip(items,checked['streams'],strict=True)):
+        check(all(sub[k]==gap[k] for k in ('parent','slot','stream')) and
+              all(sub[k]<=gap[k] for k in COUNTS), 'rejoin identity or counts')
+        # A failed claim also consumes a fit. Validate both subsets.
+        check(sub['bound']==sum(sub[k] for k in RESULTS) and
+              0<=sub['fit']-sub['bound']<=gap['fit']-gap['bound'], 'rejoin outcome')
+        check(not sub['fit'] or (checked['role']==0 and i==0),'rejoin outside active G update stream')
+    return dict(streams=items,full_acceptance=False,
+                scope='Only local GAP checks after the normal phase updates. Included in TURN_GAP.')

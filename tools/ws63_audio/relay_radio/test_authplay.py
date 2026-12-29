@@ -85,6 +85,17 @@ class Tests(unittest.TestCase):
         for k,h in q.RXGAP.items():
             m['files']['source/'+k]={'sha256':h}
         self.assertEqual(q.split_family(m),'rxgap')
+        m['repository']['base_commit']=q.REJOIN_COMMIT
+        with self.assertRaises(ValueError):
+            q.split_family(m)
+        for k,h in q.REJOIN.items():
+            m['files']['source/'+k]={'sha256':h}
+        self.assertEqual(q.split_family(m),'rejoin')
+        with self.assertRaisesRegex(ValueError,'missing or unexpected TURN_REJOIN'):
+            rx.audit(self.raw,self.board,m)
+        m['repository']['base_commit']=q.RXGAP_COMMIT
+        for k,h in q.RXGAP.items():
+            m['files']['source/'+k]={'sha256':h}
         for tag in (b'',b'TURN_GAP',b'RX_CROSS'):
             with self.assertRaisesRegex(ValueError,'missing or unexpected (TURN_GAP|RX_CROSS)'):
                 rx.audit(self.raw+tag,self.board,m)

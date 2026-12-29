@@ -140,13 +140,25 @@ RXGAP = {**OLDTURN,
 }
 
 
+REJOIN_COMMIT = '181ba0291384eca61781563796b22ce27ac523be'
+REJOIN = {**RXGAP,
+    'app/audio_service_session.c': 'c02702ff40adca0551276bf33fce169922da5b20895373e34722eca97b0d800a',
+    'platform/ws63_service_channel.c': '940b023eebcc89f50c9a6f473b6690e8f06f1fa0df79695f1509741179b06722',
+    'platform/ws63_service_timing.c': 'c1b5751b546cc9ee52750eb1f95bd0532a5054a26060d71ce79b2ef5fe5d4ff8',
+    'platform/ws63_service_update.c': '79d8525eb34f7f9b178c38a751516e6debac9362f7158bd28d261f95dbb07f0e',
+    'platform/ws63_service_update.h': '592ba794f0705694731481047b35f0d749270b8dc7a61016e48e5ab004f90e20',
+    'platform/ws63_turn_trace.h': 'edc6f1b20b373e164e33877cedcb1eed808e447a96632e3598694cc2ef243b14',
+}
+
+
 def strict_arms():
     return {'advance':(ADVANCE_COMMIT,'20261229','advance',ADVANCE),
             'authplay':(AUTHPLAY_COMMIT,'20261229','authplay',AUTHPLAY),
             'tailplay':(TAILPLAY_COMMIT,'20261229','tailplay',TAILPLAY),
             'fastpoll':(FASTPOLL_COMMIT,'20261229','tailplay',FASTPOLL),
             'oldturn':(OLDTURN_COMMIT,'20261229','tailplay',OLDTURN),
-            'rxgap':(RXGAP_COMMIT,'20261229','tailplay',RXGAP)}
+            'rxgap':(RXGAP_COMMIT,'20261229','tailplay',RXGAP),
+            'rejoin':(REJOIN_COMMIT,'20261229','tailplay',REJOIN)}
 
 
 SPLIT_PINS = {'balance':BALANCE,**{name:v[3] for name,v in strict_arms().items()}}
@@ -162,7 +174,7 @@ def arm_for_commit(commit):
         return None
     name = found[0]
     _,day,layout,pins = arms[name]
-    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay'}.get(name,'authplay')
+    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay'}.get(name,'authplay')
     required = {'advance':ADVANCE,'authplay':AUTHPLAY,'tailplay':TAILPLAY}[expected]
     if name == 'fastpoll':
         required = FASTPOLL
@@ -170,6 +182,8 @@ def arm_for_commit(commit):
         required = OLDTURN
     if name == 'rxgap':
         required = RXGAP
+    if name == 'rejoin':
+        required = REJOIN
     check(len(found) == 1 and name not in ('turn','duplex','balance')
           and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name)
           and re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9]{8}',day)
