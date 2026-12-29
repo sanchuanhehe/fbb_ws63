@@ -167,7 +167,71 @@ def _snapshot(c,sn,pin,folder,receipt,*,record=False):
     if record:c.save(folder/'quiet.json',dict(serial=sn,quiet=True,live_image=True,sha256=sha(q.read(folder/'snapshot.json'))))
     return q._quiet(sn,pin,folder,receipt)
 
-def _archived_terminal(c,index):
+# Only the prior reviewed pair operator may be replayed here. In particular,
+# this is never a fallback from a failed pair() and never runs the campaign.
+RESERVE_OPERATOR='51fca2328f1eec1a2fa49dbb942e8073e954cac1a24eb33ae45f0b45000bc263'
+PREHOST='retired-before-PCM'
+def _prehost_rows(data,role,observe):
+    """No media, no LLCP ownership. T may have briefly entered CONNECTED."""
+    x=observe(data)
+    conditions=x['checks']
+    if role==0:
+        need(x['local_cleanup_observation_pass'],'G did not retire before connection')
+    else:
+        need(role==1 and all(conditions[k] for k in ('notification_quiet','prewatch_quiet','tm_quiet',
+             'hci_quiet','command_quiet','timer_quiet','no_pcm_or_auth','failure_preserved_before_retire','no_exception')),'T obligations outstanding')
+    conn=(b'65535',b'0')[role]
+    failure=b'[AUDIOCTRL] FAIL where=prehost_parent_down code=0xfffffffd stage='+str(4+role).encode()
+    down=b'[AUDIOCTRL] CONNECTION id='+conn+b' state=2 reason='+(b'0',b'28')[role]+b' irq=0'
+    done=b'[AUDIOCTRL] PARTIAL_CONTROL_RETIRED generation=1 conn='+conn+b' acquired=0 pcm_attached=0 irq=0'
+    lines=data.splitlines()
+    need(data.endswith(b'\n') and data.count(b'[AUDIOCTRL] CONNECTION ')==1+role and
+         data.count(b'[AUDIOCTRL] FAIL ')==lines.count(failure)==lines.count(down)==lines.count(done)==1 and
+         max(lines.index(down),lines.index(failure))<lines.index(done) and
+         not any(k in data for k in (b'Exception',b'PANIC',b'SP error!',b'FAIL_CLEANUP',b'LLCP_BEGIN',
+                b'SERVICE_CHANNEL_',b'[AUDIOPCM] END ',b'PCM_CONFIG_',b'RECOVERY_',b'[AUDIOCTRL] END ')),
+         'not a prehost disconnect with independent local retirement')
+    if role:
+        up=b'[AUDIOCTRL] CONNECTION id=0 state=1 reason=0 irq=0'
+        need(lines.count(up)==1 and lines.index(up)<lines.index(down),'T connection sequence')
+    need(data.count(b'[AUDIOCTRL] SECURITY_HCI_RETIRED version=2 generation=1 classes=4 command_pending=0 '
+                    b'timer_pending=0 command_faults=0 timer_faults=0 scope=boot-security-classes-not-controller-fence irq=0')==1 and
+         not any(x in data.split(done)[1] for x in (b'[AUDIO',b'boot.',b'[acore] sle ')),'controller still active')
+    return dict(scope=PREHOST,stage=role+4,acquired=0,pcm_attached=0,retired_control=True,media_pass=False)
+
+def _prehost_terminal(c):
+    """A recorded early failure is eligible for resource readback only."""
+    q=c.q
+    c._inventory(q.TRIAL,c.LIVE)
+    if str(c.TOOLS) not in sys.path:sys.path.insert(0,str(c.TOOLS))
+    from prehost_failure_evidence import observe,parent_entry_prefix
+    from secure_pcm_evidence import campaign_boot_epoch
+    meta=q.TRIAL/'campaign.json'
+    m=q.load(meta)
+    result=q.load(q.TRIAL/'control-result.json')
+    need(m['termination_reason']=='observation_deadline' and 'error' not in m and
+         m['full_window_requested'] is True and m['requested_seconds_after_resets']==60 and
+         m['observed_seconds_after_resets']>=60 and m['periodic_body_capture_version']==1 and
+         m['periodic_body_fault_capture_version']==0 and 'fault_injection' not in m and
+         m['reset_boundary_version']==1 and c._compact(m['reset_commands'])==c.RESET and
+         [e['serial'] for e in m['reset_events']]==[c.T,c.G] and c._compact(m['expected_boards'])==c.EXPECTED and
+         c._compact(m['periodic_observer_tools'])==c.LIVE and q.load(q.TRIAL/'timeline.json')==[] and
+         q.load(q.TRIAL/'devices.json')==q.load(q.ROOT/'tools/iso_probe/devices.json') and
+         result['periodic_chain_observed'] is result['periodic_restart_lifecycle_observed'] is
+         result['full_acceptance'] is result['pass'] is False,'wrong prehost campaign')
+    a,b=m['reset_events']
+    need(0<=a['started_s']<a['finished_s']<=b['started_s']<b['finished_s'],'reset chronology')
+    terminal={}
+    for i,sn in enumerate(c.PAIR):
+        uart=q.TRIAL/(sn+'.uart.bin')
+        data,epoch=campaign_boot_epoch(uart,meta,i)
+        board=result['boards'][sn]
+        need(epoch['has_failure_or_exception'] and epoch['reset_offset']==0 and
+             parent_entry_prefix(data)['complete'] and board['observation_pass'] is False and board['selection']==epoch,'unbound prehost boot')
+        terminal[sn]=dict(epoch,**_prehost_rows(data,i,observe))
+    return terminal
+
+def _archived_terminal(c,index,prehost=False):
     # Old review helpers remain pinned to the archived observer suite. Never mix
     # current policies into an earlier wire or evidence schema.
     q=c.q
@@ -182,7 +246,7 @@ def _archived_terminal(c,index):
         q.HERE=q.TRIAL/'relay_idle'
         c.TOOLS=q.TRIAL
         c.r.POLICIES={name:inventory[name+'.py'] for name in c.r.POLICIES}
-        return c._terminal(q.TRIAL)
+        return _prehost_terminal(c) if prehost else c._terminal(q.TRIAL)
     finally:
         sys.path[:]=original
         for k in keys:sys.modules.pop(k,None)
@@ -209,7 +273,11 @@ def _prior(p):
     need(event['argv']==request['plan']['command']==c._argv(),'prior command')
     for name in ('campaign.json','timeline.json','devices.json',*(s+'.uart.bin' for s in c.PAIR)):
         _get(q,trace,q.TRIAL/name)
-    need(_archived_terminal(c,trace)==terminal,'prior normal terminal')
+    prehost=final.get('prehost') is True
+    if prehost:
+        need(event['exit']==1 and final['full_acceptance'] is False,'prehost is a failure')
+        for sn in c.PAIR:_get(q,trace,q.TRIAL/(sn+'.reset.log'))
+    need(_archived_terminal(c,trace,prehost)==terminal,'prior terminal')
     previous={}
     for sn in c.PAIR:
         pin=pins[sn]
@@ -546,41 +614,81 @@ def pair(profile,reviewed,*,isolated):
             need(sha(short['history'])==request['binding'][sn]['history'],'unexpected boot')
         code=c._window(request,state)
         terminal=c._terminal(q.TRIAL)
-        c.save(q.S/'terminal.json',terminal)
+        return _readback(c,spec,state,request,terminal,rows,code)
+
+def _readback(c,spec,state,request,terminal,rows,code,*,prehost=False):
+    q=c.q
+    c.save(q.S/'terminal.json',terminal)
+    c.m._drivers()
+    state(c.G)
+    resources=q.snap.capture_pair_resources(rows,q.S/'exit',**c.r.FLAGS)
+    state(c.T)
+    need(resources['completed'] and resources['CPU_resumed'] and resources['resources_quiet'],'nonquiet')
+    (q.S/'post').mkdir(mode=0o700)
+    snapshots={}
+    for sn in c.PAIR:
+        pin=spec['boards'][sn]
+        folder=q.S/'exit'/sn
+        snapshots[sn]=_snapshot(c,sn,pin,folder,c.g._flash(sn)/'metadata.json',record=True)
+        c.WALL=tuple(pin['wall'])
+        post=c._short(sn,'post',state)
+        snap=q.load(folder/'snapshot.json')
+        v=snap['values']
+        row=dict(uart_sha=terminal[sn]['uart_sha256'],snapshot=snapshots[sn],quiet=snap['quiet'],
+                 history=int.from_bytes(post['history'],'little'),range=list(c.WALL),elf=snap['ELF_sha256'],
+                 credits=v['frozen_credits'],retired_used=v['retired_used'],retired_dropped=v['retired_dropped'],
+                 workers_balanced=not v['worker_pending'] and not v['worker_faults'] and
+                     v['worker_allocated']==v['worker_freed']==v['worker_deleted']+v['worker_already_gone'],
+                 source_quiet=all(snap['source_'+k]['quiet'] for k in ('slot','account','relay','timer')))
+        try:row['observation']=c._wall().decode(post['first'],post['repeat'])
+        except ValueError as error:row['read_issue']=str(error)
+        c.save(q.S/'post'/sn/'result.json',row)
+    result=q.TRIAL/'control-result.json'
+    final=dict(reviewed=c.digest(request),exit=code,owners=state(c.T),complete=True,quiet=True,
+               result=sha(q.read(result)) if result.is_file() else None,snapshots=snapshots,
+               terminal=c.digest(terminal),full_acceptance=False)
+    if prehost:final['prehost']=True
+    c.save(q.S/'final.json',final)
+    return final
+
+def _prior_spec(profile):
+    """Reconstruct already consumed operations only. Never passed to an installer."""
+    c,spec=_prepare_inputs(profile)
+    saved=c.q.load(c.q.M/'plan.json')
+    need(saved['operator'] in (SOURCE,RESERVE_OPERATOR),'unsupported prior operator')
+    spec['operator']=saved['operator']
+    need(spec==saved,'consumed plan mismatch')
+    return c,spec
+
+def prehost_readback(profile,reviewed,*,isolated=False):
+    """Default verifies the failed window offline. Explicit isolation permits
+    only the usual exit snapshots, no reset, transfer, or control transaction."""
+    c,spec=_prior_spec(profile)
+    q=c.q
+    need(digest(spec)==reviewed,'wrong consumed plan')
+    request=_handoff(c,spec)
+    intent=q.load(q.S/'paired-intent.json')
+    run=q.load(q.S/'campaign-process.json')
+    need(intent['site']==c.SITE and request==intent['request'] and
+         c.digest(request)==intent['reviewed']==q.load(q.S/'used')['plan'] and
+         run['argv']==c._argv() and run['exit']==1 and
+         q.load(q.S/'campaign-pid.json')=={k:run[k] for k in ('argv','start_ns','pid')},'failed run identity')
+    terminal=_prehost_terminal(c)
+    if isolated is False:return terminal
+    need(isolated is True and SELF==F/'relay_idle/handoff.py' and SELF.resolve()==SELF and
+         sha(q.read(SELF))==SOURCE,'live exit location and isolation')
+    with c.m._lock() as fd:
         c.m._drivers()
-        state(c.G)
-        resources=q.snap.capture_pair_resources(rows,q.S/'exit',**c.r.FLAGS)
-        state(c.T)
-        need(resources['completed'] and resources['CPU_resumed'] and resources['resources_quiet'],'nonquiet')
-        (q.S/'post').mkdir(mode=0o700)
-        snapshots={}
-        for sn in c.PAIR:
-            pin=spec['boards'][sn]
-            folder=q.S/'exit'/sn
-            snapshots[sn]=_snapshot(c,sn,pin,folder,c.g._flash(sn)/'metadata.json',record=True)
-            c.WALL=tuple(pin['wall'])
-            post=c._short(sn,'post',state)
-            snap=q.load(folder/'snapshot.json')
-            v=snap['values']
-            row=dict(uart_sha=terminal[sn]['uart_sha256'],snapshot=snapshots[sn],quiet=snap['quiet'],
-                     history=int.from_bytes(post['history'],'little'),range=list(c.WALL),elf=snap['ELF_sha256'],
-                     credits=v['frozen_credits'],retired_used=v['retired_used'],retired_dropped=v['retired_dropped'],
-                     workers_balanced=not v['worker_pending'] and not v['worker_faults'] and
-                         v['worker_allocated']==v['worker_freed']==v['worker_deleted']+v['worker_already_gone'],
-                     source_quiet=all(snap['source_'+k]['quiet'] for k in ('slot','account','relay','timer')))
-            try:row['observation']=c._wall().decode(post['first'],post['repeat'])
-            except ValueError as error:row['read_issue']=str(error)
-            c.save(q.S/'post'/sn/'result.json',row)
-        result=q.TRIAL/'control-result.json'
-        final=dict(reviewed=c.digest(request),exit=code,owners=state(c.T),complete=True,quiet=True,
-                   result=sha(q.read(result)) if result.is_file() else None,snapshots=snapshots,
-                   terminal=c.digest(terminal),full_acceptance=False)
-        c.save(q.S/'final.json',final)
-        return final
+        state=c.m._state(fd)
+        for sn in c.PAIR:c._live(request['origin']+c.TTL,run['end_ns'],state(sn)['stamp'])
+        need(terminal==_prehost_terminal(c) and not any((q.S/name).exists() for name in
+             ('final.json','terminal.json','exit','post')),'changed run or consumed exit')
+        rows=[dict(serial=sn,build=c.N[sn],flash_record=c.g._flash(sn)/'metadata.json') for sn in c.PAIR]
+        return _readback(c,spec,state,request,terminal,rows,1,prehost=True)
 
 def review(profile):
     """Offline recheck. No transfer, snapshot, media approval or retries."""
-    c,spec=_prepare_inputs(profile)
+    c,spec=_prior_spec(profile)
     q=c.q
     request=_handoff(c,spec)
     intent=q.load(q.S/'paired-intent.json')
@@ -592,9 +700,13 @@ def review(profile):
          and launched['argv']==c._argv() and launched['exit']==final['exit'] in (0,1)
          and final['complete'] is final['quiet'] is True and final['result']==sha(q.read(q.TRIAL/'control-result.json')),
          'campaign identity')
-    epochs=c._terminal(q.TRIAL)
+    prehost=final.get('prehost') is True
+    epochs=_prehost_terminal(c) if prehost else c._terminal(q.TRIAL)
     need(epochs==q.load(q.S/'terminal.json') and c.digest(epochs)==final['terminal'],'terminal drift')
     for sn in c.PAIR:
         need(_snapshot(c,sn,spec['boards'][sn],q.S/'exit'/sn,c.g._flash(sn)/'metadata.json')==final['snapshots'][sn],
              'retirement changed')
+    if prehost:
+        need(launched['exit']==1 and final['full_acceptance'] is False,'media never started')
+        return dict(scope=PREHOST,control_failed=True,pcm_started=False,terminal=epochs,full_acceptance=False)
     return c._projection()

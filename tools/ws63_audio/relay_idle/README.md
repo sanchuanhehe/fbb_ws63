@@ -253,3 +253,15 @@ profile 中 `prior` 为上轮 window、trial、g、tools、expected 和两个 SH
 2. `h.install(p,proof,sn,isolated=True)` 每次只处理 sn，先 G 后 T。会 nRESET、写该板应用、监听孤板 84 秒、全区读回及短暂停核核对退场并恢复运行。另一板须保持静止。应用缩小时另外读回未改页。
 3. `h.pair(p,proof,isolated=True)` 复核两端静止和启动历史，先 T 后 G 各 nRESET 一次。留取双板 60 秒记录。完整终态后短暂停核采样资源并恢复 CPU。每轮各阶段一次，沿用前像起一小时有效期。异常原地保留，不能清空标志重试。
 4. `h.review(p)` 仅离线回放。window/board 留恢复包、烧录、AP1 和静止回执，trial 留 UART 和原判据。分别封存 SHA256SUMS。清退完整和媒体失败可以同时成立。
+
+### PREHOST 故障后的资源读回
+
+双端已耗用的 60 秒记录若出现 G 未进入 CONNECTED、T 已 CONNECTED 后
+reason 28 断开，保留原 `pair` 失败以及 `control-result.json`。仅在同一
+小时维护窗仍有效、两端原始 UART 各自证明唯一失败代、无服务绑定、无 PCM、
+控制及 HCI 资源已退且没有后续活动时，才使用
+`h.prehost_readback(p,proof)` 离线核查。仍需现场隔离与同一原装应用。
+显式 `isolated=True` 只运行原有末端资源采样和历史读取，各板短暂停核后立即恢复，
+不重启、不刷写、不再发起连接。依赖同上。退场回执带 `prehost=true`，
+`h.review(p)` 及下一次前像核对都会重验原失败和快照。该标记不证明正常
+RELEASE、控制器持续静止或媒体成功，不能用于有其他未决资源的故障。

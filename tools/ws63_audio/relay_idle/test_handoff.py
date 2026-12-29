@@ -40,6 +40,24 @@ def predecessor():
                 trial_sha='d8f4ceeea813c978b7bd9862acba46fae0fdc86558e260f42722db19d193f18b')
 
 class Host(unittest.TestCase):
+    def test_prehost_exit_is_not_media_or_general_failure_admission(self):
+        trial=h.A/'control-relay-reserve-g301-20261229-r1'
+        if not trial.is_dir():self.skipTest('requires the recorded failed pair')
+        sys.path.insert(0,str(h.F))
+        from prehost_failure_evidence import observe
+        from secure_pcm_evidence import campaign_boot_epoch,campaign_child_epoch
+        for i,sn in enumerate(h.PAIR):
+            args=(trial/(sn+'.uart.bin'),trial/'campaign.json',i)
+            data,_=campaign_boot_epoch(*args)
+            self.assertRaises(ValueError,campaign_child_epoch,*args)
+            self.assertIs(h._prehost_rows(data,i,observe)['media_pass'],False)
+            self.assertRaises(ValueError,h._prehost_rows,data,1-i,observe)
+            for bad in (data.replace(b'acquired=0 pcm_attached',b'acquired=1 pcm_attached'),
+                        data.replace(b'command_pending=0',b'command_pending=1'),
+                        data.replace(b'pending=0',b'pending=1'),
+                        data+b'[AUDIOCTRL] UPDATE\n',data+b'PANIC\n',data[:-1]):
+                self.assertRaises(ValueError,h._prehost_rows,bad,i,observe)
+
     def test_installed_receipt_belongs_only_to_current_window(self):
         prior=predecessor()
         with tempfile.TemporaryDirectory() as root,patch.object(h,'A',Path(root)):
