@@ -2,7 +2,7 @@
 from bisect import bisect_right
 import re
 
-from queue_slack import PRODUCERS, UINT, BALANCE, balance
+from queue_slack import PRODUCERS, UINT, SPLIT_PINS, split_family
 
 # Source in the pinned build manifest distinguishes missing output from legacy.
 PRODUCER = '532394db35368959c0f3e74424906eda10ce8e6605862d442d86ea0d33cabda2'
@@ -149,13 +149,14 @@ def checkpoints(data, timing, last, totals, streams):
                 records=marks, after_llcp=a, reserved_rx=held, entry=e)
 
 
-def sink_split(data, formal, report):
-    """D2a only. Reuse the full TURN verifier even when the lifecycle reader returns early."""
+def sink_split(data, formal, report, *, phase=False):
+    """Reuse the full TURN verifier even when the lifecycle reader returns early."""
     from turn_counts import turn
     fields = b'parent slot stream turn_due:2 held_due:2 rx_due:3 no_hint:3 early_play dispatch delivered late'
     split = rows(data,b'SINK_SPLIT',fields,2)
-    order = re.findall(rb'^\[AUDIOPCM\] (TX_TURN|SINK_SPLIT|QUEUE_SLACK|RX_FIFO_WAIT) ',data,re.M)
-    check(order == b'TX_TURN SINK_SPLIT QUEUE_SLACK SINK_SPLIT QUEUE_SLACK RX_FIFO_WAIT RX_FIFO_WAIT'.split(),
+    order = re.findall(rb'^\[AUDIOPCM\] (TX_TURN|SINK_SPLIT|QUEUE_SLACK|RX_FIFO_WAIT|RX_FIFO_PHASE) ',data,re.M)
+    fifo = [b'RX_FIFO_WAIT'] + ([b'RX_FIFO_PHASE']*2 if phase else [])
+    check(order == [b'TX_TURN']+[b'SINK_SPLIT',b'QUEUE_SLACK']*2+fifo*2,
           'misplaced SINK_SPLIT')
     times = formal['timing']['records']
     windows = []
@@ -192,17 +193,66 @@ def sink_split(data, formal, report):
         'Early consumption can precede another decision. Delivered and late count calls, may overlap.')
 
 
+def fifo_phase(data, report, chain):
+    """D2b. ACTIVE phases only. Each copy of all and adjacent names the whole START."""
+    fields = b'parent slot stream epoch cross n:6 late:6 all:3 adjacent:3'
+    counts = rows(data,b'RX_FIFO_PHASE',fields,4)
+    streams = []
+    for i,s in enumerate(report['streams']):
+        pair = counts[2*i:2*i+2]
+        a,b = pair
+        check(a['all'] == b['all'] and a['adjacent'] == b['adjacent'], 'different phase copies')
+        nonactive = s['push_late'] - sum(sum(r['late']) for r in pair)
+        check(sum(a['all']) == s['push_late'] and s['push_late']+s['push_accepted'] <= s['n'] and
+              0 <= nonactive <= s['queued_or_write']+s['unknown'], 'phase late population')
+        for j,r in enumerate(pair):
+            check(r['cross'] == j and all(r[k] == s[k] for k in ('parent','slot','stream','epoch')) and
+                  sum(r['n']) == s['active'][j] and all(x <= y for x,y in zip(r['late'],r['n'])),
+                  'phase slot, route or marker')
+        # R1 saves late pushes only. Never allocate missing marker or deadline samples.
+        left = [r['late'].copy() for r in pair]
+        taken = a['all'].copy()
+        outside = nonactive
+        samples = (c for c in chain if c['record']['generation'] == s['stream'])
+        for w,c in zip(s['notices'],samples,strict=True):
+            if w['route_class'] in ('same','cross'):
+                k = {0:0,22:1,9:2,13:3,5:4}.get(w['notify_stage'],5)
+                left[w['route_class']=='cross'][k] -= 1
+            else:
+                outside -= 1
+            r = c['record']
+            # An existing held SDU can have a due time without a fresh projection.
+            missing = not r['projected_us'] or not c['target_us']
+            taken[2 if missing else int(r['dequeued_us'] < c['target_us'])] -= 1
+        check(min(left[0]+left[1]+taken+[outside]) >= 0, 'saved late pushes exceed phase bins')
+        # Adjacent can enter PLAY or READY. It cannot be play_due or a missing target.
+        split = report['sink_split']['streams'][i]
+        edges = report['lifetime']['records'][3*i:3*i+3]
+        upper = [p['play']-d-h+p['ready'] for p,d,h in zip(edges,split['rx_due'],split['no_hint'],strict=True)]
+        check(all(x <= y and (not x or s['push_accepted']) for x,y in zip(a['adjacent'],upper)),
+              'adjacent outside checkpoint opportunities')
+        streams.append(dict(parent=a['parent'],slot=i,stream=a['stream'],epoch=a['epoch'],all=a['all'],
+            adjacent=a['adjacent'],late_outside_active=nonactive,
+            routes=[dict(cross=r['cross'],n=r['n'],late=r['late']) for r in pair]))
+    return dict(version=1,streams=streams,markers=['missing','periodic','public','flush','root_rx','other'],
+                late_order=['at_take','after_take','no_target'],
+                scope='All late admissions by START. ACTIVE by same or next post and token. '
+                      'Adjacent counts hints per checkpoint, not distinct SDUs or accepted pushes.')
+
+
 def audit(data, board, build, *, wake=None):
     """After pair_delivery.load. None for uninstrumented boots, never a quality verdict."""
     # source_contract checks the whole publisher tuple first. TURN reuses
     # WINDOW's channel. Do not mistake missing rows on a new build for legacy.
     channel = build['files']['source/platform/ws63_service_channel.c']['sha256']
-    selected = balance(build)
-    check(selected == (b'SINK_SPLIT' in data), 'missing or unexpected SINK_SPLIT')
-    if selected:
-        check(all(build['files'].get('source/'+k,{}).get('sha256') == h for k,h in BALANCE.items()),
-              'mixed BALANCE manifest')
-    if channel != PRODUCER and not selected:
+    family = split_family(build)
+    phase = family == 'advance'
+    check(phase == (b'RX_FIFO_PHASE' in data), 'missing or unexpected RX_FIFO_PHASE')
+    check(bool(family) == (b'SINK_SPLIT' in data), 'missing or unexpected SINK_SPLIT')
+    if family:
+        check(all(build['files'].get('source/'+k,{}).get('sha256') == h for k,h in SPLIT_PINS[family].items()),
+              'mixed '+family.upper()+' manifest')
+    if channel != PRODUCER and not family:
         check(build['pcm_source_slack_version'] == 2 or
               (build['pcm_source_slack_version'] == 3 and channel in {p[0] for p in PRODUCERS}),
               'unreviewed channel')
@@ -251,6 +301,8 @@ def audit(data, board, build, *, wake=None):
                       'Notices are saved late admissions only. Last Host marker, not a cause. '
                       'Checkpoints are lifetime owner calls, not delivered SDUs.',
                 full_acceptance=False)
-    if selected:
-        out['sink_split'] = sink_split(data,board['formal'],out)
+    if family:
+        out['sink_split'] = sink_split(data,board['formal'],out,phase=phase)
+    if phase:
+        out['fifo_phase'] = fifo_phase(data,out,t['retained_rx_chain']['rows'])
     return out

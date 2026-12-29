@@ -181,9 +181,11 @@ def local(raw,b,build):
 
 def supplement(name,seal,g,pin_g,pin_t,board_seal,*,source='928d2c879a2477ad0777efd71358471ee72b0295'):
     need(re.fullmatch('[0-9a-f]{40}',source),'full source commit required')
-    profile=re.fullmatch(r'control-relay-(turn|duplex|balance)-g(301|305)-([0-9]{8})-r1',name)
+    profile=re.fullmatch(r'control-relay-(turn|duplex|balance|advance)-g(301|305)-([0-9]{8})-r1',name)
     need(profile and g[-3:]==profile[2], 'wrong role or trace')
     family=profile[1]
+    if family=='advance':
+        need(profile[3]=='20261229' and source==pair.queue_slack.ADVANCE_COMMIT, 'wrong ADVANCE identity')
     base=name[8:-3]
     need(g in SERIAL and name=='control-'+base+'-r1','wrong TURN campaign')
     read=sealed(pair.A/name,seal);board=sealed(pair.A/base,board_seal)
@@ -228,7 +230,7 @@ def supplement(name,seal,g,pin_g,pin_t,board_seal,*,source='928d2c879a2477ad0777
         need(parse(term)[s]=={k:v for k,v in sel.items() if k!='has_failure_or_exception'} and
              final['snapshots'][s]==sha256(board('board/exit/'+s+'/snapshot.json')).hexdigest() and
              resources['boards'][s]['quiet'] and resources['boards'][s]['resumed'],'crossed snapshot')
-        pins_by_family={'turn':EXTRA,'duplex':DUPLEX,'balance':pair.queue_slack.BALANCE}
+        pins_by_family={'turn':EXTRA,'duplex':DUPLEX,**pair.queue_slack.SPLIT_PINS}
         for path,h in pins_by_family[family].items():pair.pinned(root/'source'/path,h)
         verify=parse(board('board/new/'+s+'/verify.json'))
         need(verify['app']==expected[s]['image_sha256'] and verify['signed'] and verify['all_bytes'] and
@@ -236,7 +238,7 @@ def supplement(name,seal,g,pin_g,pin_t,board_seal,*,source='928d2c879a2477ad0777
              'unbound installed image or solo UART')
         info[s]=local(logs[s],b,m)
         ingress_report=ingress.audit(logs[s],b,m)
-        if family in ('duplex','balance'):
+        if family!='turn':
             need(ingress_report is not None,'missing FIFO counters')
             info[s]['ingress']=ingress_report
     for s,t in (SERIAL,SERIAL[::-1]):
@@ -249,7 +251,7 @@ def supplement(name,seal,g,pin_g,pin_t,board_seal,*,source='928d2c879a2477ad0777
         for key in ('stale','returned','return_over_target','dispatches','native_minus_push'):
             direction['totals'][key]=sum(w[key] for w in direction['windows'])
         info[s]['turn']=turn(logs[s],info[s]['native']['generation'],direction['windows'],
-                             require_edges=family in ('duplex','balance'))
+                             require_edges=family!='turn')
     missing=[s for s,b in info.items() if b['turn']['by_START'] is None]
     return dict(result,status='pending TURN ticket' if missing else 'supplement only',turn_unresolved=missing,
                 boards=info,directions=directions,

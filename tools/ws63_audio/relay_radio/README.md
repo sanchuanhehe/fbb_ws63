@@ -109,3 +109,19 @@ turn_due、held_due 分别是对应 TURN_EDGE 的 sink、held 子集，rx_due �
 互斥且均属于对应 RX_CHECKPOINT 的 play。early_play 只计公开轮询前实际消费，
 之后仍可复查并记录决策。dispatch 计公开轮询后持有帧已到期的调用，delivered、late
 分别计调用中相应计数有变化的次数，一次调用可同时出现两者。保留原生命周期与交付判定。
+
+### ADVANCE 的 RX_FIFO_PHASE
+
+只读，复用上述 turn_counts.py 七个参数、同次维护摘要、两端 manifest 和
+control-relay-advance-g{305,301}-20261229-r1。固件源码提交
+`3360cbf513fb8e43640d72977cf50a86987758b8`，独立校验本组 17 个源码位置。
+历史 BALANCE 与 DUPLEX 沿用原记录。主机回归用
+`python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio`，其中
+test_advance 以已封存的 BALANCE G305 记录合成边界输入，不生成硬件通过结果。
+
+每个 START 有两行，cross 0 和 1 分别表示 ACTIVE 的同一和紧邻 Host
+post/token。n 和 late 依次按缺失、PERIODIC、PUBLIC、FLUSH、ROOT_RX 和
+其他入队阶段分组。all 是整段准入迟到中取队已迟、取队后越限、无目标三项。
+adjacent 是三个真实检查点使用相邻组提示的次数。两个字段在两行相同，只读
+一次。输出见每板 ingress.fifo_phase.streams。未激活的路由及缺证据独立
+保留，禁止相加检查次数当作成功交付，不能推定某阶段占用的 CPU 时间。

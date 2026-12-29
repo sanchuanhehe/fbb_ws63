@@ -66,7 +66,30 @@ BALANCE = {
     'platform/ws63_turn_trace.h': '2891a66fcf9f9065d58cddc3a240dce61442875269a5c0f756d71d9674a211fe',
 }
 PUBLISHERS = ('platform/ws63_service_channel.c','app/audio_service_session.c','core/audio_iob_collect.c')
-TIMED_PRODUCERS[tuple(BALANCE[p] for p in PUBLISHERS)] = BALANCE['platform/ws63_service_timing.c']
+# D2b only. Bind to the frozen source and both manifests before replay.
+ADVANCE_COMMIT = '3360cbf513fb8e43640d72977cf50a86987758b8'
+ADVANCE = {**BALANCE,
+    'app/audio_service_session.c': '19503bf2dc24efef743dced0e1b00a913af0474ddfb012ab0c4d7d48661a999d',
+    'core/audio_iob_collect.c': 'df47676682b767944747aa48b8282ea70188d181fe1d470777c625b986fcf78e',
+    'core/audio_periodic.c': 'bc634f1be552230ab0a6ab4468d76fc30ca91b2195731f90c150208e5beaaabb',
+    'core/audio_pcm.c': '5aa7f97552304beead3821a77a081462ddbf97ded7337914f2ad6a46e30163c3',
+    'platform/ws63_service_channel.c': '64a35256a434d38d39d9e8cf7f29d713d84e0cdb13d188992646700214eab09b',
+    'platform/ws63_service_channel.h': '9ac0c82577254be007ae629d97ab14c78747c7791e0f5688c9042542b0e444f2',
+}
+SPLIT_PINS = {'balance':BALANCE,'advance':ADVANCE}
+TIMED_PRODUCERS.update({tuple(pins[p] for p in PUBLISHERS):pins['platform/ws63_service_timing.c']
+                        for pins in SPLIT_PINS.values()})
+
+
+def split_family(build):
+    channel = build['files'].get('source/'+PUBLISHERS[0],{}).get('sha256')
+    check(channel, 'missing channel identity')
+    if channel == ADVANCE[PUBLISHERS[0]]:
+        check(re.fullmatch('[0-9a-f]{40}',ADVANCE_COMMIT) and
+              build.get('repository',{}).get('base_commit') == ADVANCE_COMMIT and
+              all(re.fullmatch('[0-9a-f]{64}',h) for h in ADVANCE.values()), 'unbound ADVANCE')
+        return 'advance'
+    return 'balance' if balance(build) else None
 
 
 def balance(build):
