@@ -3930,3 +3930,29 @@ PYTHONPATH=tools/ws63_audio/relay_idle python3 -B -c 'import json,campaign,recei
 先 23121305 G / 23121301 T，再 23121301 G / 23121305 T，每种一次，各 60 s 观察，正常两次 START，每段名义 300 帧、3 s，实测源时长用生成时刻。固定 IDLE 的 FT2、Polar、4 MHz、安全、收发时隙、收集与交付截止、接收缓存、credit、STOP 及所有正式验收器。不采 IQ、不操作 309 或方格。每次处理前审查上轮完整退出和新前像，准入异常、写入或回读不一致、设备被占用、超时、未清退均停在该步，零自动重试。质量失败保留并只在完整退出后继续固定对照。分别保存 relay-reserve-g{305,301}-20261229 和 control-relay-reserve-g{305,301}-20261229-r1。比较实际尝试过期、产帧和缺网格、装载退休、入队余量、逐向正式交付、消费、补零、取消及接收损失。不能用跳过更多网格或牺牲 RX 改善 TX 比例。G301 作为换向观测，缺同序号 IDLE 对照时不声称同板增益。
 
 首轮维护记录更正。旧观察器核对 305 已安装应用时使用前次归档的写入根，`maintenance._write` 因 unsafe destination 拒绝生成本轮 quiet.json。原 `relay-reserve-g305-20261229/` 封存，清单摘要 `d9a162496ab59a36fad1279462eea172b01e661a2a25fad6a459f0900c948e31`。当次仅查询静止，CPU 确认恢复，资源与退出快照一致，未重置、写入、采集双端或执行 AP1 整区操作。修正后旧应用的身份和角色仍来自上轮，写入根严格限本轮。维护目录移至 `relay-reserve-g305-application-20261229/`，对应 install-plan 和 install-profile。签名应用、PCM 窗口、顺序、次数和判据未变。
+
+#### 2026-12-29　RESERVE G305／T301 实测，未通过
+
+一次，固件源码 `fb6678ec5`，维护入口 `5d7662e79`。按本节冻结条件全程运行。G/T 单端启动时分别按预期进入无对端超时并清退。配对复位前两个 439 页读回均逐字节匹配。两个角色都实读 FT2、4 MHz，PHY_OBSERVE 各 1284 次未见差异，TX_PHY after=11。未作 RF 抓取。按发送方向列实际生成首末时距，单位 µs。
+
+| 方向与 START | 生成 / 跳格 | 跨度 | 尝试 / 过期 | 原生受理 | 对端正式有效 / 消费 | 补零 |
+|---|---:|---:|---:|---:|---:|---:|
+| G305→T301 一 | 299 / 1 | 2990014 | 299 / 40 | 259 | 236 / 236 | 61 |
+| G305→T301 二 | 300 / 0 | 2989994 | 300 / 28 | 272 | 259 / 259 | 41 |
+| T301→G305 一 | 302 / 0 | 3009853 | 302 / 45 | 257 | 208 / 208 | 88 |
+| T301→G305 二 | 305 / 0 | 3039920 | 305 / 24 | 281 | 235 / 235 | 64 |
+
+* 两次正常 START 及清退有记录。原配对读者 periodic_restart_lifecycle_observed 为真，periodic_chain_observed、pass 仍为假。两端无正式内容错误、重复或乱序。T 的停止由对端到达触发，未把 302 和 305 裁到 300。以实际生成作分母，正式有效交付为 495/599 和 443/607。APP_RX_DEVIATION 另有 84 和 53 次达到本地 2 ms 门槛。跨端时延没有校准，不作为按期验收。
+* 发送过期率 G 从 IDLE 的 15.17% 降至 11.35%，T 从 54.36% 降至 11.37%。对比 DUE，G 的 11.35% 仍高于 10.68%。合计 137/1206，首次越限在收件 24、读钟 18、选择 21、发布阶段 74。前两项及选择取各代 CYCLE_TX_REJECT，发布明细取 CYCLE_TX_CUTOFF 第二次累计读点。未见信用或队满拒绝。G 多跳一格，仍须消除。调度相位为 250 µs，原生 QUEUED 余量五档计数 G 75/23/49/279/105，T 102/54/7/312/63，最小 3/2 µs。装载、归还及收回分向均为 531、538，结果均 UNCONFIRMED。各方末态原生 free=2、公开 credits=2、无队列或借用残留，CPU 已恢复。
+* G→T offered=531，无底层计数缺口。Host 准入迟到 16，派发过期 20，余 495。T→G offered=538，blocked 5、已停 3、准入迟到 72、派发前装配取消 1、派发过期 14，余 443。各方向正式回调后取消、播放过期均为 0。总量相符不能逐帧确认收发身份，也不能由此排除空口问题。相对 IDLE 两向有效消费各增 31、177，但 G 接收准入迟到由 2 增至 72。
+* G 首个迟派发样本组 21 已于本地目标前 618 µs 进入 held。定时器在目标后 36 µs 触发，post 212 从阶段 3 到 4 跨越目标，直到 +2366 µs 判定过期。先验证同一 Host 的到期工作顺序，保留真实父连接、安全和原 2 ms 复核。这是阶段墙钟观测，尚未定位全部等待来源。
+
+证据均相对于 `artifacts/ws63-audio/`。维护目录 `relay-reserve-g305-application-20261229` 和 UART 目录 `control-relay-reserve-g305-20261229-r1` 的 SHA256SUMS 摘要分别为
+`fc7ce0feb2f85e22d586cf53f5608c2c4ae87e0986423c8eee41b2f79fe73cad`、
+`deea9827f148662fee2a90df3bfe6ab9e3015cad710d6320ef35521b183f2c83`。
+应用、FWPKG、前像和逐字节实装身份见 `relay-reserve-20261229/install-plan-g305.json` 及维护目录 board/new/各序号/verify.json。严格计数复算 `f2bd7329a` 在 G 复位前有 77 B 完整 SYS INFO 行，拒绝非零偏移；首代 G 周期层另有一笔装配取消，也不满足零取消前提。原拒绝保存于 `relay-reserve-20261229/delivery-g305.err`。启动日志中与 DUE、IDLE 同样的 Flash Init Fail 仍保留。维护流程原始复算使用完整记录的复位边界，按代读取正式字段。以下命令只读。
+
+```sh
+a=artifacts/ws63-audio/relay-reserve-20261229
+PYTHONPATH=tools/ws63_audio/relay_idle python3 -B -c 'import json,handoff,sys;print(json.dumps(handoff.review(json.load(open(sys.argv[1]))),indent=1),end="")' "$a/install-profile-g305.json" | cmp - "$a/review-g305.json"
+```
