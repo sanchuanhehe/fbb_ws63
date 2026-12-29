@@ -2,11 +2,14 @@
 Operations on explicit frozen, unconsumed windows only. No reinstall or restore entry.
 """
 import binascii
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import sys
 import time
@@ -660,6 +663,23 @@ def _prior_spec(profile):
     need(spec==saved,'consumed plan mismatch')
     return c,spec
 
+@contextmanager
+def _exit_lock(q):
+    """Lock the same directory as maintenance._lock, only after a finished trial."""
+    need(q.ROOT==Path.cwd() and q.ROOT.name=='fbb_ws63' and sys.flags.isolated and
+         sys.dont_write_bytecode and __debug__ and
+         not any(k in os.environ for k in ('WS63_DEVICES','OPENOCD_SCRIPTS','LD_PRELOAD',
+                                          'LD_LIBRARY_PATH','BASH_ENV','ENV')),'exit environment')
+    need(all(p.resolve()==p and p.is_dir() for p in (q.A,q.R,q.TRIAL,q.S)) and
+         (q.S/'campaign-process.json').is_file() and (q.TRIAL/'control-result.json').is_file() and
+         shutil.disk_usage(q.A).free>1024**3,'missing terminal campaign or space')
+    fd=os.open(q.A,os.O_DIRECTORY|os.O_RDONLY|os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        yield fd
+    finally:
+        os.close(fd)
+
 def prehost_readback(profile,reviewed,*,isolated=False):
     """Default verifies the failed window offline. Explicit isolation permits
     only the usual exit snapshots, no reset, transfer, or control transaction."""
@@ -677,7 +697,7 @@ def prehost_readback(profile,reviewed,*,isolated=False):
     if isolated is False:return terminal
     need(isolated is True and SELF==F/'relay_idle/handoff.py' and SELF.resolve()==SELF and
          sha(q.read(SELF))==SOURCE,'live exit location and isolation')
-    with c.m._lock() as fd:
+    with _exit_lock(q) as fd:
         c.m._drivers()
         state=c.m._state(fd)
         for sn in c.PAIR:c._live(request['origin']+c.TTL,run['end_ns'],state(sn)['stamp'])

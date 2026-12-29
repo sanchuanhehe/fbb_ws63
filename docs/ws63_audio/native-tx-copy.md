@@ -3956,3 +3956,12 @@ PYTHONPATH=tools/ws63_audio/relay_idle python3 -B -c 'import json,campaign,recei
 a=artifacts/ws63-audio/relay-reserve-20261229
 PYTHONPATH=tools/ws63_audio/relay_idle python3 -B -c 'import json,handoff,sys;print(json.dumps(handoff.review(json.load(open(sys.argv[1]))),indent=1),end="")' "$a/install-profile-g305.json" | cmp - "$a/review-g305.json"
 ```
+
+### 2026-12-29 RESERVE 角色互换，父链中断
+
+G301/T305 使用相同 `fb6678ec5` 候选互换，两板 [0x230000,0x3e7000) 各 1798144 B 经回读逐字节一致。按原定 T 后 G 各复位一次。观察窗 60.096681 s，实发源时长 0 s，0 次尝试，过期率没有分母。原判 FAIL，未重跑。
+G 第 4 阶段连接发起返回到断开相隔本地 10000040 µs，未获连接句柄。T 第 5 阶段 id=0，连接后 71296 µs 收到 reason 28，ACB_TIMEOUT_ENV 保存 timeout70=500、interval84=80。两端的时钟未相减，不能据此认定 RF 原因。
+两端唯一 PARTIAL_CONTROL_RETIRED 均为 acquired=0、pcm_attached=0。普通读者拒绝 failure/exception in reset window。仅补采退出资源，未再次执行 campaign。两端原生资源静止，worker_pending=retired_used=retired_dropped=0，source_owner_started=false，已恢复 CPU。无 PCM credit 借用证据，非正常 STOP/RELEASE。
+
+* 证据目录为 `artifacts/ws63-audio/` 下 `relay-reserve-g301-20261229` 和 `control-relay-reserve-g301-20261229-r1`。SHA256SUMS 的 SHA256 分别为 `2442e8d0bb8622dbb827c1c0e6eca3fb3f188c8aa89981ce72d1ad48f11b4887`、`dc05f42adf33681428ff27fbc73d2bee3d4cb6cc35c6c6953178ab6b427aec8e`。
+* 同上命令将 g305 改为 g301 可回放故障。原维护入口要求媒体目录未创建，第一次退场核查在加锁前拒绝，回执 `relay-reserve-20261229/retire-prehost-no-entry.txt`。退场专用入口要求媒体进程已结束、完整 FAIL 和控制清退，同时使用原排他锁。读回及归档见同目录 review-g301.json、retire-prehost-g301.json。G305 的补充计数在 counts-g305.json，1 次取消归到回调前。
