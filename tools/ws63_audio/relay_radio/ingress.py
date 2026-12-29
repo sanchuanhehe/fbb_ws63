@@ -150,14 +150,17 @@ def checkpoints(data, timing, last, totals, streams):
                 records=marks, after_llcp=a, reserved_rx=held, entry=e)
 
 
-def sink_split(data, formal, report, *, phase=False, auth=False, tail=False):
+def sink_split(data, formal, report, *, phase=False, auth=False, tail=False, old=False):
     """Reuse the full TURN verifier even when the lifecycle reader returns early."""
     from turn_counts import turn
     fields = b'parent slot stream turn_due:2 held_due:2 rx_due:3 no_hint:3 early_play dispatch delivered late'
     split = rows(data,b'SINK_SPLIT',fields,2)
-    order = re.findall(rb'^\[AUDIOPCM\] (TX_TURN|TAIL_PLAY|AUTH_PLAY|SINK_SPLIT|QUEUE_SLACK|RX_FIFO_WAIT|RX_FIFO_PHASE) ',data,re.M)
+    order = re.findall(rb'^\[AUDIOPCM\] (TX_TURN|UPDATE_TURN|RX_FIRST_BARRIER|TAIL_PLAY|AUTH_PLAY|SINK_SPLIT|QUEUE_SLACK|RX_FIFO_WAIT|RX_FIFO_PHASE) ',data,re.M)
     fifo = [b'RX_FIFO_WAIT'] + ([b'RX_FIFO_PHASE']*2 if phase else [])
     segment = ([b'TAIL_PLAY'] if tail else []) + ([b'AUTH_PLAY'] if auth else []) + [b'SINK_SPLIT',b'QUEUE_SLACK']
+    if old:
+        segment.insert(0,b'UPDATE_TURN')
+        fifo.insert(1,b'RX_FIRST_BARRIER')
     check(order == [b'TX_TURN']+segment*2+fifo*2,
           'misplaced SINK_SPLIT')
     times = formal['timing']['records']
@@ -169,6 +172,8 @@ def sink_split(data, formal, report, *, phase=False, auth=False, tail=False):
             accepted=a['accepted'],tx_expired=a['expired'],tx_other=a['rejected']-a['expired'],
             stale=a['stale'],select=a['select'],cancel_before_transport=s['generated']-a['attempts']))
     trace = turn(data,report['parent'],windows,require_edges=True)
+    if old:
+        report['old_turn'] = old_turn(data,report,trace['edges']['by_START'])
     for i,(r,w) in enumerate(zip(split,trace['edges']['by_START'],strict=True)):
         tx = [w['before'],w['after']]
         rx = report['lifetime']['records'][3*i:3*i+3]
@@ -193,6 +198,35 @@ def sink_split(data, formal, report, *, phase=False, auth=False, tail=False):
                  post_checks=rx[1]['checks'],dispatch_valid=d['dispatch_valid'],dispatch_late=d['dispatch_late'])
     return dict(version=1,streams=split,scope='By START. Due subsets of TURN sink/held and RX play. '
         'Early consumption can precede another decision. Delivered and late count calls, may overlap.')
+
+
+def old_turn(data, report, edges):
+    tx = rows(data,b'UPDATE_TURN',b'parent slot stream waiting eligible due bound published expired other',2)
+    rx = rows(data,b'RX_FIRST_BARRIER',b'parent slot stream epoch n:6 late:6 edge:3 edge_late:3 '
+              b'early past rest unknown pending span:4',2)
+    for i,(s,w,r,t) in enumerate(zip(report['streams'],edges,rx,tx,strict=True)):
+        check(all(s[k] == r[k] == t[k] for k in ('parent','slot','stream')) and
+              s['epoch'] == r['epoch'], 'old axis identity')
+        a = w['after']
+        check(t['bound'] <= t['due'] <= t['eligible'] <= t['waiting'] <= a['checks'] and
+              t['waiting']-t['eligible'] <= a['owner'] and
+              t['bound'] == sum(t[k] for k in ('published','expired','other')) and
+              all(t[k] <= a[k] for k in ('bound','published','expired','other')),
+              'old axis issue or ticket closure')
+        c = report['lifetime']['records'][3*i:3*i+3]
+        check(sum(r['n']) == sum(r['edge']) <= s['n'] and
+              sum(r['late']) == sum(r['edge_late']) == s['push_late'] - r['rest'] and
+              r['early'] + r['past'] <= sum(r['late']) and
+              all(x <= y for x,y in zip(r['late'],r['n'])) and
+              all(x <= y <= z['play']+z['held'] for x,y,z in zip(r['edge_late'],r['edge'],c,strict=True)),
+              'FIFO deferral outside dispatch or play decisions')
+        span,covered,other,unclassified = r['span']
+        check(not r['pending'] and not r['unknown'] and
+              covered+other+unclassified == span <= s['n'] and covered+other <= s['push_late'],
+              'missing head, unresolved identity or rejected-span accounting')
+    return dict(version=1,tx=tx,rx=rx,full_acceptance=False,
+                scope='First same-head barrier only. Rest = no matching barrier on late pushes. '
+                      'Spans bracket rejected reads during FIFO wait, not execution costs.')
 
 
 def auth_play(data, board, build, report):
@@ -291,6 +325,8 @@ def audit(data, board, build, *, wake=None):
     phase = family in arms
     tail = phase and arms[family][2] == 'tailplay'
     auth = tail or (phase and arms[family][2] == 'authplay')
+    for k in (b'UPDATE_TURN',b'RX_FIRST_BARRIER'):
+        check((family == 'oldturn') == (k in data), 'missing or unexpected '+k.decode())
     check(tail == (b'TAIL_PLAY' in data), 'missing or unexpected TAIL_PLAY')
     check(auth == (b'AUTH_PLAY' in data), 'missing or unexpected AUTH_PLAY')
     check(phase == (b'RX_FIFO_PHASE' in data), 'missing or unexpected RX_FIFO_PHASE')
@@ -345,7 +381,10 @@ def audit(data, board, build, *, wake=None):
                       'Checkpoints are lifetime owner calls, not delivered SDUs.',
                 full_acceptance=False)
     if family:
-        out['sink_split'] = sink_split(data,board['formal'],out,phase=phase,auth=auth,tail=tail)
+        out['sink_split'] = sink_split(data,board['formal'],out,phase=phase,auth=auth,tail=tail,old=family=='oldturn')
+        if family == 'oldturn':
+            check(board['role'] in (0,1) and (board['role'] or
+                  all(t['eligible']==0 for t in out['old_turn']['tx'])), 'passive opportunity on G')
     if phase:
         out['fifo_phase'] = fifo_phase(data,out,t['retained_rx_chain']['rows'])
     if auth:

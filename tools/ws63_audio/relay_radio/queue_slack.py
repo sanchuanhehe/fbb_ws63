@@ -107,12 +107,30 @@ FASTPOLL = {**TAILPLAY,
     'core/audio_internal.h': '74a0283bf93623f0720368bdd5bbb8b4c85f84a09dab694926c45ee116848086',
 }
 
+# Pending old-axis TX and first same-head deferral require both producers.
+OLDTURN_COMMIT = 'eee9f3ceb287799618de04600b435acc40d648ea'
+OLDTURN = {**FASTPOLL,
+    'app/audio_pcm_endpoint.c': 'f96f9737896fac8f0170a652177ba48de962c6459563ac886bd1f00886e098d6',
+    'app/audio_service_session.c': '3de0aaeec6421a27ea62a7720e4fea5797ce9eae619756c8c428fcb489bbeeff',
+    'app/audio_service_session.h': '566414dfeaa4ba34dcd4e556b55e9f1f955edb1645aab87104dd19c6b73b562d',
+    'platform/ws63_native_iob.c': '77385f0855735aea287d7061a6314da8add0ae1ea2b4345b8db7f6f9f0ddd72e',
+    'platform/ws63_native_iob.h': 'c437308cbeee76b4797e526ba53312fda33ec1b04c468b024dbf5ee02a8a0911',
+    'platform/ws63_service_channel.c': '8afc55a02d240d63395bffc09ee3131b9bee10fc44155549ee1bf8c55851a9c1',
+    'platform/ws63_service_channel.h': '622a309aabd86ce0417fbb2040f16816668a726f00a05e44a1f11a10fc6f823b',
+    'platform/ws63_service_timing.c': '5fcd43de5f8d597fbedd03aa8c1a03f9051b4b556cf5cc45e4f446329806aac5',
+    'platform/ws63_service_timing.h': '4eda274139bcf7addafdc0f433e27afe06ddc6cbba5da03dcabe43fab69be7ce',
+    'platform/ws63_service_update.c': 'a4f7ffe59d7db0c479dfbc341f5fbe9ecaa3dcf482c44a59d0a76993bd7d85c6',
+    'platform/ws63_service_update.h': '5022fdb5c60feeb75af880a3493af2c81a72310bccef8b536a08cd205727dc45',
+    'platform/ws63_turn_trace.h': 'e28d4c072c0791295728b93f27d9beb6af9a2fbd4eeea12f20c4731ed639cb42',
+}
+
 # Fixed source commit, UTC day, UART layout and complete producer pins.
 def strict_arms():
     return {'advance':(ADVANCE_COMMIT,'20261229','advance',ADVANCE),
             'authplay':(AUTHPLAY_COMMIT,'20261229','authplay',AUTHPLAY),
             'tailplay':(TAILPLAY_COMMIT,'20261229','tailplay',TAILPLAY),
-            'fastpoll':(FASTPOLL_COMMIT,'20261229','tailplay',FASTPOLL)}
+            'fastpoll':(FASTPOLL_COMMIT,'20261229','tailplay',FASTPOLL),
+            'oldturn':(OLDTURN_COMMIT,'20261229','tailplay',OLDTURN)}
 
 
 SPLIT_PINS = {'balance':BALANCE,**{name:v[3] for name,v in strict_arms().items()}}
@@ -128,10 +146,12 @@ def arm_for_commit(commit):
         return None
     name = found[0]
     _,day,layout,pins = arms[name]
-    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay'}.get(name,'authplay')
+    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay'}.get(name,'authplay')
     required = {'advance':ADVANCE,'authplay':AUTHPLAY,'tailplay':TAILPLAY}[expected]
     if name == 'fastpoll':
         required = FASTPOLL
+    if name == 'oldturn':
+        required = OLDTURN
     check(len(found) == 1 and name not in ('turn','duplex','balance')
           and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name)
           and re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9]{8}',day)

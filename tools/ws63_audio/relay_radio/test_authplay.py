@@ -79,6 +79,32 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rx.audit(self.raw,self.board,m)
 
+    def test_old_axis(self):
+        m=deepcopy(self.manifest)
+        m['repository']['base_commit']=q.OLDTURN_COMMIT
+        for k,h in q.OLDTURN.items():
+            m['files']['source/'+k]={'sha256':h}
+        raw=self.raw
+        for i,auth in enumerate((A,B)):
+            new=(f'[AUDIOPCM] UPDATE_TURN version=1 parent=1 slot={i} stream={i+1} waiting=0 eligible=0 '
+                 'due=0 bound=0 published=0 expired=0 other=0 irq=0\r\n').encode()
+            raw=raw.replace(auth,new+auth.replace(b'AUTH_PLAY',b'TAIL_PLAY')+auth)
+            s=self.prior['streams'][i]
+            extra=(f'[AUDIOPCM] RX_FIRST_BARRIER version=1 parent=1 slot={i} stream={i+1} epoch={i+1} '
+                   'n=0,0,0,0,0,0 late=0,0,0,0,0,0 edge=0,0,0 edge_late=0,0,0 early=0 past=0 '
+                   f'rest={s["push_late"]} unknown=0 pending=0 span=0,0,0,0 irq=0\r\n').encode()
+            fifo=[x for x in raw.splitlines(keepends=True) if b'RX_FIFO_WAIT' in x][i]
+            raw=raw.replace(fifo,fifo+extra)
+        self.assertEqual(q.split_family(m),'oldturn')
+        self.assertFalse(rx.audit(raw,self.board,m)['old_turn']['full_acceptance'])
+        for a,b in ((b'pending=0 span',b'pending=1 span'),(b'span=0,0,0,0',b'span=0,1,0,0'),
+                    (b'edge_late=0,0,0',b'edge_late=1,0,0'),(b'waiting=0 eligible=0',b'waiting=0 eligible=1'),
+                    (b'due=0 bound=0',b'due=0 bound=1'),(extra,b''),(new,b'')):
+            broken=raw.replace(a,b,1)
+            self.assertNotEqual(raw,broken)
+            with self.assertRaises(ValueError):
+                rx.audit(broken,self.board,m)
+
     def test_separate_domains(self):
         out=rx.audit(self.raw,self.board,self.manifest)
         auth=out.pop('auth_play')
