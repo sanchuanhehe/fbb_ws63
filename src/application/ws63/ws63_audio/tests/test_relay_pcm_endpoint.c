@@ -51,9 +51,9 @@ audio_result audio_service_session_play_due(uint32_t parent,uint32_t stream,unsi
     return AUDIO_OK; /* callback and exact playback tested on real BODY separately */
 }
 #endif
-int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,uint32_t ordinal,uint64_t now,unsigned edge,ws63_turn_edge *trace)
+int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,uint32_t ordinal,uint64_t now,unsigned edge,ws63_turn_edge *trace,const ws63_turn_callback *prior)
 {
-    assert(edge==1 || edge==2);(void)trace;
+    assert(edge==1 || edge==2);(void)trace;(void)prior;
     assert(test_turn && parent==endpoint.parent_generation && stream==endpoint.tx.generation &&
         origin==endpoint.origin && ordinal==source_owner.prepared_index && now==clock_us);
     return 1; /* service timing and the real publish are exercised separately */

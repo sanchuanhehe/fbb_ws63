@@ -2541,6 +2541,15 @@ static __attribute__((noinline)) void tx_ledger_report(void)
 #if defined(WS63_AUDIO_PCM_RX_AFTER_LLCP) && defined(WS63_AUDIO_PCM_RX_ENTRY)
         const ws63_turn_stream *w=&timing->turn.rows[i];
         const struct ws63_ingress_pass *a=channel.ingress[i];
+#ifdef WS63_TURN_RX_GAP
+        const uint16_t *gaps=w->gap_blocked;
+        osal_printk("[AUDIOPCM] GAP_BARRIER version=1 parent=%u slot=%u stream=%u blocked=%u,%u,%u,%u,%u,%u,%u,%u irq=%d\r\n",
+            channel.generation,i,w->stream,gaps[GAP_LINEAGE],gaps[GAP_NEIGHBOR],gaps[GAP_DELIVERY],
+            gaps[GAP_HELD],gaps[GAP_CLOCKS],gaps[GAP_PENDING],gaps[GAP_AGE],gaps[GAP_SLACK],osal_in_interrupt());
+        osal_printk("[AUDIOPCM] TURN_GAP version=1 parent=%u slot=%u stream=%u fit=%u bound=%u published=%u expired=%u other=%u pending=%u overflow=%u irq=%d\r\n",
+            channel.generation,i,w->stream,w->gap_fit,w->gap_bound,w->gap_published,w->gap_expired,
+            w->gap_other,w->gap_ticket,(unsigned)(w->edge[1].saturated || timing->turn.overflow),osal_in_interrupt());
+#endif
         osal_printk("[AUDIOPCM] UPDATE_TURN version=1 parent=%u slot=%u stream=%u waiting=%u eligible=%u due=%u bound=%u published=%u expired=%u other=%u irq=%d\r\n",
             channel.generation,i,w->stream,w->waiting,w->eligible,w->due,w->bound,w->published,
             w->expired,w->other,osal_in_interrupt());
@@ -3502,7 +3511,7 @@ ws63_turn_edge *audio_service_session_turn_trace(uint32_t parent,unsigned edge)
     return r;
 }
 int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,
-    uint32_t ordinal,uint64_t now,unsigned edge,ws63_turn_edge *trace)
+    uint32_t ordinal,uint64_t now,unsigned edge,ws63_turn_edge *trace,const ws63_turn_callback *prior)
 {
     if(channel.generation!=parent || !pcm_source_owner_live(stream) ||
        !channel.transmitting || channel.local_receive_closed)return ws63_turn_note(trace,TURN_OWNER);
@@ -3525,8 +3534,16 @@ int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t orig
 #endif
     if(ws63_native_iob_rx_head_matches(channel.native.handle,parent,channel.rx_epoch))
         return ws63_turn_note(trace,TURN_FIFO);
-    if(!ws63_service_timing_turn(&channel.timing,parent,stream,origin,ordinal,now))
-        return ws63_turn_note(trace,channel.timing.turn.decision);
+    int reserved=ws63_service_timing_turn(&channel.timing,parent,stream,origin,ordinal,now);
+#ifdef WS63_TURN_RX_GAP
+    /* The passive E_PENDING owner keeps its original, independent
+     * old-axis decision. A gap never advances a waiting update. */
+    if(!reserved && !waiting && edge==2 && !channel.role && channel.timing.turn.decision==TURN_EARLY)
+        reserved=ws63_service_channel_reserve_gap(&channel,ordinal,now,trace,prior);
+#else
+    (void)prior;
+#endif
+    if(!reserved)return ws63_turn_note(trace,channel.timing.turn.decision);
     /* Same successful reservation as TURN. A failed public claim has no
      * ticket. The next successful decision always replaces its marker. */
     channel.timing.turn.old=(uint8_t)waiting;
@@ -3545,6 +3562,15 @@ void audio_service_session_pcm_turn_bind(uint32_t ticket,unsigned edge)
         ws63_turn_stream *row=&channel.timing.turn.rows[channel.timing.turn.used-1u];
         ws63_turn_count(&row->edge[1],&row->bound);
     }
+#ifdef WS63_TURN_RX_GAP
+    else if(edge==2 && channel.timing.turn.decision==TURN_EARLY) {
+        /* Only the gap branch binds an EARLY decision. A fresh ordinary
+         * reservation rewrites decision before the synchronous copy. */
+        ws63_turn_stream *row=&channel.timing.turn.rows[channel.timing.turn.used-1u];
+        row->gap_ticket=ticket;
+        ws63_turn_count(&row->edge[1],&row->gap_bound);
+    }
+#endif
 }
 #endif
 audio_result audio_service_session_pcm_source_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)

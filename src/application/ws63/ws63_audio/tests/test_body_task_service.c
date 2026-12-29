@@ -80,9 +80,103 @@ audio_result ws63_native_deadline_cover_rx(uint32_t stream_generation,uint64_t d
     return earlier_host_arm?AUDIO_E_BUSY:AUDIO_OK;
 }
 #endif
+#ifdef WS63_TURN_RX_GAP
+static ws63_service_timing start_axis;
+static ws63_turn_callback returned;
+static void capture_gap_axis(void)
+{
+    /* Consistent fresh task-clock pair on the fixture's original axis.
+     * Retain the same real origin search used by the service. */
+    rx_task_sample.before_us+=10000u;rx_task_sample.after_us+=10000u;
+    rx_task_sample.local_tick=(rx_task_sample.local_tick+80u)&AUDIO_RADIO_MASK;
+    rx_task_sample.remote.coarse=(rx_task_sample.remote.coarse+80u)&AUDIO_RADIO_MASK;
+    start_axis=channel.timing;
+    uint64_t origin=0,producer=0;
+    assert(ws63_service_timing_origin(&start_axis,channel.acb,channel.native.handle,channel.generation,
+        &channel.native.wire,!role_now,channel.native.origin_group,&origin,&producer)==AUDIO_OK);
+    assert(start_axis.turn.first_pdu==current_group+1u && start_axis.turn.stream==generation);
+}
+static void reserve_after_rx(void)
+{
+    const uint64_t saved=now;
+    ws63_service_channel c=channel;
+    audio_context sink=core;c.media_context=&sink;
+    ws63_service_timing *t=&c.timing;
+    t->turn=start_axis.turn;
+    ws63_turn_edge *post=&t->turn.rows[0].edge[1];
+    now=t->turn.prepare_us+400u;
+    assert(!ws63_service_timing_turn(t,c.generation,generation,t->turn.prepare_us,0,now));
+    assert(t->turn.decision==TURN_EARLY && !t->turn.ticket);
+    assert(!ws63_service_channel_reserve_gap(&c,0,now,post-1,&returned));
+    assert(!ws63_service_channel_reserve_gap(&c,0,now,post,NULL));
+    if(role_now || callback_stop) {
+        assert(!ws63_service_channel_reserve_gap(&c,0,now,post,&returned));
+        now=saved;return;
+    }
+    assert(returned.callback && returned.target==c.rx_order.due_us && returned.sequence==current_group);
+    assert(ws63_service_channel_reserve_gap(&c,0,now,post,&returned));
+    assert(t->turn.expected==current_group+1u && !t->turn.ticket && !t->turn.ordinal);
+    for(unsigned i=0;i<24;i++) {
+        ws63_service_channel v=c;
+        audio_context b=sink;v.media_context=&b;
+        ws63_turn_callback cb=returned;
+        switch(i) {
+            case 0:++v.rx_order.epoch;break;
+            case 1:++v.rx_order.native_epoch;break;
+            case 2:++v.native.origin_group;break;
+            case 3:--v.rx_order.group;break;
+            case 4:++v.rx.highest;break;
+            case 5:++v.rx.stats.used;break;
+            case 6:v.rx.causes.dispatch_valid=0;break;
+            case 7:v.local_receive_closed=1;break;
+            case 8:v.parent_update_pending=1;break;
+            case 9:v.role=1;break;
+            case 10:b.have_playout=0;break;
+            case 11:b.next_playout=now+3750u+2250u;break;
+            case 12:v.timing.turn.first_rx_us+=251u;break;
+            case 13:v.timing.turn.ticket=42;break;
+            case 14:v.rx_order.observed_us=now-10001u;break;
+            case 15:assert(audio_request_stop(&b,AUDIO_STOP_DRAIN)==AUDIO_OK);break;
+            case 16:cb.callback=0;break;
+            case 17:++cb.sequence;break;
+            case 18:++cb.target;break;
+            case 19:++cb.epoch;break;
+            case 20:++cb.stream;break;
+            case 21:cb.earliest=cb.target-251u;break;
+            case 22:v.timing.turn.first_pdu=(UINT64_C(1)<<39)-1u;
+                v.rx_order.group=v.rx.highest=v.timing.turn.first_pdu-1u;cb.sequence=(uint16_t)v.rx.highest;break;
+            case 23:v.rx.completed=0;break;
+        }
+        v.timing.turn.expected=123;
+        assert(!ws63_service_channel_reserve_gap(&v,0,now,&v.timing.turn.rows[0].edge[1],&cb));
+        assert(v.timing.turn.expected==123 && !v.timing.turn.ordinal);
+        if(i==3 || i==4 || i==11 || i==14 || i==17) {
+            unsigned reason=i==3?GAP_NEIGHBOR:i==4?GAP_HELD:i==11?GAP_SLACK:i==14?GAP_AGE:GAP_DELIVERY;
+            assert(v.timing.turn.rows[0].gap_blocked[reason]==c.timing.turn.rows[0].gap_blocked[reason]+1u);
+        }
+    }
+    sink.next_playout=now+3750u+2251u;
+    assert(ws63_service_channel_reserve_gap(&c,0,now,post,&returned));
+    sink.next_playout=core.next_playout;
+    /* A 1us earlier lower bound wins even when START is still early.
+     * Inclusive cutoff is legal; one microsecond later must reject. */
+    ws63_turn_callback earlier=returned;
+    --earlier.earliest;
+    now=t->turn.through_us-3751u;
+    assert(ws63_service_channel_reserve_gap(&c,0,now,post,&earlier));
+    ++now;
+    assert(!ws63_service_channel_reserve_gap(&c,0,now-1u,post,&earlier));
+    assert(ws63_service_timing_turn(t,c.generation,generation,t->turn.prepare_us,0,now));
+    assert(!ws63_service_channel_reserve_gap(&c,0,now,post,&returned));
+    now=saved;
+}
+#endif
 static void task_rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 {
     app_rx(u,h,p,i);
+#ifdef WS63_TURN_RX_GAP
+    ws63_turn_received(&returned,channel.generation,h,i,now);
+#endif
     if(ordinary_callback)assert(!channel.body_task_service.running);
     else assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_E_CONTEXT);
     if(slow_callback)now+=3000; /* bounded adversarial task callback, not a clock calibration */
@@ -142,6 +236,9 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
     memset(owned_body,0,3);owned_body[1]=10;
     for(unsigned i=0;i<320;i++)owned_body[i+3u]=value(i);
     now=due-1800u;
+#ifdef WS63_TURN_RX_GAP
+    if(checkpoint==6)capture_gap_axis();
+#endif
     model_rx_feed(owned_body,current_group,sequence,0);
     assert(ws63_native_iob_rx_head_matches(channel.native.handle,channel.generation,channel.rx_epoch));
     assert(!ws63_native_iob_rx_head_matches((uint16_t)(channel.native.handle+1u),channel.generation,channel.rx_epoch) &&
@@ -286,6 +383,9 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
         } else assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && received==valid);
         assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && received==valid &&
             channel.rx_entry.runs==before && !channel.body_task_service.running);
+#ifdef WS63_TURN_RX_GAP
+        if(checkpoint==6)reserve_after_rx();
+#endif
         assert(channel.reserved_rx.advanced==(checkpoint!=5 && arm!=1) && channel.reserved_rx.late==!valid &&
             !channel.rx_entry.saturated && channel.rx.timing.late==!valid);
 #else
@@ -369,7 +469,16 @@ int main(int argc,char **argv)
         assert(!audio_as_owner_method(&owner,owner.generation,17,0,start,sizeof(start),answer,&len) && !answer[3]);
         assert(ws63_service_channel_poll(&channel)==AUDIO_OK && ws63_service_channel_source_start(&channel,generation)==AUDIO_OK);
         assert(tx_opens==created+1u); /* STOP/START reused the actual modeled data path */
-        uint32_t airtime=0;const audio_iob_direction phy={.frame=0,.bandwidth=0,.pilot=3,.pdu_max=327,.storage_bytes=327+AUDIO_WS63_MIC_BYTES};
+        /* Match the negotiated direction. A fixed GFSK airtime puts both
+         * copies past r1 when this test selects the shorter PSK4M anchor. */
+        const audio_iob_wire *wire=&channel.native.wire;
+        const audio_iob_direction phy={.frame=AUDIO_WS63_FRAME,.bandwidth=AUDIO_WS63_BANDWIDTH,
+            .pilot=AUDIO_WS63_PILOT,.pdu_max=327,.storage_bytes=327+AUDIO_WS63_MIC_BYTES};
+        assert(phy.frame==(role_now?wire->first_frame:wire->second_frame) &&
+            phy.bandwidth==(role_now?wire->first_bw:wire->second_bw) &&
+            phy.pilot==(role_now?wire->first_pilot:wire->second_pilot) &&
+            phy.pdu_max==(role_now?wire->first_pdu:wire->second_pdu));
+        uint32_t airtime=0;
         assert(audio_ws63_radio_airtime(NULL,&phy,&airtime)==AUDIO_OK);
         complete_us=begin+(role_now?0u:channel.native.wire.first_max_time*125u)+airtime+500u;now=complete_us;
         memset(owned_body,0,3);owned_body[1]=10;for(unsigned i=0;i<320;i++)owned_body[i+3u]=value(i);

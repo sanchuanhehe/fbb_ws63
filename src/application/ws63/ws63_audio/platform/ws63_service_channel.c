@@ -671,7 +671,12 @@ static void rx(const ws63_native_rx *r,void *user)
     /* Only accepted, timed, single-PDU controller groups can provide
      * the next ordering point. A cutover may already be serving a
      * prepared wire while the original channel is still installed. */
-    if(result==AUDIO_OK && s->native.origin_group>s->timing.turn.anchor_group &&
+    if(result==AUDIO_OK && (s->native.origin_group>s->timing.turn.anchor_group
+#ifdef WS63_TURN_RX_GAP
+       || (!s->role && s->native.origin_group==s->timing.turn.anchor_group &&
+           s->native.wire.instant==s->timing.turn.anchor_tick)
+#endif
+       ) &&
        identity.counter==identity.group && identity.group==r->native_base &&
        (uint16_t)identity.group==r->native_event && r->native_event==r->group_counter &&
        identity.group>=s->native.origin_group && !s->radio_lost &&
@@ -2420,6 +2425,84 @@ static uint64_t rx_target_hint(ws63_service_channel *s,uint64_t counter,uint64_t
     if(step>UINT64_MAX-t->turn.first_rx_us)return 0;
     return t->turn.first_rx_us+step;
 }
+#ifdef WS63_TURN_RX_GAP
+static int gap_refused(ws63_turn_stream *row,enum ws63_gap_refusal why)
+{
+    ws63_turn_count(&row->edge[1],&row->gap_blocked[why]);
+    return 0;
+}
+/* Same task, immediately after an ordinary post-PUBLIC EARLY decision.
+ * The prior RX must be released by the assembler AND the actual application.
+ * The original TX reservation, clock, ticket and submission checks remain. */
+int ws63_service_channel_reserve_gap(ws63_service_channel *s,uint32_t ordinal,uint64_t now,
+    ws63_turn_edge *trace,const ws63_turn_callback *cb)
+{
+    if(!context(s) || s->role || !cb || !cb->callback || cb->callback>now ||
+       s->busy || s->working || s->body_task_service.running || !s->receiving ||
+       !s->transmitting || !s->media_context || s->local_receive_closed || !s->rx_epoch_active ||
+       s->rx_resyncs || s->parent_update_pending || s->radio_lost || s->closing || s->fault ||
+       s->native.stop_requested || s->native.native_retired)return 0;
+    ws63_service_timing *t=&s->timing;
+    if(t->turn.decision!=TURN_EARLY || t->busy || t->turn.ticket || t->turn.overflow ||
+       !t->turn.used || t->turn.used>2 || trace!=&t->turn.rows[t->turn.used-1u].edge[1] ||
+       t->turn.rows[t->turn.used-1u].stream!=t->turn.stream ||
+       t->turn.parent!=s->generation || t->turn.stream!=s->stream_generation ||
+       t->turn.stream!=t->source_generation || t->turn.first_pdu>=(UINT64_C(1)<<39)-1u-ordinal)return 0;
+    const ws63_native_channel *n=&s->native;
+    const audio_iob_wire *w=&n->wire;
+    const struct ws63_rx_order_point *a=&s->rx_order;
+    const uint32_t period=t->turn.period_us,A=w->anchor_delay_us,R=w->reference_delay_us;
+    ws63_turn_stream *row=&t->turn.rows[t->turn.used-1u];
+    const uint64_t target=t->turn.first_pdu+ordinal,step=(uint64_t)ordinal*period;
+    if(period!=10000u || !A || A>=period || !R || R>period-A ||
+       w->group_interval!=period/AUDIO_WS63_SLOT_US || w->first_period_us!=period ||
+       w->second_period_us!=period || w->first_frame!=1 || w->second_frame!=1 ||
+       w->first_bw!=2 || w->second_bw!=2 || n->origin_group!=t->turn.anchor_group ||
+       w->instant!=t->turn.anchor_tick || !a->epoch || a->epoch!=s->rx_epoch ||
+       !a->native_epoch || a->native_epoch!=n->epoch || a->origin!=n->origin_group ||
+       a->instant!=w->instant || a->period_us!=period || a->parent!=s->generation ||
+       a->stream!=s->stream_generation)return gap_refused(row,GAP_LINEAGE);
+    if(!target || a->group!=target-1u)return gap_refused(row,GAP_NEIGHBOR);
+    if(!a->observed_us || a->observed_us>=a->due_us || cb->target!=a->due_us ||
+       cb->parent!=a->parent || cb->stream!=a->stream || cb->epoch!=a->native_epoch ||
+       cb->sequence!=(uint16_t)a->group || cb->target>cb->callback ||
+       !cb->earliest || cb->earliest>cb->target || cb->target-cb->earliest>AUDIO_WS63_PERIODIC_CLOCK_US)return gap_refused(row,GAP_DELIVERY);
+    /* highest also records LOST. Require the callback above and an actual
+     * returned, timed dispatch, not an empty FIFO or a guessed group. */
+    const audio_periodic_rx *r=&s->rx;
+    if(!r->initialized || !r->timed || r->busy || r->stats.used || !r->have_highest ||
+       r->highest!=a->group || !(r->completed&1u) || !r->causes.dispatch_valid)return gap_refused(row,GAP_HELD);
+
+    /* R<=P, so next opening cannot precede group.earliest - setup.
+     * Require a strict opening and inclusive cutoff on BOTH axes. */
+    const uint32_t clock=AUDIO_WS63_PERIODIC_CLOCK_US,setup=AUDIO_WS63_PERIODIC_SETUP_US;
+    if(step>now || now-step<t->turn.prepare_us || now-step<=t->turn.after_us ||
+       now>UINT64_MAX-period || t->turn.first_rx_us>UINT64_MAX-step ||
+       t->turn.first_rx_us<=A+R || t->turn.first_rx_us-A-R!=t->turn.after_us ||
+       t->turn.first_rx_us<=A+setup || t->turn.first_rx_us-A-setup<t->turn.through_us ||
+       t->turn.first_rx_us-A-setup-t->turn.through_us>clock)return gap_refused(row,GAP_CLOCKS);
+    uint64_t initial=t->turn.first_rx_us+step,next=cb->target+period;
+    if((initial>next?initial-next:next-initial)>clock || now<=next-A-R)return gap_refused(row,GAP_CLOCKS);
+    uint64_t start_low=t->turn.through_us+step+setup+A,adjacent_low=cb->earliest+period;
+    if((start_low>adjacent_low?start_low-adjacent_low:adjacent_low-start_low)>clock)return gap_refused(row,GAP_CLOCKS);
+    uint64_t earliest=start_low<adjacent_low?start_low:adjacent_low;
+    uint64_t sink=0;
+    if(earliest<=A+setup || audio_backend_next_playout(s->media_context,s->stream_generation,&sink)!=AUDIO_OK ||
+       !sink || audio_get_state(s->media_context)!=AUDIO_STREAMING ||
+       ws63_native_iob_rx_head_matches(n->handle,s->generation,s->rx_epoch))return gap_refused(row,GAP_PENDING);
+    const uint32_t span=AUDIO_WS63_PERIODIC_SOURCE_WORK_US+clock+AUDIO_WS63_PERIODIC_HANDOFF_US;
+    uint64_t at=uapi_tcxo_get_us();
+    if(at<now || at>UINT64_MAX-span || at<a->observed_us || at-a->observed_us>period)return gap_refused(row,GAP_AGE);
+    uint64_t finish=at+span;
+    audio_ws63_receive_order order=audio_ws63_receive_starts(earliest,0,sink);
+    if(finish-step-t->turn.prepare_us>=period || finish>earliest-A-setup ||
+       finish>=order.admission || finish>=order.consume ||
+       finish>=audio_ws63_latest_start(sink,AUDIO_WS63_PERIODIC_HOST_US+clock))return gap_refused(row,GAP_SLACK);
+    ws63_turn_count(trace,&row->gap_fit);
+    t->turn.ordinal=ordinal;t->turn.expected=target;
+    return 1;
+}
+#endif
 /* A receive IRQ can run after channel_poll drained the FIFO, while this
  * same Host is collecting completions or dispatching the previous SDU.
  * Check only after that owner has returned. Never wait for a future head,

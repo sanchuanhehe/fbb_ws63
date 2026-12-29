@@ -323,6 +323,13 @@ static void turn_finish(ws63_service_timing *s,audio_result result)
                 result==AUDIO_E_TIMEOUT?&e->expired:&e->other);
             if(s->turn.old)ws63_turn_count(e,result==AUDIO_OK?&w->published:
                 result==AUDIO_E_TIMEOUT?&w->expired:&w->other);
+#ifdef WS63_TURN_RX_GAP
+            else if(s->turn.edge==2 && w->gap_ticket && s->turn.ticket==w->gap_ticket) {
+                ws63_turn_count(e,result==AUDIO_OK?&w->gap_published:
+                    result==AUDIO_E_TIMEOUT?&w->gap_expired:&w->gap_other);
+                w->gap_ticket=0;
+            }
+#endif
         }
     } else s->turn.overflow=1;
     s->turn.edge=0;s->turn.old=0;

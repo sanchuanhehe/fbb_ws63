@@ -235,6 +235,9 @@ typedef struct {
     uint32_t session,parent_generation,pattern_base_generation;
     uint64_t accepted_base,delivered_base,cancel_before_base,cancel_after_base;
     audio_stream_handle tx,rx;
+#ifdef WS63_TURN_RX_GAP
+    ws63_turn_callback last_valid;
+#endif
     unsigned node,phase,pending,report_captured,report_emitted,last_request;
 #if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC) || \
     defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
@@ -1639,6 +1642,9 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
 #if defined(WS63_AUDIO_PCM_GPIO_TRACE) || defined(WS63_AUDIO_PCM_RECEIVE_BUDGET) || defined(WS63_AUDIO_PCM_ZERO_TRACE)
     uint64_t callback_at=uapi_tcxo_get_us();
 #endif
+#ifdef WS63_TURN_RX_GAP
+    endpoint.last_valid.callback=0;
+#endif
     uint32_t frame=0;
     unsigned reason=h.id!=endpoint.rx.id || h.generation!=endpoint.rx.generation?BAD_IDENTITY:
         info->status!=AUDIO_RX_VALID?BAD_STATUS:
@@ -1648,6 +1654,9 @@ static void received_inner(void *u,audio_stream_handle h,const uint8_t *p,const 
     int seen=ramp_observe(frame);
     if(seen<0) { bad_pcm_record(0,BAD_HISTORY,h,info->sequence,(unsigned)info->status,p,info->length);return; }
     if(seen)++endpoint.duplicates;
+#ifdef WS63_TURN_RX_GAP
+    else ws63_turn_received(&endpoint.last_valid,endpoint.parent_generation,h,info,callback_at);
+#endif
     query_rx_observe(info->sequence,frame);
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
     if(!seen)ws63_pcm_gpio_received(h.generation,frame,info->sequence,callback_at);
@@ -3406,7 +3415,12 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
 #endif
     if(!fence)return 0;
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-    if(edge && !audio_service_session_pcm_turn(parent,generation,endpoint.origin,index,now,edge,trace))return 0;
+    const ws63_turn_callback *prior=NULL;
+#ifdef WS63_TURN_RX_GAP
+    if(edge==2 && !endpoint.stop_requested && !endpoint.callback_depth)
+        prior=&endpoint.last_valid;
+#endif
+    if(edge && !audio_service_session_pcm_turn(parent,generation,endpoint.origin,index,now,edge,trace,prior))return 0;
 #endif
     audio_pcm_source_window window;
     if(audio_pcm_source_read_window(&source_owner,&window)!=AUDIO_OK ||

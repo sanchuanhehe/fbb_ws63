@@ -4405,14 +4405,14 @@ foreach(body_periodic_mode plain secure host2000 ready controller psk4m psk4m_re
     add_test(NAME normal_body_periodic_native_${body_periodic_mode} COMMAND test_body_periodic_native_${body_periodic_mode})
 endforeach()
 
-foreach(body_task_mode plain secure pretx control held rxwake reservewake)
+foreach(body_task_mode plain secure pretx control held rxwake reservewake reservegap)
     set(body_task_defs WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1
         WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1
         WS63_AUDIO_PCM_BODY_TASK_SERVICE=1 WS63_AUDIO_PCM_RX_ENTRY=1 WS63_AUDIO_PCM_RX_TASK_DISPATCH=1)
     if(NOT body_task_mode STREQUAL "plain")
         list(APPEND body_task_defs WS63_AUDIO_PCM_SECURE=1)
     endif()
-    if(body_task_mode MATCHES "^(pretx|control|rxwake|reservewake)$")
+    if(body_task_mode MATCHES "^(pretx|control|rxwake|reservewake|reservegap)$")
         list(APPEND body_task_defs WS63_AUDIO_PCM_PRE_TX_INGRESS=1 WS63_AUDIO_PCM_BODY_HOST_US=2000)
     endif()
     if(body_task_mode STREQUAL "control")
@@ -4424,9 +4424,12 @@ foreach(body_task_mode plain secure pretx control held rxwake reservewake)
     if(body_task_mode STREQUAL "rxwake")
         list(APPEND body_task_defs WS63_AUDIO_PCM_SOURCE_TIMER=1 WS63_AUDIO_PCM_RX_AFTER_LLCP=1)
     endif()
-    if(body_task_mode STREQUAL "reservewake")
+    if(body_task_mode MATCHES "^(reservewake|reservegap)$")
         list(APPEND body_task_defs WS63_AUDIO_PCM_SOURCE_TIMER=1 WS63_AUDIO_PCM_RX_AFTER_LLCP=1
             WS63_AUDIO_PCM_TX_RESERVE=1)
+    endif()
+    if(body_task_mode STREQUAL "reservegap")
+        list(APPEND body_task_defs WS63_AUDIO_PCM_PSK4M=1 WS63_AUDIO_PCM_BODY_PSK4M=1 WS63_AUDIO_PCM_SOURCE_SLACK=1)
     endif()
     set(body_task_defs_${body_task_mode} ${body_task_defs})
     set(body_task_core ws63_audio_body_task_${body_task_mode}_core)
@@ -4452,6 +4455,10 @@ foreach(body_task_mode plain secure pretx control held rxwake reservewake)
         foreach(body_task_stop RANGE 0 1)
             add_test(NAME actual_BODY_task_service_${body_task_mode}_${body_task_role}_${body_task_stop}
                 COMMAND ${body_task_target} ${body_task_role} ${body_task_stop})
+            if(body_task_mode STREQUAL "reservegap")
+                add_test(NAME actual_BODY_gap_post_${body_task_role}_${body_task_stop}
+                    COMMAND ${body_task_target} ${body_task_role} ${body_task_stop} after-public)
+            endif()
             if(body_task_mode STREQUAL "reservewake")
                 add_test(NAME actual_BODY_reserve_held_${body_task_role}_${body_task_stop}
                     COMMAND ${body_task_target} ${body_task_role} ${body_task_stop} llcp)
