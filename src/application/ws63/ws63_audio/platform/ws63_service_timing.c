@@ -494,6 +494,19 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
     if(stage==WS63_REJECT_CLOCK && r==AUDIO_E_TIMEOUT && generated && observed>=generated && observed<deadline)
         r=AUDIO_E_CLOCK_SAMPLE;
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
+#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+    /* Read-only evidence after native submission. Keep the reservation,
+     * the actually selected counter and the adapter exit distinct. */
+    if(ticket) {
+        ws63_recent_publish *t=&s->recent[s->tx_attempts&1u];
+        t->parent=generation;t->stream=stream;t->ticket=ticket;
+        t->edge=ticket==s->turn.ticket?s->turn.edge:0;
+        t->intended=t->edge?s->turn.expected:0;
+        t->assigned=(assigned!=0);t->target=assigned?s->choice.counter:0;
+        t->through_us=assigned?s->choice.through_us:0;
+        t->selected_us=selected;t->stage=(uint8_t)stage;t->result=r;
+    }
+#endif
     if(ticket && ticket==s->turn.ticket) {
         turn_finish(s,r);
         if(r==AUDIO_OK)++s->turn.matched;

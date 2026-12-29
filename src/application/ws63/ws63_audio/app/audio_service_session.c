@@ -2437,6 +2437,43 @@ static __attribute__((noinline)) void tx_retire_report(void)
 #endif
 }
 #endif
+#if defined(WS63_RX_PRIOR_HISTORY) && defined(WS63_RX_FIFO_WAIT)
+static __attribute__((noinline)) void cross_report(const ws63_rx_fifo_wait *p,unsigned slot)
+{
+    const struct ws63_rx_cross_sample *v=&p->peak;
+    osal_printk("[AUDIOPCM] RX_CROSS_SELECT version=1 parent=%u slot=%u stream=%u epoch=%u n=%u max_us=%u result=%d irq=%d\r\n",
+        channel.generation,slot,p->stream,p->epoch,v->calls,v->delay_us,v->result,osal_in_interrupt());
+    if(!v->calls)return;
+    osal_printk("[AUDIOPCM] RX_CROSS_TIME version=1 slot=%u group=%llu queued=%llu check=%llu edge=%u reason=%u take=%llu parsed=%llu complete=%llu projected=%llu target=%llu decision=%llu irq=%d\r\n",
+        slot,(unsigned long long)v->group,(unsigned long long)v->queued_us,(unsigned long long)v->check_us,
+        v->edge,v->reason,(unsigned long long)v->take_us,(unsigned long long)v->parsed_us,
+        (unsigned long long)v->complete_us,(unsigned long long)v->projected_us,
+        (unsigned long long)v->target_us,(unsigned long long)v->decision_us,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] RX_CROSS_ID version=1 slot=%u stage=%u notify_token=%u notify_post=%u take_token=%u take_post=%u irq=%d\r\n",
+        slot,v->stage,v->notify_token,v->notify_post,v->take_token,v->take_post,osal_in_interrupt());
+    if(v->result!=AUDIO_OK)return;
+    const ws63_rx_prior *h=&v->prior;
+    osal_printk("[AUDIOPCM] RX_CROSS_PRIOR version=1 slot=%u entered=%llu exit=%llu before=%llu age=%u reserve=%llu next_enter=%llu at=%llu mark=%u total=%u used=%u overflow=%u history_overflow=%u irq=%d\r\n",
+        slot,(unsigned long long)h->entered_us,(unsigned long long)h->exit_us,
+        (unsigned long long)h->before_us,h->age_us,(unsigned long long)h->reserve_us,
+        (unsigned long long)h->next_enter_us,(unsigned long long)h->notify.at_us,
+        h->notify.mark,h->total,h->used,h->overflow,h->history_overflow,osal_in_interrupt());
+    osal_printk("[AUDIOPCM] RX_PRIOR_TICKET version=1 slot=%u post=%u parent=%u stream=%u index=%u ticket=%u matches=%u irq=%d\r\n",
+        slot,h->notify_post,h->tx_parent,h->tx_stream,h->tx_index,h->tx_ticket,v->tx_matches,osal_in_interrupt());
+    if(v->tx_matches==1) {
+        const ws63_recent_publish *t=&v->tx;
+        osal_printk("[AUDIOPCM] RX_PRIOR_SUBMIT version=1 slot=%u ticket=%u edge=%u intended=%llu assigned=%u target=%llu cutoff=%llu selected=%llu stage=%u result=%d irq=%d\r\n",
+            slot,t->ticket,t->edge,(unsigned long long)t->intended,t->assigned,
+            (unsigned long long)t->target,(unsigned long long)t->through_us,
+            (unsigned long long)t->selected_us,t->stage,t->result,osal_in_interrupt());
+    }
+    for(unsigned j=0;j<h->used && j<WS63_RX_PRIOR_POINTS;++j) {
+        const ws63_host_stage_point *a=&h->points[j];
+        osal_printk("[AUDIOPCM] RX_CROSS_NEXT version=1 slot=%u i=%u at=%llu mark=%u stage=%u irq=%d\r\n",
+            slot,j,(unsigned long long)a->at_us,a->mark,a->stage,osal_in_interrupt());
+    }
+}
+#endif
 static __attribute__((noinline)) void tx_ledger_report(void)
 {
     /* After native close, once per channel. Read the owner-held snapshot, not
@@ -2541,6 +2578,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             p->late_edge[0],p->late_edge[1],p->late_edge[2],p->seen_before,p->late_at_first,
             p->without_check,p->unresolved,p->first.reason!=0,p->retained,p->irq_covers,p->irq_after,
             p->irq_unknown,osal_in_interrupt());
+#ifdef WS63_RX_PRIOR_HISTORY
+        cross_report(p,i);
+#endif
         for(unsigned j=0;j<2;++j) {
             const uint16_t *a=p->phase[j],*b=p->phase_late[j];
             osal_printk("[AUDIOPCM] RX_FIFO_PHASE version=1 parent=%u slot=%u stream=%u epoch=%u cross=%u n=%u,%u,%u,%u,%u,%u late=%u,%u,%u,%u,%u,%u all=%u,%u,%u adjacent=%u,%u,%u irq=%d\r\n",

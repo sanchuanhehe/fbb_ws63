@@ -342,6 +342,9 @@ typedef struct {
     const ws63_native_rx *record;
     const audio_iob_wire *wire;
     uint64_t host_us,projected_us,due;
+#ifdef WS63_RX_PRIOR_HISTORY
+    uint64_t complete_us;
+#endif
 } receive_resolution;
 static audio_result resolve_receive(void *user,const audio_iob_periodic_identity *identity,
     audio_delivery_projection *projection,uint64_t *deadline)
@@ -350,6 +353,11 @@ static audio_result resolve_receive(void *user,const audio_iob_periodic_identity
     if(s->fault || s->closing || !s->receiving || s->local_receive_closed || s->radio_lost ||
        r->generation!=s->generation || r->stream_epoch!=s->rx_epoch || r->handle!=s->native.handle)
         return AUDIO_E_STALE;
+#ifdef WS63_RX_PRIOR_HISTORY
+    /* The resolved assembler last observed this SDU immediately after its
+     * copy. Preserve that admission operand independently of decision. */
+    q->complete_us=s->rx.last_observation;
+#endif
     /* Read-only STOP fence: never invoke receive_admission while the assembler
      * holds its synchronous scratch slot. That owner retires it after return. */
     if(s->media_context) {
@@ -411,6 +419,35 @@ static void fifo_barrier(ws63_service_channel *s,unsigned slot,unsigned edge,uns
     m->handle=s->native.handle;m->reason=(uint8_t)reason;m->edge=(uint8_t)edge;
 }
 #endif
+#ifdef WS63_RX_PRIOR_HISTORY
+/* Use the previous Host's complete history only from its direct successor.
+ * The old record is read after the push and before clearing the checkpoint. */
+static __attribute__((noinline)) void fifo_cross(ws63_rx_fifo_wait *p,
+    const receive_resolution *q,uint32_t us)
+{
+    struct ws63_rx_cross_sample *v=&p->peak;
+    if(v->calls++ && us<=v->delay_us)return;
+    const ws63_native_rx *r=q->record;
+    v->delay_us=us;v->group=r->native_base;v->queued_us=r->enqueue_after_us;
+    v->take_us=r->dequeued_us;v->parsed_us=q->host_us;v->complete_us=q->complete_us;
+    v->projected_us=q->projected_us;v->target_us=q->due;v->decision_us=q->channel->rx.last_observation;
+    const ws63_rx_wake_trace *w=&r->wake;
+    v->notify_token=w->notify_token;v->notify_post=w->notify_post;
+    v->take_token=w->take_token;v->take_post=w->take_post;v->stage=r->notify_stage;
+    v->check_us=0;v->edge=0;v->reason=0;
+    v->result=ws63_native_work_rx_prior(w,r->enqueue_before_us,r->enqueue_after_us,
+        r->dequeued_us,r->notify_stage,r->notify_age_us,&v->prior);
+    v->tx_matches=0;
+    if(v->result!=AUDIO_OK || !v->prior.tx_ticket)return;
+    for(unsigned i=0;i<2;++i) {
+        const ws63_recent_publish *tx=&q->channel->timing.recent[i];
+        if(tx->ticket==v->prior.tx_ticket && tx->parent==v->prior.tx_parent &&
+           tx->stream==v->prior.tx_stream) {
+            ++v->tx_matches;v->tx=*tx;
+        }
+    }
+}
+#endif
 static void fifo_history(ws63_service_channel *s,ws63_rx_fifo_wait *p,const ws63_native_rx *r,
     uint64_t due,unsigned late)
 {
@@ -421,6 +458,12 @@ static void fifo_history(ws63_service_channel *s,ws63_rx_fifo_wait *p,const ws63
            m->parent==r->generation && m->handle==r->handle && m->reason<=BLOCK_SINK_SOON && m->edge<3) {
             unsigned k=m->reason-1u;
             ++p->deferred[k];++p->by_edge[m->edge];
+#ifdef WS63_RX_PRIOR_HISTORY
+            if(p->peak.calls && p->peak.group==r->native_base && p->peak.queued_us==r->enqueue_after_us &&
+               p->peak.take_us==r->dequeued_us) {
+                p->peak.check_us=m->seen_us;p->peak.reason=m->reason;p->peak.edge=m->edge;
+            }
+#endif
             if(late) {
                 ++p->late_deferred[k];++p->late_edge[m->edge];
                 if(due && m->seen_us<due)++p->seen_before;
@@ -454,8 +497,10 @@ static void fifo_history(ws63_service_channel *s,ws63_rx_fifo_wait *p,const ws63
 /* Only after the existing owner, handle, epoch and identity checks and
  * synchronous periodic push. Skips pre-decoder rejects, includes late pushes.
  * No time reads, locks, dispatches or changes to the borrowed queue record. */
-static void fifo_wait(ws63_service_channel *s,const ws63_native_rx *r,uint64_t observed,uint64_t due)
+static void fifo_wait(ws63_service_channel *s,const receive_resolution *q)
 {
+    const ws63_native_rx *r=q->record;
+    uint64_t observed=q->host_us,due=q->due;
     unsigned slot=s->rx_totals.epochs;
     if(slot>=2 || s->rx_resyncs || !s->stream_generation || !s->rx_epoch) {
         s->fifo_overflow=1;return;
@@ -491,7 +536,7 @@ static void fifo_wait(ws63_service_channel *s,const ws63_native_rx *r,uint64_t o
         else if(r->dequeued_us>=due)++p->at_take;
         else ++p->after_take;
     }
-    fifo_history(s,p,r,due,late);
+
 #else
     (void)due;
 #endif
@@ -509,18 +554,26 @@ static void fifo_wait(ws63_service_channel *s,const ws63_native_rx *r,uint64_t o
             } else if(w->take_post && w->take_token && w->notify_post==w->take_post-1u &&
                     w->notify_token==w->take_token-1u) {
                 ++p->cross;cross=1;
-            } else {++p->unknown;return;}
+            } else {++p->unknown;cross=2;}
 #ifdef WS63_RX_NOTIFY_STAGE
-            unsigned m=r->notify_stage;
-            unsigned k=!m || m>WS63_HOST_STAGE_LAST?0:m==WS63_STAGE_PERIODIC?1:
-                m==WS63_STAGE_PUBLIC?2:m==WS63_STAGE_FLUSH?3:m==WS63_STAGE_ROOT_RX?4:5;
-            ++p->phase[cross][k];
-            if(late)++p->phase_late[cross][k];
+            if(cross<2) {
+                unsigned m=r->notify_stage;
+                unsigned k=!m || m>WS63_HOST_STAGE_LAST?0:m==WS63_STAGE_PERIODIC?1:
+                    m==WS63_STAGE_PUBLIC?2:m==WS63_STAGE_FLUSH?3:m==WS63_STAGE_ROOT_RX?4:5;
+                ++p->phase[cross][k];
+                if(late)++p->phase_late[cross][k];
+#ifdef WS63_RX_PRIOR_HISTORY
+                if(late && cross)fifo_cross(p,q,us);
+#endif
+            }
 #else
             (void)cross;
 #endif
         }
     }
+#ifdef WS63_RX_NOTIFY_STAGE
+    fifo_history(s,p,r,due,late);
+#endif
 }
 #endif
 static void rx(const ws63_native_rx *r,void *user)
@@ -598,7 +651,7 @@ static void rx(const ws63_native_rx *r,void *user)
 #ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
     receive_chain(s,r,&identity,chain_begin,now,projected_us);
 #ifdef WS63_RX_FIFO_WAIT
-    fifo_wait(s,r,now,resolution.due);
+    fifo_wait(s,&resolution);
 #endif
 #endif
 #endif

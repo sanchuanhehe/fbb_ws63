@@ -220,6 +220,16 @@ typedef struct {
     uint32_t ticket,stream_generation;
 } ws63_service_clock_rescue;
 #endif
+#if defined(WS63_AUDIO_PCM_HOST_HISTORY) && defined(WS63_AUDIO_PCM_TX_RESERVE)
+/* Only the two most recent Host adapter exits. A ticket alone cannot
+ * identify the previous callback. Cross-reference the worker mark too. */
+typedef struct {
+    uint64_t intended,target,through_us,selected_us;
+    uint32_t parent,stream,ticket;
+    int32_t result;
+    uint8_t edge,assigned,stage;
+} ws63_recent_publish;
+#endif
 /* One serialized channel owner, fixed workspace, no payload/reference owner.
  * Explicit conditional experimental policy, never a calibrated clock proof. */
 typedef struct {
@@ -288,6 +298,9 @@ typedef struct {
         uint32_t parent,stream,period_us,ordinal,ticket;
         uint32_t considered,early[2],matched,expired,different,stale;
     } turn;
+#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+    ws63_recent_publish recent[2];
+#endif
 #endif
     uint32_t tx_attempts,tx_accepted,tx_rejected,rx_mapped,clock_errors,origin_checks;
     uint32_t receipt_assigned,receipt_entry_late,receipt_clock_late;

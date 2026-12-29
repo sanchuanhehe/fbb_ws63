@@ -22,6 +22,65 @@ static ws63_rx_wake_trace previous_wake,last_wake;
 _Static_assert(sizeof(ws63_native_rx)==752,"fixed reserve ABI");
 static uint8_t next_marker,last_marker,previous_marker;
 static uint64_t marked_at[2];
+#ifdef WS63_RX_PRIOR_HISTORY
+static const struct {
+    unsigned prefix,tail;
+    audio_result result;
+} prior_cases[]={
+    {0,0,AUDIO_OK},{0,6,AUDIO_OK},{0,7,AUDIO_OK},{0,35,AUDIO_OK},
+    {29,5,AUDIO_OK},{31,1,AUDIO_E_RESOURCE},{32,0,AUDIO_E_RESOURCE},
+    {0,1,AUDIO_E_DATA},{1,1,AUDIO_E_STALE}
+};
+static unsigned prior_case,prior_checked;
+static void check_prior(const ws63_native_rx *r)
+{
+    const uint64_t before=r->enqueue_before_us,after=r->enqueue_after_us,t=work_clock;
+    const unsigned locks=fixture_irq_locks;
+    const uint8_t stage=r->notify_stage;
+    ws63_rx_wake_trace w=r->wake;
+    ws63_rx_prior out;
+#define PRIOR() ws63_native_work_rx_prior(&w,before,after,r->dequeued_us,stage,r->notify_age_us,&out)
+    audio_result result=PRIOR();
+    if(w.notify_post==w.take_post || !stage || w.cancelled || w.notify_post+1u!=w.take_post) {
+        assert(result!=AUDIO_OK);
+    } else {
+        assert(result==prior_cases[prior_case].result);
+        ++prior_checked;
+        if(result==AUDIO_OK) {
+            unsigned n=prior_cases[prior_case].tail,room=31u-prior_cases[prior_case].prefix;
+            unsigned kept=n<room?n:room;
+            if(kept>WS63_RX_PRIOR_POINTS)kept=WS63_RX_PRIOR_POINTS;
+            assert(out.total==n && out.used==kept && out.overflow==(n>kept) && out.history_overflow==(n>room));
+            assert(out.before_us==before && out.age_us==r->notify_age_us &&
+                   out.reserve_us==w.reserve_us && w.reserve_us<=out.next_enter_us &&
+                   out.next_enter_us<=r->dequeued_us);
+            assert(out.notify_token==w.notify_token && out.take_token==w.take_token &&
+                   out.notify_post==w.notify_post && out.take_post==w.take_post &&
+                   out.notify.stage==stage && out.notify.at_us==after-r->notify_age_us &&
+                   out.entered_us<=out.notify.at_us && after<=out.exit_us && out.exit_us<=w.reserve_us);
+            for(unsigned i=0;i<kept;i++) {
+                assert(out.points[i].stage==(i&1u?WS63_STAGE_FLUSH:WS63_STAGE_SOURCE) &&
+                       out.points[i].mark==out.notify.mark+i+1u &&
+                       out.points[i].at_us>=after && out.points[i].at_us<=out.exit_us);
+            }
+            assert(ws63_native_work_rx_prior(&w,before,after,r->dequeued_us,stage,r->notify_age_us+1u,&out)!=AUDIO_OK);
+            assert(ws63_native_work_rx_prior(&w,after+1u,after,r->dequeued_us,stage,r->notify_age_us,&out)!=AUDIO_OK);
+            assert(ws63_native_work_rx_prior(&w,before,after,before,stage,r->notify_age_us,&out)!=AUDIO_OK);
+            assert(ws63_native_work_rx_prior(&w,before,after,r->dequeued_us,0,r->notify_age_us,&out)!=AUDIO_OK);
+            in_irq=1;assert(PRIOR()==AUDIO_E_CONTEXT);in_irq=0;
+            rx_tid=14;assert(PRIOR()==AUDIO_E_CONTEXT);rx_tid=15;
+#define BAD_PRIOR(change) do { change;assert(PRIOR()!=AUDIO_OK);w=r->wake; } while(0)
+            BAD_PRIOR(++w.take_post);BAD_PRIOR(++w.notify_post);
+            BAD_PRIOR(++w.notify_token);BAD_PRIOR(++w.take_token);
+            BAD_PRIOR(++w.reserve_us);BAD_PRIOR(w.valid=0);BAD_PRIOR(w.cancelled=1);
+            BAD_PRIOR(w.state|=WS63_RX_PRODUCING);BAD_PRIOR(w.route=WS63_RX_WAKE_QUEUED);
+#undef BAD_PRIOR
+        }
+    }
+    assert(work_clock==t && fixture_irq_locks==locks);
+#undef PRIOR
+}
+#endif
 static void stamp_marker(void)
 {
     assert(ws63_native_work_stage(next_marker)==AUDIO_OK);
@@ -77,6 +136,9 @@ static void received_for_drain(const ws63_native_rx *r,void *unused)
 #ifdef WS63_RX_WAKE_TRACE
     previous_wake=last_wake;last_wake=r->wake;
 #ifdef WS63_RX_NOTIFY_STAGE
+#ifdef WS63_RX_PRIOR_HISTORY
+    check_prior(r);
+#endif
     previous_marker=last_marker;last_marker=r->notify_stage;
     if(last_marker) {
         assert(last_wake.state&WS63_RX_ACTIVE);
@@ -126,7 +188,17 @@ static void host_for_drain(void *unused)
 {
     (void)unused;assert(rx_tid==15 && !nesting && !in_irq);
 #ifdef WS63_RX_NOTIFY_STAGE
+#ifdef WS63_RX_PRIOR_HISTORY
+    if(tail_feed)for(unsigned i=0;i<prior_cases[prior_case].prefix;i++)
+        assert(ws63_native_work_stage(WS63_STAGE_CHANNEL)==AUDIO_OK);
+#endif
     if(next_marker)stamp_marker();
+#ifdef WS63_RX_PRIOR_HISTORY
+    if(tail_feed && prior_case==8) {
+        work_clock-=10; /* two indistinguishable markers in one TCXO bin */
+        assert(ws63_native_work_stage(WS63_STAGE_PERIODIC)==AUDIO_OK);
+    }
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_WALL
     assert(ws63_native_work_source_scope(gap_parent,gap_generation,10000)==AUDIO_OK);
@@ -164,7 +236,14 @@ static void host_for_drain(void *unused)
     assert(ws63_native_iob_poll_budget(budget)==AUDIO_OK);
     poll_lock_count=fixture_irq_locks-before;
 #ifdef WS63_RX_WAKE_TRACE
-    if(tail_feed){tail_feed=0;feed();}
+    if(tail_feed){
+        tail_feed=0;feed();
+#ifdef WS63_RX_PRIOR_HISTORY
+        for(unsigned i=0;i<prior_cases[prior_case].tail;i++)
+            assert(ws63_native_work_stage(i&1u?WS63_STAGE_FLUSH:WS63_STAGE_SOURCE)==AUDIO_OK);
+        if(prior_case==7)assert(ws63_native_work_stage(0)==AUDIO_E_ARGUMENT);
+#endif
+    }
 #endif
 }
 static void turn(void)
@@ -393,6 +472,17 @@ int main(void)
            previous_entry.at_us<newest_entry.at_us);
 #endif
     assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+#endif
+#ifdef WS63_RX_PRIOR_HISTORY
+    assert(prior_checked==1); /* original tail notification is the last old mark */
+    for(prior_case=1;prior_case<sizeof(prior_cases)/sizeof(prior_cases[0]);prior_case++) {
+        next_marker=WS63_STAGE_PERIODIC;tail_feed=1;turn();
+        next_marker=WS63_STAGE_PUBLIC;notified_turn();
+        assert(prior_checked==prior_case+1u);
+    }
+    prior_case=0;next_marker=WS63_STAGE_PERIODIC;tail_feed=1;turn();
+    budget=0;notified_turn();budget=AUDIO_RX_SLOTS;notified_turn();
+    assert(last_wake.notify_post+2u==last_wake.take_post && ws63_native_work_wait()==AUDIO_E_TIMEOUT);
 #endif
     /* Not an empty proof: zero budget, exhausted one-record budget, and a new
      * record queued behind a still-borrowed callback all preserve RX. */

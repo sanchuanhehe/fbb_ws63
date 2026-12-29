@@ -20,6 +20,9 @@ typedef struct {
 } ws63_queue_slack;
 #if defined(WS63_RX_WAKE_TRACE) && defined(WS63_AUDIO_PCM_READY_PROJECT) && defined(WS63_AUDIO_PCM_TX_RESERVE)
 #define WS63_RX_FIFO_WAIT 1
+#ifdef WS63_RX_PRIOR_HISTORY
+#include "ws63_service_timing.h"
+#endif
 /* Task-only, two normal receive epochs. No pointers or FIFO ABI changes. */
 typedef struct {
     uint32_t stream,epoch,max_us,notify_post,take_post;
@@ -41,6 +44,20 @@ typedef struct {
     uint16_t deferred[6],late_deferred[6],by_edge[3],late_edge[3];
     uint16_t seen_before,late_at_first,unresolved,without_check;
     uint16_t retained,irq_covers,irq_after,irq_unknown;
+#ifdef WS63_RX_PRIOR_HISTORY
+    /* Longest active, cross-post, late FIFO residence per stream.
+     * Keep failed lookups visible. No selection by available evidence. */
+    struct ws63_rx_cross_sample {
+        ws63_rx_prior prior;
+        ws63_recent_publish tx;
+        uint8_t tx_matches;
+        uint64_t group,queued_us,check_us,take_us,parsed_us,complete_us,projected_us,target_us,decision_us;
+        uint32_t notify_token,notify_post,take_token,take_post,delay_us;
+        uint16_t calls;
+        uint8_t stage,reason,edge;
+        int result;
+    } peak;
+#endif
 #endif
 } ws63_rx_fifo_wait;
 #endif

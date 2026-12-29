@@ -600,6 +600,25 @@ typedef struct {
     uint32_t post,used,seen,errors;
     ws63_host_stage_point points[WS63_HOST_HISTORY_POINTS];
 } ws63_host_stage_history;
+#ifdef WS63_RX_NOTIFY_STAGE
+#define WS63_RX_PRIOR_HISTORY 1
+enum { WS63_RX_PRIOR_POINTS=6 };
+typedef struct {
+    uint64_t entered_us,exit_us,before_us,reserve_us,next_enter_us;
+    uint32_t notify_token,notify_post,take_token,take_post,total,age_us;
+    uint32_t tx_parent,tx_stream,tx_ticket,tx_index;
+    uint8_t used,overflow,history_overflow;
+    ws63_host_stage_point notify,points[WS63_RX_PRIOR_POINTS];
+} ws63_rx_prior;
+_Static_assert(sizeof(ws63_rx_prior)==200,"bounded adjacent post evidence");
+/* Consuming Host callback only. Pass the original slot timestamps and notice.
+ * On OK, total counts ALL later marks, used is the retained prefix. Zero
+ * later marks means notify was the final marker before exit. overflow means
+ * total > used, history_overflow means the original 32-point history filled
+ * and missed marks. No output is evidence on error. Never an RX admission. */
+audio_result ws63_native_work_rx_prior(const ws63_rx_wake_trace *wake,uint64_t enqueue_before_us,
+    uint64_t enqueue_after_us,uint64_t dequeued_us,uint8_t stage,uint32_t age_us,ws63_rx_prior *out);
+#endif
 #endif
 typedef struct {
     uint64_t captured_us,enqueue_begin_us,enqueue_end_us,host_enter_us,previous_exit_us;

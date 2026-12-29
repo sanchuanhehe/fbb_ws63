@@ -229,7 +229,18 @@ static ws63_source_irq_custody source_irq_custody;
 static void observe_source_irq(uint64_t due,uint64_t fired,int valid);
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY
+#ifdef WS63_RX_PRIOR_HISTORY
+static ws63_host_stage_history history_pair[2];
+static ws63_host_stage_history *active_history;
+#define host_history (*active_history)
+static struct {
+    uint64_t entered_us;
+    long tid;
+    uint32_t token,tx_parent,tx_stream,tx_ticket,tx_index;
+} prior_owner;
+#else
 static ws63_host_stage_history host_history;
+#endif
 _Static_assert(sizeof(ws63_host_stage_point)==16,"Host history point RV32/host layout");
 #endif
 #endif
@@ -891,6 +902,9 @@ static __attribute__((noinline)) int source_host_enter(void)
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
     host_stage.stage=host_stage.post=0;host_stage.begin_us=0;
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY
+#ifdef WS63_RX_PRIOR_HISTORY
+    active_history=&history_pair[source_jobs.post&1u]; /* select once, never in the marker */
+#endif
     /* Only used points can escape; no per-post clearing of the array. */
     host_history.post=source_jobs.post;host_history.used=host_history.seen=host_history.errors=0;
 #endif
@@ -1063,8 +1077,17 @@ static __attribute__((noinline)) void source_host_leave(void)
             source_jobs.post,source_jobs.marked!=0,work.dirty,work.stats.host_timer_signals);
     }
 #endif
+#ifdef WS63_RX_PRIOR_HISTORY
+    prior_owner.tx_ticket=0;
+#endif
     if(source_jobs.marked) {
         ws63_source_job_sample *r=&source_jobs.current;r->host_exit_us=now;
+#ifdef WS63_RX_PRIOR_HISTORY
+        if(r->post==source_jobs.post && r->ticket) {
+            prior_owner.tx_ticket=r->ticket;prior_owner.tx_index=r->index;
+            prior_owner.tx_parent=r->parent;prior_owner.tx_stream=r->generation;
+        }
+#endif
         r->valid=now>=r->generated_us && now>=r->host_enter_us && now>=r->due_us;
         source_count(&source_jobs.stats.completed);
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
@@ -1107,6 +1130,10 @@ static __attribute__((noinline)) void source_host_leave(void)
     }
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     source_jobs.previous_exit_us=now;source_jobs.previous_post=source_jobs.post;
+#ifdef WS63_RX_PRIOR_HISTORY
+    prior_owner.entered_us=source_jobs.entered_us;
+    prior_owner.tid=work.host_tid;prior_owner.token=work.publication;
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
     if(auth_claim.pending)auth_claim_finish(NULL);
@@ -1313,6 +1340,63 @@ audio_result ws63_native_work_source_partial_read(unsigned index,ws63_source_par
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY
+#ifdef WS63_RX_PRIOR_HISTORY
+/* Single Host writer. The previous post is immutable until this callback
+ * returns. No IRQ, clock read, new exclusion or full-history temporary. */
+audio_result ws63_native_work_rx_prior(const ws63_rx_wake_trace *w,uint64_t before,
+    uint64_t after,uint64_t dequeued,uint8_t stage,uint32_t age,ws63_rx_prior *out)
+{
+    if(!w || !out)return AUDIO_E_ARGUMENT;
+    if(!source_context() || !work.pending || !work.callback_active || work.producing)return AUDIO_E_CONTEXT;
+    memset(out,0,offsetof(ws63_rx_prior,points));
+    if(w->valid!=1 || w->cancelled || !w->notify_token || !w->notify_post ||
+       !w->take_token || !w->take_post || w->notify_token!=prior_owner.token ||
+       prior_owner.tid!=work.host_tid || w->notify_post!=source_jobs.previous_post ||
+       w->take_post!=source_jobs.post || w->take_token!=work.publication ||
+       w->notify_token+1u!=w->take_token || w->notify_post+1u!=w->take_post ||
+       w->reserve_us!=work.reserve_us ||
+       (w->state&(WS63_RX_PENDING|WS63_RX_ACTIVE|WS63_RX_PRODUCING))!=(WS63_RX_PENDING|WS63_RX_ACTIVE) ||
+       w->route!=((w->state&WS63_RX_PREPARE_DUE)?WS63_RX_WAKE_WRITE:WS63_RX_WAKE_ACTIVE))return AUDIO_E_STALE;
+    const ws63_host_stage_history *h=&history_pair[w->notify_post&1u];
+    if(h->post!=w->notify_post)return AUDIO_E_STALE;
+    if(h->errors || !h->used || h->used>WS63_HOST_HISTORY_POINTS || h->seen<h->used ||
+       (h->seen>h->used && h->used!=WS63_HOST_HISTORY_POINTS) ||
+       stage<WS63_STAGE_ENTRY || stage>WS63_HOST_STAGE_LAST || !prior_owner.entered_us ||
+       after<age || after-age<prior_owner.entered_us || after-age>before || before>after ||
+       after>source_jobs.previous_exit_us || source_jobs.previous_exit_us>w->reserve_us ||
+       w->reserve_us>source_jobs.entered_us || source_jobs.entered_us>dequeued)return AUDIO_E_DATA;
+    unsigned at=h->used;
+    for(unsigned i=0;i<h->used;i++) {
+        const ws63_host_stage_point *p=&h->points[i];
+        if(!p->mark || p->stage<WS63_STAGE_ENTRY || p->stage>WS63_HOST_STAGE_LAST ||
+           p->at_us<prior_owner.entered_us || p->at_us>source_jobs.previous_exit_us ||
+           (i && (p->mark!=h->points[i-1u].mark+1u || p->at_us<h->points[i-1u].at_us)))return AUDIO_E_DATA;
+        if(p->stage==stage && p->at_us==after-age) {
+            if(at!=h->used)return AUDIO_E_STALE; /* an equal-time duplicate is ambiguous */
+            at=i;
+        }
+    }
+    /* FIFO notice and enqueue are inside the same exclusion. Require a
+     * unique anchor, including against any omitted tail at the same time. */
+    if(h->seen>h->used && (at==h->used || h->points[h->used-1u].at_us<=after))return AUDIO_E_RESOURCE;
+    if(at==h->used || (at+1u<h->used && h->points[at+1u].at_us<after))return AUDIO_E_STALE;
+    out->entered_us=prior_owner.entered_us;out->exit_us=source_jobs.previous_exit_us;
+    out->notify_token=w->notify_token;out->notify_post=w->notify_post;
+    out->take_token=w->take_token;out->take_post=w->take_post;
+    if(prior_owner.tx_ticket) {
+        out->tx_ticket=prior_owner.tx_ticket;out->tx_index=prior_owner.tx_index;
+        out->tx_parent=prior_owner.tx_parent;out->tx_stream=prior_owner.tx_stream;
+    }
+    out->before_us=before;out->age_us=age;out->reserve_us=w->reserve_us;
+    out->next_enter_us=source_jobs.entered_us;
+    out->notify=h->points[at];out->total=h->seen-at-1u;
+    out->history_overflow=h->seen>h->used;
+    for(unsigned i=at+1u;i<h->used && out->used<WS63_RX_PRIOR_POINTS;i++)
+        out->points[out->used++]=h->points[i];
+    out->overflow=out->total>out->used;
+    return AUDIO_OK;
+}
+#endif
 /* Consume the marker's existing clock value, never read another clock. */
 static __attribute__((noinline)) void host_history_mark(unsigned stage,uint64_t now)
 {
@@ -1923,6 +2007,9 @@ audio_result ws63_native_work_configure(void (*callback)(void *),void *user)
     }
 #endif
     work.callback=callback; work.user=user; work.enabled=1; work.have_tid=0;
+#ifdef WS63_RX_PRIOR_HISTORY
+    prior_owner.token=0; /* never join across a registration boundary */
+#endif
     work.producer_tid=osal_get_current_tid();work.dirty=0;work.signal_enabled=0;
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
     idle_revoke();
