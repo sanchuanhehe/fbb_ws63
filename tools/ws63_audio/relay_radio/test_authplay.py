@@ -79,6 +79,21 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rx.audit(self.raw,self.board,m)
 
+    def test_cross_arm_requires_both_retired_blocks(self):
+        m=deepcopy(self.manifest)
+        m['repository']['base_commit']=q.RXGAP_COMMIT
+        for k,h in q.RXGAP.items():
+            m['files']['source/'+k]={'sha256':h}
+        self.assertEqual(q.split_family(m),'rxgap')
+        for tag in (b'',b'TURN_GAP',b'RX_CROSS'):
+            with self.assertRaisesRegex(ValueError,'missing or unexpected (TURN_GAP|RX_CROSS)'):
+                rx.audit(self.raw+tag,self.board,m)
+        for k in ('platform/ws63_native_work.c','platform/ws63_service_channel.c','app/audio_pcm_endpoint.c'):
+            o=deepcopy(m)
+            o['files']['source/'+k]['sha256']='0'*64
+            with self.assertRaises(ValueError):
+                q.split_family(o)
+
     def test_old_axis(self):
         m=deepcopy(self.manifest)
         m['repository']['base_commit']=q.OLDTURN_COMMIT

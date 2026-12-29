@@ -5229,3 +5229,63 @@ pair_delivery 和 pair_counts 各自原判失败。turn_counts 使用已有的�
 |relay-oldturn-g301-20261229|544505a8d993785cc45d8acc5be53de1d9fcfd13a1dd5e86be29eefbe6228b61|
 |control-relay-oldturn-g301-20261229-r1|2a4bf6a1f3acdd84c4d3408b24ec91ee71e6ec34438aa2e7a9b6f861cafd3bdf|
 |relay-oldturn-20261229|67837e62cf1dba83c3759147af4cf15dd87889c296bfb8e56788ee5518af7c7b|
+
+### RXGAP D2g，2026-12-29，原生队首跨轮取证与相邻已交付组后的 G 预约
+
+源码 eba1e6ed311a77732a4c46a41395be56d0ce43a4，含 708373d6b 的跨轮观测。
+沿用 OLDTURN 固件条件和两次 START。保留旧失败，不将处理范围、观测成本
+和机器码布局一起变化的结果归为某个单一原因。
+
+* 第一个观察点为原生入队。当前轮次和上一轮次交替保存原有阶段时间线。
+  每次 START 对跨相邻活动任务轮且最终准入迟到的队首计数，并选取 FIFO
+  等待最长的第一笔。以通知及取队的 post、token、父连接、流及时间核对。
+  从入队处到上次退出，最多留后六个标记，另报超出数以及原始 32 点历史截断。
+  和同票发送目标、选择及提交结果关联。旧轮未经过 TX、缺痕迹及无迟到分开。
+  仅在 Host 侧补存，退休输出。不在 IRQ 执行应用或格式化。前缀留样、最长
+  样本和总体指标按各自范围报告。墙钟不能直接拆成连续 CPU 或中断耗时。
+* 原有 PUBLIC 前后接管入口不变。仅在 G、PUBLIC 后、原计划判 EARLY、
+  无更新且在原 START 锚点时检查已准备的票。必须有上一组真实派发、同父链
+  同流及原生代次、有效 PCM 收到并归还、组序相邻、无待领取 FIFO 或持有帧。
+  在原始投影及前组实测投影两者下都留出 3750 µs，保护最新可发布时刻和
+  RX 准入与消费余量。实际票仍走原有授权、实时选组、安全及发布。两轴不符、
+  抢占越限或回调后状态不符不获特权。T 不获得该预约。
+* 保留 TURN、UPDATE_TURN 账和首次让行。新增 TURN_GAP 和 GAP_BARRIER
+  按 START 核对检查通过、绑定、发布、过期、其他及八项拒绝。
+  只有实际通过的票才算命中。以 TX 总过期、跳格、FIFO 等待与准入迟到、
+  派发与应用回调偏差、双向正式有效交付、实际消费和清退共同判断。
+
+G305／T301 后 G301／T305，各一次，零重试。保持 FT2、Polar、4 MHz、
+MCS、导频、时隙、BN 及原重传、双向加密 MIC 和正常鉴权。320 B/10 ms、
+60 ms 缓存、r1、2 ms、3750 µs 判定、两份 credit 均不变。每方向两段
+各名义 300 格，实际跨度、生成、跳格需从板端重新核对。观察 60 s。
+保留 TURN、AUTHPLAY、TAILPLAY、FASTPOLL、OLDTURN 的过期、补零、RX 晚、回调、消费、取消及资源判据。
+不得借减少源格、转移丢弃或改变严格读者来判改善。若身份、备份、恢复、
+实装回读或安全退场有疑点立即停止，质量 FAIL 单独留存，不加跑次。
+无 309、方格或 RF 设备操作。
+
+主机证据 relay-rxgap-host-20261229。隔离两次定向 9/9、17/17，整套 Clang
+ASan/UBSan 2178/2178。覆盖正式原生 FIFO、周期、应用回调与数字消费的 C 路径，
+时钟、Controller、加密和退休为夹具。relay_radio 共 79 项测试，OLDTURN
+左右两臂 turn_counts 结果逐字节不变。清单
+b7ff2cc7276385533aa338ed33bda6437b5b5cca42468146a4e2dc4d7c81917b。
+
+构建 relay-rxgap-sdk-20261229，沿用 86 项 argv。审计可写 SRAM 输入段
+180656 B，增 1548 B。控制入口 416 B、选定最长路径 2992 B。新增
+reserve_gap 96 B、fifo_cross 48 B、rx_prior 80 B，非所有路径的同时峰值。
+linked-gap.py 首次把 T 端 0x252fb4 字节当跳转，超出 0x252636 起长 304 B 的
+函数，且反汇编目标寄存器为 s0。保留首版和错误。linked-paths.py 按实际
+ELF 的 FUNC 范围与调用指令核对两端活路径，通知史仅由 fifo_cross 查询，
+cross_report 只从退休报告调用。清单
+958fbe78f66c0ab13f60628067d9cbea14cfc318476dec332b3e6760dfbe2a35。
+
+* build-host-relay-rxgap-node1-20261229。G 签名 1814784 B
+  964b01949cdd2c1e89fc08d616a42b10ee56bb229b78e26d71a0f0908aed5890。
+  FF 补齐 6101febad7aa79149371f364cb168f7a4d157c2289b81dc90afbfe63fc70c4ce。
+* build-host-relay-rxgap-node2-20261229。T 签名 1814976 B
+  5ab1882437aca3980dd0e0743088cf5386f8d73d483d731cf6e4eaa12e0fd631。
+  FF 补齐 cc71b615b4b16e0af33fce67493bcd01700ab708a9e958aa4bef048304113836。
+* 两板 [0x230000,0x3ec000)。新增两个 4 KiB 扇区 [0x3ea000,0x3ec000)
+  每板全区读回加独立段二读，对各自出厂原像、前次实装及恢复包。写后整区
+  1818624 B 逐字节核对。relay-rxgap-20261229 的 G305 计划
+  8dab60816b5da8f264666de1a092fe84f806144aa3219f02c6ff38b6758228dc。
+  仅首臂安全退场后用同一候选换向。

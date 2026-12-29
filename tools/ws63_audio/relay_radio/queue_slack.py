@@ -125,12 +125,28 @@ OLDTURN = {**FASTPOLL,
 }
 
 # Fixed source commit, UTC day, UART layout and complete producer pins.
+RXGAP_COMMIT = 'eba1e6ed311a77732a4c46a41395be56d0ce43a4'
+RXGAP = {**OLDTURN,
+    'app/audio_pcm_endpoint.c': 'b910fc99901f1d3eb6bbbc9e1ac45d75a370b6fb969d3b5458546cdae1959b53',
+    'app/audio_service_session.c': '675b010619a414b95f4f6e6357f531e5f870fa6cd7c5053143db77a72e7b1a12',
+    'app/audio_service_session.h': '073c122f811d66fab05848004b623b5639a19be52aa15ccd83b1a1d617db5d95',
+    'platform/ws63_native_work.c': '2f732c11e9443b9bb111f9218679e17bfd5b5863fab402c57b4915859c67ed9f',
+    'platform/ws63_native_work.h': '980fe4a55d4deaaac416bcd564a8e744d3da1b778ce830a567e4918f1a5937ba',
+    'platform/ws63_service_channel.c': '0ccc2cfd4d5dcc36ccf019e95187c2841b2343c1176dbb12132e7d58934f80ca',
+    'platform/ws63_service_channel.h': 'ab7ff6a327bfcdde63df94ed91d4114b0fb703a926c1f03bd7ba493407c3496b',
+    'platform/ws63_service_timing.c': '47d10935aa44cb1374bb8931e519b54db8dee4ffdfb86f163e2471d13ae39da9',
+    'platform/ws63_service_timing.h': 'e69e790a82388ae418bdf4f286c8d4befb29ef331f3dcb4d99b39744cb6e2809',
+    'platform/ws63_turn_trace.h': '66e1b29349b7ab7d408129e893512c2245f12078e00ea5d5881186dd267bca59',
+}
+
+
 def strict_arms():
     return {'advance':(ADVANCE_COMMIT,'20261229','advance',ADVANCE),
             'authplay':(AUTHPLAY_COMMIT,'20261229','authplay',AUTHPLAY),
             'tailplay':(TAILPLAY_COMMIT,'20261229','tailplay',TAILPLAY),
             'fastpoll':(FASTPOLL_COMMIT,'20261229','tailplay',FASTPOLL),
-            'oldturn':(OLDTURN_COMMIT,'20261229','tailplay',OLDTURN)}
+            'oldturn':(OLDTURN_COMMIT,'20261229','tailplay',OLDTURN),
+            'rxgap':(RXGAP_COMMIT,'20261229','tailplay',RXGAP)}
 
 
 SPLIT_PINS = {'balance':BALANCE,**{name:v[3] for name,v in strict_arms().items()}}
@@ -146,12 +162,14 @@ def arm_for_commit(commit):
         return None
     name = found[0]
     _,day,layout,pins = arms[name]
-    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay'}.get(name,'authplay')
+    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay'}.get(name,'authplay')
     required = {'advance':ADVANCE,'authplay':AUTHPLAY,'tailplay':TAILPLAY}[expected]
     if name == 'fastpoll':
         required = FASTPOLL
     if name == 'oldturn':
         required = OLDTURN
+    if name == 'rxgap':
+        required = RXGAP
     check(len(found) == 1 and name not in ('turn','duplex','balance')
           and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name)
           and re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9]{8}',day)

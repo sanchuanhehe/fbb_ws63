@@ -168,3 +168,20 @@ START 的顺序及拒绝条件。queue_slack 另核对 audio_core.c 和 audio_in
 UPDATE_TURN 两个 START 各一条。waiting 为第二入口实际进入非空闲更新检查，包含 G。eligible 才通过 T 被动首个更新的快照检查。due 再过真实 FIFO 与原 TURN 余量门，bound 才安装票，之后按发布、过期和其他分账。不能从 waiting 推算能挽回的帧数。
 
 RX_FIRST_BARRIER 每段一条，真实队首原锁同时读出入队时刻。任务保存首次被延后的检查点，后续相同队首不覆盖。进入周期提交时按父、流、RX 代次、句柄、原生计数及入队时标匹配。六项依次为已到期持有帧、即将到期持有帧、已到期消费、无准入提示、提示过时、消费先于准入。三个检查点依次为 PUBLIC 前、后及轮尾。late 为其中准入迟到，early 和 past 按首次观察是否早于交付目标，rest 是无匹配首次延后记录的迟到，不能归为无线丢失。unknown 和 pending 对不齐即证据失败。span 分开记录使用保留参考时的样本、迟到且被拒读钟区间在 FIFO 等待内覆盖交付线、其他合格区间和未归类项。区间不是 IRQ 执行耗时，已过目标后执行和非迟到不能混入覆盖次数。所有新增输出在退休任务中完成。
+
+### RXGAP 的跨轮 FIFO 与 G 端预约
+
+沿用前述 Python 3 的 `turn_counts.py` 命令和两端证据清单，按源码及固件版本
+选择解析器。输出在各板 `ingress.rx_cross.streams` 和 `ingress.turn_gap.streams`。
+`python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio` 可离线回归。
+只读已封存的双板记录，不访问设备或签名密钥，不烧录或复位。
+
+* `rx_cross.py` 每次 START 取原生通知与取队在相邻活动 Host 轮、最终准入迟到
+  且 FIFO 等待最长的一笔，并列时保留第一笔。通知和取队的 token、post、
+  现有阶段时标及原票据交叉校验。最多保留通知后六个阶段，缺失、历史截断、
+  样本截断和没有相邻轮迟到分开报告。阶段墙钟包含抢占。未保留项不补猜。
+* `turn_gap.py` 检查 G 在 PUBLIC 后的同轴相邻预约。GAP_BARRIER 的八个槽依次为
+  身份、前组、交付、持有、投影、未决、年龄、余量。部分 EARLY 在进入八项
+  检查前返回。TURN_GAP 按余量通过、绑定、发布、过期和其他分别核对，
+  与 T 旧轴 UPDATE_TURN 分离且受原 TURN 总数约束。通过检查次数与成功发包、
+  真实接收应分别统计。任何局部证据都不改变原质量门槛。

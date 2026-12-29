@@ -150,7 +150,7 @@ def checkpoints(data, timing, last, totals, streams):
                 records=marks, after_llcp=a, reserved_rx=held, entry=e)
 
 
-def sink_split(data, formal, report, *, phase=False, auth=False, tail=False, old=False):
+def sink_split(data, formal, report, *, phase=False, auth=False, tail=False, old=False, gap_role=None):
     """Reuse the full TURN verifier even when the lifecycle reader returns early."""
     from turn_counts import turn
     fields = b'parent slot stream turn_due:2 held_due:2 rx_due:3 no_hint:3 early_play dispatch delivered late'
@@ -174,6 +174,9 @@ def sink_split(data, formal, report, *, phase=False, auth=False, tail=False, old
     trace = turn(data,report['parent'],windows,require_edges=True)
     if old:
         report['old_turn'] = old_turn(data,report,trace['edges']['by_START'])
+        if gap_role is not None:
+            import turn_gap
+            report['turn_gap'] = turn_gap.audit(data,report,trace,gap_role,formal['native']['deltas'])
     for i,(r,w) in enumerate(zip(split,trace['edges']['by_START'],strict=True)):
         tx = [w['before'],w['after']]
         rx = report['lifetime']['records'][3*i:3*i+3]
@@ -325,8 +328,13 @@ def audit(data, board, build, *, wake=None):
     phase = family in arms
     tail = phase and arms[family][2] == 'tailplay'
     auth = tail or (phase and arms[family][2] == 'authplay')
+    gap = family == 'rxgap'
+    old = gap or family == 'oldturn'
+    for k in (b'RX_CROSS',b'TURN_GAP',b'GAP_BARRIER'):
+        check(gap == (k in data), 'missing or unexpected '+k.decode())
+    check(gap or b'RX_PRIOR_' not in data, 'unexpected RX_PRIOR')
     for k in (b'UPDATE_TURN',b'RX_FIRST_BARRIER'):
-        check((family == 'oldturn') == (k in data), 'missing or unexpected '+k.decode())
+        check(old == (k in data), 'missing or unexpected '+k.decode())
     check(tail == (b'TAIL_PLAY' in data), 'missing or unexpected TAIL_PLAY')
     check(auth == (b'AUTH_PLAY' in data), 'missing or unexpected AUTH_PLAY')
     check(phase == (b'RX_FIFO_PHASE' in data), 'missing or unexpected RX_FIFO_PHASE')
@@ -381,12 +389,17 @@ def audit(data, board, build, *, wake=None):
                       'Checkpoints are lifetime owner calls, not delivered SDUs.',
                 full_acceptance=False)
     if family:
-        out['sink_split'] = sink_split(data,board['formal'],out,phase=phase,auth=auth,tail=tail,old=family=='oldturn')
-        if family == 'oldturn':
+        out['sink_split'] = sink_split(data,board['formal'],out,phase=phase,auth=auth,tail=tail,old=old,
+                                      gap_role=board['role'] if gap else None)
+        if old:
             check(board['role'] in (0,1) and (board['role'] or
                   all(t['eligible']==0 for t in out['old_turn']['tx'])), 'passive opportunity on G')
     if phase:
         out['fifo_phase'] = fifo_phase(data,out,t['retained_rx_chain']['rows'])
+    if gap:
+        import rx_cross
+        out['rx_cross'] = rx_cross.audit(data,out,build['pcm_host_stage_version'],
+                                         t['retained_rx_chain']['rows'],wake=wake)
     if auth:
         out['auth_play'] = auth_play(data,board,build,out)
     if tail:
