@@ -1,0 +1,229 @@
+"""Pure fixtures and immutable, previously sealed artifacts. No device entry."""
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+def guard(name,args):
+    if name=='subprocess.Popen':
+        if Path(args[0]).name!='llvm-nm' or len(args[1])!=3 or args[1][1]!='-S':
+            raise AssertionError('no live subprocess')
+    if name in ('os.system','socket.connect','socket.bind'):raise AssertionError('not offline')
+    if name=='open' and type(args[0]) is str and args[0].startswith(('/dev/tty','/dev/bus','/sys/','/proc/')):
+        raise AssertionError('no live access')
+if __name__=='__main__':
+    sys.addaudithook(guard)
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import handoff as h
+sys.path.insert(0,str(h.F/'relay_idle'))
+import test_solo
+
+def fixture(g='23121301'):
+    sdk=h.A/'relay-idle-sdk-20261228'
+    ck=json.loads((sdk/'check.json').read_text())
+    nodes=[dict(build=x['candidate']['build'],signed=x['candidate']['digests'][h.APP],
+                elf=x['candidate']['digests'][h.ELF]) for x in ck]
+    now=h.digest({p.name:h.sha(p.read_bytes()) for p in h.F.glob('*.py') if not p.name.startswith('test_')})
+    return dict(window='relay-fake-window',trial='control-fake',g=g,tools=now,
+         expected='0'*64,sdk=sdk.name,sdk_g='23121305',sdk_sha='88f13fddacb52329358aff26a17ba709dc1f0fcb9faaaa746930310ffcea016f',
+         base=ck[0]['candidate']['base'],nodes=nodes,ends={s:h.OLD for s in h.PAIR})
+
+def predecessor():
+    return dict(window='relay-idle-window-20261229',trial='control-relay-idle-g305-20261229-r1',
+                g='23121305',tools='59f577797d61a8f9b92154bbfc20c11645deb56fb711481c42e6f9b15ba40f70',
+                expected='ac8fac6ca09f9f429b65ed554ec37301333bbe79bbba6f38682b421905d81775',
+                window_sha='4b6cf34ca4db164cf400bb098cef0a9d89f686333e45507a8f0026de87b99e2f',
+                trial_sha='d8f4ceeea813c978b7bd9862acba46fae0fdc86558e260f42722db19d193f18b')
+
+class Host(unittest.TestCase):
+    def test_private_instances_and_swap(self):
+        a,b=[h._operator(fixture(s)) for s in h.PAIR]
+        self.assertIsNot(a.q,b.q)
+        for c in (a,b):
+            self.assertEqual(c.PAIR,c.q.solo.PAIR)
+            self.assertEqual(c.g._out(c.T),c.q.S/'new'/c.T)
+            self.assertEqual(c.RESET,h.RESET[c.G])
+            p=dict(installations={sn:dict(build=f'build-fake-{n}') for n,sn in enumerate(c.PAIR,1)})
+            c.N={sn:h.A/pin['build'] for sn,pin in p['installations'].items()}
+            self.assertEqual(c._argv()[c._argv().index('--client-serial')+1],c.G)
+            for n,sn in enumerate(c.PAIR,1):
+                entry=c.g._plan(p,sn)
+                self.assertEqual(entry['argv'][2:4],[sn,str(c.N[sn])])
+                self.assertIn('adapter serial '+sn,' '.join(entry['reset']))
+                self.assertEqual(entry['serial'],sn)
+                self.assertEqual(entry['candidate']['build'],f'build-fake-{n}')
+                self.assertEqual(c.q.PRE['application'],(h.BASE,h.OLD-h.BASE))
+        self.assertEqual(a.G,b.T)
+        self.assertRaises(ValueError,h._roles,'23121309')
+    def test_real_archived_binaries(self):
+        for g in h.PAIR:
+            p=fixture(g)
+            c=h._operator(p)
+            pins=h._sdk(c,p)
+            for i,sn in enumerate(c.PAIR):
+                self.assertEqual(pins[sn]['wall'],[0xa39f58,508])
+                self.assertEqual(pins[sn]['files'][h.APP],p['nodes'][i]['signed'])
+                self.assertEqual(pins[sn]['full'][:8],('da9d7ef5','632e3bc9')[i])
+        for name in ('signed','elf'):
+            p=fixture()
+            p['nodes'][0][name]='0'*64
+            self.assertRaises(ValueError,h._sdk,h._operator(p),p)
+        for field,val in [('sdk_sha','0'*64),('tools','0'*64),('base','f'*40),('ends',{s:h.UP for s in h.PAIR})]:
+            p=fixture();p[field]=val
+            self.assertRaises(ValueError,h._sdk,h._operator(p),p)
+    def test_geometry(self):
+        a,b=h.OLD-h.BASE,h.UP-h.BASE
+        for length in (a-4095,a,a+1,b):
+            end=h.OLD if length<=a else h.UP
+            self.assertEqual(h._end(length,end),end)
+            self.assertRaises(ValueError,h._end,length,h.UP if end==h.OLD else h.OLD)
+        for length in (a-4096,b+1):self.assertRaises(ValueError,h._end,length,h.UP)
+        self.assertRaises(ValueError,h._prior_image,bytes(a),h.UP,b'')
+        self.assertRaises(ValueError,h._prior_image,bytes(a),h.UP,bytes(4096))
+        self.assertRaises(ValueError,h._prior_image,bytes(b),h.OLD,b'')
+        self.assertEqual(len(h._prior_image(bytes(a),h.UP,b'\xff'*4096)),b)
+        c=h._operator(fixture())
+        h._span(c.q,h.UP)
+        self.assertEqual(c.q.PRE['tail'],(h.OLD,4096))
+        self.assertEqual(c.q.POST['application'],(h.BASE,b))
+        self.assertEqual(c.q.solo.END,h.UP)
+        self.assertRaises(ValueError,h._span,c.q,h.UP+4096)
+    def test_packages_both_sizes(self):
+        p=fixture()
+        c=h._operator(p)
+        for sn in c.PAIR:
+            template=c.q.due('restore/'+sn+'/restore.fwpkg')
+            loader=(h.A/p['nodes'][0]['build']/'loaderboot.bin')
+            old=template[-(h.OLD-h.BASE)-16:-16]
+            self.assertEqual(template,h._restore_bytes(template,loader.read_bytes(),old))
+            for end in (h.OLD,h.UP):
+                h._span(c.q,end)
+                new=old+b'\xff'*(end-h.OLD)
+                blob=h._restore_bytes(template,loader.read_bytes(),new)
+                with tempfile.TemporaryDirectory() as f:
+                    app=Path(f)/'application.bin';app.write_bytes(new)
+                    pkg=Path(f)/'restore.fwpkg';pkg.write_bytes(blob)
+                    row=c.m._pack(pkg,loader,app)
+                    self.assertEqual((row['end'],row['payload_sha']),(end,h.sha(new)))
+                    pkg.write_bytes(blob[:-17]+bytes([blob[-17]^1])+blob[-16:])
+                    self.assertRaises(ValueError,c.m._pack,pkg,loader,app)
+            for i in (0,6,112,117,-1):
+                damaged=bytearray(template);damaged[i]^=1
+                self.assertRaises(ValueError,h._restore_bytes,bytes(damaged),loader.read_bytes(),old)
+    def test_solo_both_directions(self):
+        for g in h.PAIR:
+            c=h._operator(fixture(g))
+            for i,sn in enumerate(c.PAIR):
+                data=test_solo.transcript(test_solo.solo.PAIR[i])
+                window=test_solo.timing(sn,data)
+                result=c.g._isolated(sn,data,test_solo.PIN,window)
+                self.assertEqual(result['phases'],[4,12] if i==0 else [4,6,12])
+                self.assertTrue(result['deadline_failure'])
+                for bad in [data.replace(b'phase=12',b'phase=11'),data.replace(b'watch=0',b'watch=1'),
+                            data+b'[AUDIOCTRL] BOUND x\n',test_solo.transcript(test_solo.solo.PAIR[1-i])]:
+                    self.assertRaises(ValueError,c.g._isolated,sn,bad,test_solo.PIN,test_solo.timing(sn,bad))
+                window['reads'].pop()
+                self.assertRaises(ValueError,c.g._isolated,sn,data,test_solo.PIN,window)
+    def test_preserved_sector_after_shrink(self):
+        # Read-only mock of the AP1 replay interface, not a capture.
+        p=fixture()
+        c=h._operator(p)
+        sn=c.G
+        p.update(spans=dict(p['ends']),origin_images={sn:{'tail.bin':h.sha(bytes(4096))}})
+        self.assertEqual(h._guard(c,p,sn,20,None),20)
+        p['spans'][sn]=h.UP
+        with tempfile.TemporaryDirectory() as root:
+            c.q.S=Path(root)
+            old=c.q.S/'old'/sn;new=c.q.S/'new'/sn
+            old.mkdir(parents=True);new.mkdir(parents=True)
+            (old/'tail.bin').write_bytes(bytes(4096))
+            (new/'history.bin').write_bytes(bytes(4))
+            other=h._operator(p)
+            def fake(serial,where,stamp):
+                self.assertEqual(serial,sn)
+                self.assertEqual(other.q.PRE,dict(history=(0x400000a0,4),tail=(h.OLD,4096),history_end=(0x400000a0,4)))
+                self.assertEqual(other.q.history(serial,'tail.bin'),bytes(4096))
+                self.assertEqual(where,c.q.S/'unchanged'/'old'/sn)
+                return dict(end_ns=stamp+1)
+            other.q._ap1=fake
+            with patch.object(h,'_operator',return_value=other):
+                self.assertEqual(h._guard(c,p,sn,20,None),21)
+                (old/'tail.bin').write_bytes(b'bad')
+                self.assertRaises(ValueError,h._guard,c,p,sn,20,None)
+    def test_preexisting_elf_resource_proof(self):
+        c=h._operator(fixture('23121305'))
+        for sn in c.PAIR:
+            r=c.q.decode(c.q.due('ready/'+sn+'/snapshot.json'))
+            b=Path(r['build'])
+            pin=dict(build=b.name,files={h.APP:h.sha((b/h.APP).read_bytes()),h.ELF:r['ELF_sha256']})
+            c.q.solo.SIGNED[sn]=pin['files'][h.APP]
+            path=h.A/'relay-due-window-20261217/board/ready'/sn
+            self.assertEqual(h._snapshot(c,sn,pin,path,Path(r['flash_record'])),h.sha((path/'snapshot.json').read_bytes()))
+            self.assertRaises(ValueError,h._snapshot,c,sn,pin,path,Path('/tmp/wrong'))
+    def test_immutable_archive(self):
+        q=h._operator(fixture()).q
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);src=root/'app';src.write_bytes(b'ok')
+            line=h.sha(b'ok')+'  ./app\n'
+            for body in (line*2,line.replace('./app','../app')):
+                (root/'SHA256SUMS').write_text(body)
+                self.assertRaises(ValueError,h._index,q,root,h.sha(body.encode()))
+            (root/'SHA256SUMS').write_text(line)
+            idx=h._index(q,root,h.sha(line.encode()))
+            self.assertEqual(h._get(q,idx,src),b'ok')
+            src.write_bytes(b'wrong')
+            self.assertRaises(ValueError,h._get,q,idx,src)
+    def test_archived_handoff_with_new_policy(self):
+        pins=h._prior(predecessor())
+        c=h._operator(predecessor())
+        for sn,p in pins.items():
+            self.assertEqual((p['history'],p['end']),(24,h.OLD))
+            proof=c.q._ap1(sn,c.q.S/'new'/sn/'read',0,True)
+            self.assertGreater(proof['end_ns'],0)
+        self.assertRaises(ValueError,h._prior,dict(predecessor(),trial_sha='0'*64))
+        self.assertRaises(ValueError,h._prior,dict(predecessor(),g='23121301'))
+    def test_full_plan_fixture(self):
+        # Use the real sealed predecessor and previously built ELFs. No access
+        # to a physical board or to the unrelated contents of the 4 MiB backups.
+        op=h._operator
+        def offline(p):
+            c=op(p)
+            c.m._backups=lambda:None
+            return c
+        for sn in h.PAIR:
+            with tempfile.TemporaryDirectory() as root:
+                p=fixture(sn)
+                c=op(p)
+                participants={s:dict(node=i+1,build_manifest_sha256=h.sha((h.A/p['nodes'][i]['build']/'manifest.json').read_bytes()))
+                              for i,s in enumerate(c.PAIR)}
+                dry=dict(reset_commands=[],reset_events=[],expected_boards=participants,
+                         periodic_observer_tools=c._inputs(),periodic_body_capture_version=1,
+                         full_window_requested=True,requested_seconds_after_resets=60)
+                data=json.dumps(dry).encode()
+                (Path(root)/'campaign.json').write_bytes(data)
+                p.update(prior=predecessor(),offline='dry-test',offline_sha=h.sha(data),
+                         spans=dict(p['ends']),expected=h.digest(participants))
+                with patch.object(h,'_operator',side_effect=offline),patch.object(h,'_offline_record',side_effect=lambda q,p:q.read(Path(root)/'campaign.json',p['offline_sha'])):
+                    c,spec=h._prepare_inputs(p)
+                    self.assertEqual(spec,json.loads(json.dumps(spec)))
+                    self.assertEqual(spec['reset_order'],list(reversed(c.PAIR)))
+                    for board in c.PAIR:
+                        self.assertEqual(spec['origin_images'][board]['application.bin'],spec['prior_rows'][board]['pin']['full'])
+                        self.assertEqual(spec['install'][board],c.g._plan(spec,board))
+                    wrong=copy.deepcopy(p);wrong['spans'][sn]=h.UP
+                    self.assertRaises(ValueError,h.plan,wrong)
+    def test_no_entry_from_tmp(self):
+        self.assertRaises(ValueError,h._arm,{},None,False)
+        if h.SELF.is_relative_to('/tmp'):
+            self.assertRaises(ValueError,h._arm,{},None,True)
+        self.assertRaises(ValueError,h._dir,'../ignored')
+        self.assertRaises(ValueError,h._dir,'/tmp')
+        c=h._operator(fixture())
+        for stamp in [100,200,201]:self.assertRaises(ValueError,c._live,200,100,stamp)
+        c._live(200,100,101)
+
+if __name__=='__main__':unittest.main(verbosity=2)

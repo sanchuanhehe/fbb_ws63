@@ -228,3 +228,28 @@ print(receipt_window.bind(maintenance_g).review())
 
 旧双读仍在 28 日目录。新回读和 UART 从 29 日目录复核。若仅最后的
 `solo.evidence` 查错目录，保留原错误并使用离线 review，禁止为此重复烧录。
+
+### 完整退场后的双板换装
+
+`handoff.py` 复用上面的 AP1、串口烧录、判静及 campaign 入口。只适用于有完整退出回执、两个清单和原应用镜像的 301/305。不能从异常中途续写。依赖上面的主机环境和 llvm-nm。仓库根用 `python3 -IB tools/ws63_audio/relay_idle/test_handoff.py` 做离线核对，不使用设备。
+
+每步独立用 `python3 -IB` 在仓库根导入，示例仅读取文件。
+
+```python
+import json, sys
+from pathlib import Path
+sys.path.insert(0, 'tools/ws63_audio/relay_idle')
+import handoff as h
+p = json.loads(Path(sys.argv[1]).read_text())
+plan = h.plan(p)
+print(json.dumps(plan, indent=1), h.digest(plan))
+```
+
+profile 中 `prior` 为上轮 window、trial、g、tools、expected 和两个 SHA256SUMS 的摘要 window_sha、trial_sha。当前轮用全新目录，g 为物理序号，nodes 按逻辑 node1 G、node2 T 排序，sdk、sdk_sha、sdk_g 和 base 固定构建审查目录、清单、审查时 G 和固件提交。离线在创建设备 Session 前截取同参数 campaign.json，记录目录 offline 及文件摘要 offline_sha，用 h.digest 分别绑定 expected_boards 和 periodic_observer_tools。按物理序号填写 ends 和 spans，前者由应用长度向上取整到 4 KiB，后者还覆盖上次写入。当前支持 [0x230000,0x3e6000) 和 [0x230000,0x3e7000)。每块板增加的扇区必须与该板原备份及现场独立读数相符。
+
+只有在独占、无其他复位和业务、实物和前序确认后，才可向以下操作传入 isolated=True 和已审阅摘要 proof。逐步检查回执，禁止无条件串联。
+
+1. `h.prepare(p,proof,isolated=True)` 短停核核对两板静止、恢复 CPU，运行态 AP1 全区读，生成并检查各自恢复包，无复位或擦写。
+2. `h.install(p,proof,sn,isolated=True)` 每次只处理 sn，先 G 后 T。会 nRESET、写该板应用、监听孤板 84 秒、全区读回及短暂停核核对退场并恢复运行。另一板须保持静止。应用缩小时另外读回未改页。
+3. `h.pair(p,proof,isolated=True)` 复核两端静止和启动历史，先 T 后 G 各 nRESET 一次。留取双板 60 秒记录。完整终态后短暂停核采样资源并恢复 CPU。每轮各阶段一次，沿用前像起一小时有效期。异常原地保留，不能清空标志重试。
+4. `h.review(p)` 仅离线回放。window/board 留恢复包、烧录、AP1 和静止回执，trial 留 UART 和原判据。分别封存 SHA256SUMS。清退完整和媒体失败可以同时成立。

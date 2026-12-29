@@ -1,0 +1,594 @@
+"""Import only. Normal WS63 BODY handoff, no device work on import/plan/review.
+Operations on explicit frozen, unconsumed windows only. No reinstall or restore entry.
+"""
+import binascii
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import sys
+import time
+from types import ModuleType
+
+ROOT=Path.cwd()
+A=ROOT/'artifacts/ws63-audio'
+F=ROOT/'tools/ws63_audio'
+SELF=Path(__file__).absolute()
+SOURCE=hashlib.sha256(SELF.read_bytes()).hexdigest()
+BASE,OLD,UP=0x230000,0x3e6000,0x3e7000
+PAIR=('23121301','23121305')
+IDLE='907c88c07b499f32f46bedc7df65a00d62385860ba89a8ae267da3d3cdebc836'
+RESET={'23121301':'88ad7ab8183ed76bbc752fbd80ebebf35f4beac889540dcb0c14d7c334393d6b',
+       '23121305':'6440619a865ffe96893ee2a0f22de68b3ce0ae1d2f4d4b2e69112f00be6701dd'}
+APP='ws63-audio-sign.bin'
+ELF='ws63-audio.elf'
+PKG='ws63-audio-app.fwpkg'
+FLASH='5b814cd713ae097add71ec473cef9f0aa188e296e6cc5e8270ae91fad47727e9'
+LOADER_TOOL='27d051eeefca072824837f659b84486fae336161c4ed003efc0c3f1e24c906be'
+
+def need(ok,why):
+    if not ok:raise ValueError(why)
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+def digest(x):
+    return sha(json.dumps(x,sort_keys=True,separators=(',',':'),allow_nan=False).encode('ascii'))
+
+def _dir(name):
+    need(re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{1,115}',name) and (A/name).resolve()==A/name,'artifact name')
+    return A/name
+
+def _roles(g):
+    need(type(g) is str and g in PAIR,'pair')
+    return g,PAIR[1-PAIR.index(g)]
+
+def _end(n,frozen):
+    end=BASE+((n+4095)&~4095)
+    need(type(frozen) is int and end==frozen and end in (OLD,UP),'explicit, exact per-SN sector end required')
+    return end
+
+def _span(q,end):
+    need(end in (OLD,UP),'unsupported end')
+    q.END=end
+    q.SIZE=end-BASE
+    q.solo.END=end
+    q.PRE.update(application=(BASE,q.SIZE),tail=(end-4096,4096))
+    q.POST.update(application=q.PRE['application'])
+
+def _operator(p):
+    # A private, checked copy per call. Existing modules, files and defaults are untouched.
+    f=F/'relay_idle/campaign.py'
+    need(f.resolve()==f and sha(f.read_bytes())==IDLE,'operator drift')
+    c=ModuleType('pinned_idle')
+    c.__file__=str(f)
+    raw=f.read_bytes()
+    need(sha(raw)==IDLE,'operator changed')
+    exec(compile(raw,str(f),'exec'),vars(c))
+    q=c.q
+    c.PAIR=q.solo.PAIR=_roles(p['g'])
+    for ns in (c,c.t,c.g,c.r,c.g.s,c.m,q):ns.G,ns.T=c.PAIR
+    q.R,q.TRIAL=_dir(p['window']),_dir(p['trial'])
+    need(q.R!=q.TRIAL,'window reused')
+    q.S=q.R/'board'
+    q.M=q.S/'handoff'
+    q.solo.WINDOW=q.R.name
+    q.SITE=c.SITE='normal-isolated-no-activity-'+q.R.name
+    c.LIVE=p['tools']
+    c.RESET=RESET[c.G]
+    c.EXPECTED=p['expected']
+    c.m.PROFILE=digest(p)
+    return c
+
+def _index(q,root,seal):
+    # Do not reinterpret unlisted live files as part of a sealed predecessor.
+    need(re.fullmatch('[a-f0-9]{64}',seal),'seal required')
+    entries={}
+    for line in q.read(root/'SHA256SUMS',seal).decode('utf8').splitlines():
+        code,relative=line.split('  ',1)
+        rel=Path(relative)
+        path=root/rel
+        need(re.fullmatch('[a-f0-9]{64}',code) and not rel.is_absolute() and '..' not in rel.parts and
+             path.resolve()==path and path not in entries,'invalid seal entry')
+        entries[path]=code
+    return entries
+
+def _get(q,index,path):
+    need(path in index,'not sealed '+str(path))
+    return q.read(path,index[path])
+
+def _sdk(c,p):
+    q=c.q
+    root=_dir(p['sdk'])
+    index=_index(q,root,p['sdk_sha'])
+    ck,st=root/'check.json',root/'stack.json'
+    rows,stack=[q.decode(_get(q,index,f)) for f in (ck,st)]
+    need(len(rows)==2 and stack['check_sha256']==index[ck] and
+         all(stack[k] is False for k in ('approval','prior_only','peak_proven')),'SDK check scope')
+    refs=_roles(p.get('sdk_g',c.G))
+    inventory=c._inputs()
+    c.r.POLICIES={name:inventory[name+'.py'] for name in c.r.POLICIES}
+    c.r._policies()
+    if str(F) not in sys.path:sys.path.insert(0,str(F))
+    pins={}
+    for i,sn in enumerate(c.PAIR):
+        row=rows[i]
+        side=stack['GT'[i]+refs[i][-3:]]
+        rec=row['candidate']
+        h=rec['digests']
+        expected=p['nodes'][i]
+        build=_dir(expected['build'])
+        need(set(h)=={APP,ELF,PKG,'manifest.json'} and side['board']==int(refs[i]) and not side['manual_review'] and not row['manual_review'] and
+             row['deployed'] is False and rec['base']==p['base'] and build.name==rec['build'] and
+             h[APP]==expected['signed'] and h[ELF]==expected['elf'],'SDK identity')
+        manifest=q.decode(q.read(build/'manifest.json',h['manifest.json']))
+        need(manifest['repository']['base_commit']==p['base'] and manifest['control_node']==i+1 and
+             manifest['pcm_client_radio_role']==0 and manifest['pcm_body_psk4m_version']==1 and
+             manifest['pcm_secure_experiment'] is True,'protected client G / server T')
+        for name,v in manifest['files'].items():
+            item=build/name
+            need(item.resolve().is_relative_to(build),'outside build')
+            q.read(item,v['sha256'])
+        for k in (APP,ELF,PKG):need(h[k]==manifest['files'][k]['sha256'],'file identity')
+        img=q.read(build/APP,h[APP])
+        end=_end(len(img),p['ends'][sn])
+        _span(q,end)
+        q.read(build/'loaderboot.bin',q.LOADER)
+        package=c.m._pack(build/PKG,build/'loaderboot.bin',build/APP)
+        full=sha(img.ljust(q.SIZE,b'\xff'))
+        need(rec['sector_end']==hex(end) and rec['app_bytes']==len(img) and row['expected_full']==full and
+             row['expected_ff_tail']==q.SIZE-len(img) and img.count(q.solo.MARK)==1 and
+             package['package_sha']==h[PKG] and package['payload_sha']==h[APP] and package['loader_sha']==q.LOADER,
+             'sector or package drift')
+        elf,wall=c._wall().record_range(build)
+        need(elf==h[ELF] and wall[1]==508,'ELF wall geometry')
+        pins[sn]=dict(sdk=p['sdk_sha'],build=build.name,files=h,full=full,end=end,wall=list(wall),
+                      retained_tools=c._compact({f.name:sha(q.read(f)) for f in (build/'tools').glob('*.py')
+                                                if not f.name.startswith('test_')}))
+    need(pins[c.G]['full']!=pins[c.T]['full'] and pins[c.G]['retained_tools']==pins[c.T]['retained_tools'],
+         'same firmware or mixed SDK tools')
+    c.N={sn:A/pin['build'] for sn,pin in pins.items()}
+    q.solo.SIGNED={sn:pin['files'][APP] for sn,pin in pins.items()}
+    return pins
+
+def _snapshot(c,sn,pin,folder,receipt,*,record=False):
+    q=c.q
+    p=q.load(folder/'snapshot.json')
+    c.r._clean(p,sn)
+    # maintenance_ready._script template with only candidate image and layout substituted.
+    old=q.due('ready/'+sn+'/snapshot.tcl').decode('ascii').splitlines()
+    i,j,k=map(old.index,['proc snapshot_check_image {address expected} {','set snapshot_halt_requested 1','} result]'])
+    img=q.read(A/pin['build']/APP,pin['files'][APP])
+    rows=[f'echo SNAPSHOT_{name}=[read_memory {v["address"]} 8 {v["size"]}]' for name,v in p['layout'].items()]
+    script='\n'.join(old[:i]+q.snap.image_witness_commands(q.snap.image_witnesses(img))+old[j:j+4]+rows+old[k:])+'\n'
+    need(script.encode()==q.read(folder/'snapshot.tcl'),'unexpected snapshot script')
+    if record:c.save(folder/'quiet.json',dict(serial=sn,quiet=True,live_image=True,sha256=sha(q.read(folder/'snapshot.json'))))
+    return q._quiet(sn,pin,folder,receipt)
+
+def _archived_terminal(c,index):
+    # Old review helpers remain pinned to the archived observer suite. Never mix
+    # current policies into an earlier wire or evidence schema.
+    q=c.q
+    inventory=c._inventory(q.TRIAL,c.LIVE)
+    for name,code in inventory.items():
+        need(index.get(q.TRIAL/name)==code,'archive observer missing')
+    keys={Path(k).stem for k in inventory}
+    saved={key:sys.modules.pop(key) for key in keys if key in sys.modules}
+    original=list(sys.path)
+    try:
+        sys.path.insert(0,str(q.TRIAL))
+        q.HERE=q.TRIAL/'relay_idle'
+        c.TOOLS=q.TRIAL
+        c.r.POLICIES={name:inventory[name+'.py'] for name in c.r.POLICIES}
+        return c._terminal(q.TRIAL)
+    finally:
+        sys.path[:]=original
+        for k in keys:sys.modules.pop(k,None)
+        sys.modules.update(saved)
+        q.HERE=F/'relay_idle'
+        c.TOOLS=F
+
+def _prior(p):
+    c=_operator(p)
+    q=c.q
+    index=_index(q,q.R,p['window_sha'])
+    trace=_index(q,q.TRIAL,p['trial_sha'])
+    def old(name):return q.decode(_get(q,index,q.S/name))
+    intent,final,terminal=[old(n+'.json') for n in ('paired-intent','final','terminal')]
+    request=intent['request']
+    event=old('campaign-process.json')
+    need(c.digest(request)==intent['reviewed']==old('used')['plan']==final['reviewed'] and
+         final['complete'] is final['quiet'] is True and final['exit']==event['exit'] in (0,1) and
+         final['terminal']==c.digest(terminal) and
+         final['result']==sha(_get(q,trace,q.TRIAL/'control-result.json')),'prior receipt')
+    pins=request['plan']['boards']
+    c.N={sn:A/pins[sn]['build'] for sn in c.PAIR}
+    q.solo.SIGNED={sn:pins[sn]['files'][APP] for sn in c.PAIR}
+    need(event['argv']==request['plan']['command']==c._argv(),'prior command')
+    for name in ('campaign.json','timeline.json','devices.json',*(s+'.uart.bin' for s in c.PAIR)):
+        _get(q,trace,q.TRIAL/name)
+    need(_archived_terminal(c,trace)==terminal,'prior normal terminal')
+    previous={}
+    for sn in c.PAIR:
+        pin=pins[sn]
+        build=_dir(pin['build'])
+        need(q.load(build/'manifest.json')['control_node']==c.PAIR.index(sn)+1,'prior node')
+        for name in ('manifest.json',APP,ELF,PKG):q.read(build/name,pin['files'][name])
+        for sub,names in [('new',('verify.json','history.bin','application.bin','solo.uart.bin','solo-window.json',
+                                 'process.json','flash-process.json')),('flash',('metadata.json',)),
+                          ('exit',('snapshot.json','snapshot.tcl','quiet.json','gdb-layout.txt','openocd.log')),
+                          ('post',('history.bin','result.json'))]:
+            for name in names:_get(q,index,q.S/sub/sn/name)
+        folder=q.S/'exit'/sn
+        receipt=q.S/'flash'/sn/'metadata.json'
+        current=q.S/'new'/sn/'application.bin'
+        _span(q,_end(len(q.read(build/APP)),BASE+current.stat().st_size))
+        choices=[q.S/name for name in ('quarantine','handoff') if q.S/name/(sn+'.json') in index]
+        need(len(choices)==1,'prior installation receipt tree')
+        q.M=choices[0]
+        marker=q.decode(_get(q,index,q.M/(sn+'.json')))
+        q.SITE=marker['site']
+        c.m.PROFILE=marker['profile']
+        single=old('new/'+sn+'/preflight.json')
+        need(single['plan']['candidate']==pin and single['plan']['serial']==single['action']==sn,
+             'predecessor board identity')
+        c.g._review(single)
+        after=q.load(q.S/'post'/sn/'result.json')
+        anchor=q.read(q.S/'post'/sn/'history.bin')
+        need(len(anchor)==4 and int.from_bytes(anchor,'little')==after['history'] and
+             after['quiet'] is after['workers_balanced'] is after['source_quiet'] is True and
+             after['snapshot']==final['snapshots'][sn] and after['uart_sha']==terminal[sn]['uart_sha256'] and
+             _snapshot(c,sn,pin,folder,receipt)==final['snapshots'][sn],'prior handoff')
+        span=request['plan'].get('spans',{}).get(sn,q.END)
+        need(span in (OLD,UP) and span>=q.END,'historical read extent')
+        extra=None
+        if span>q.END:
+            extra=q.S/'unchanged'/'old'/sn/'tail.bin'
+            tail=_get(q,index,extra)
+            need(len(tail)==4096 and sha(tail)==request['plan']['origin_images'][sn]['tail.bin'],
+                 'historical untouched page')
+        previous[sn]=dict(pin=pin,receipt=str(receipt),folder=str(folder),image=str(current),history=after['history'],
+                          end=span,extra=str(extra) if extra else None,extra_sha=sha(tail) if extra else None,
+                          snapshot=final['snapshots'][sn])
+    return previous
+
+def _prior_image(old,end,extra):
+    need(len(old) in (OLD-BASE,UP-BASE) and end in (OLD,UP),'prior geometry')
+    need(BASE+len(old)<=end,'readback must include full predecessor')
+    need(len(extra)==end-BASE-len(old) and extra==b'\xff'*len(extra),'unknown prior sector')
+    return old+extra
+
+def _restore_bytes(template,loader,prior):
+    # Two-entry package, original application.bin name, same loader, data index and header flags.
+    h=bytearray(template[:116])
+    need(len(template)==116+len(loader)+16+(OLD-BASE)+16 and template[116:116+len(loader)]==loader
+         and template[116+len(loader):132+len(loader)]==bytes(16) and template[-16:]==bytes(16)
+         and len(prior) in (OLD-BASE,UP-BASE),'recovery template')
+    signature,crc,count,size=struct.unpack_from('<IHHI',h)
+    need(signature==0xefbeaddf and count==2 and size==len(template) and
+         crc==binascii.crc_hqx(h[6:],0),'recovery header')
+    for i,(name,pos,n,base,span) in enumerate([(b'loaderboot.bin',116,len(loader),0,0x200000),
+                          (b'application.bin',132+len(loader),OLD-BASE,BASE,OLD-BASE)]):
+        need(struct.unpack_from('<32sIIIII',h,12+52*i)==(name.ljust(32,b'\0'),pos,n,base,span,i),'recovery table')
+    struct.pack_into('<I',h,8,148+len(loader)+len(prior))
+    for offset in (100,108):struct.pack_into('<I',h,offset,len(prior))
+    struct.pack_into('<H',h,4,binascii.crc_hqx(h[6:],0))
+    return bytes(h)+loader+bytes(16)+prior+bytes(16)
+
+def _offline_record(q,p):
+    offline=A/p['offline']
+    need(offline.is_relative_to(A) and offline.resolve()==offline and '..' not in offline.parts and
+         re.fullmatch('[a-f0-9]{64}',p['offline_sha']),'frozen offline path')
+    return q.read(offline/'campaign.json',p['offline_sha'])
+
+def _prepare_inputs(p):
+    c=_operator(p)
+    q,m=c.q,c.m
+    need({q.R,q.TRIAL}.isdisjoint({_dir(p['prior'][k]) for k in ('window','trial')}),'not a fresh window')
+    q.read(ROOT/'tools/iso_probe/serial_flash.py',FLASH)
+    q.read(A/'host-tools-20261120-r1/hisiflash',LOADER_TOOL)
+    m._drivers()
+    m._backups()
+    prev=_prior(p['prior'])
+    pins=_sdk(c,p)
+    need(set(p['ends'])==set(p['spans'])==set(c.PAIR),'physical extents')
+    need(sha(q.read(SELF))==SOURCE,'operator changed after import')
+    spec={**p,'operator':SOURCE,'installations':pins,'prior_rows':prev,
+          'reset_order':[c.T,c.G],'command':c._argv(),'reset':c.RESET,'boards':pins,
+          'retries':0,'ttl_ns':c.TTL,'origin_images':{},'batches':{},'install':{}}
+    # Both records must have been generated by the same frozen dry configuration.
+    raw=_offline_record(q,p)
+    dry=q.decode(raw)
+    need(set(dry['expected_boards'])==set(c.PAIR) and c._compact(dry['expected_boards'])==c.EXPECTED and c._compact(dry['periodic_observer_tools'])==c.LIVE
+         and not dry['reset_commands'] and not dry['reset_events'] and dry['periodic_body_capture_version']==1 and
+         dry['full_window_requested'] is True and dry['requested_seconds_after_resets']==60 and
+         'fault_injection' not in dry,'offline identity')
+    images={}
+    backups=q.load(F/'configs/pcm-source-preclaim-trace.json')['original_backups']
+    for i,sn in enumerate(c.PAIR):
+        pin=pins[sn];end=pin['end']
+        _span(q,end)
+        board=dry['expected_boards'][sn]
+        need(board['node']==i+1 and board['build_manifest_sha256']==pin['files']['manifest.json'],'offline role')
+        data=prev[sn]
+        prior=q.read(Path(data['image']),data['pin']['full'])
+        if data['extra']:prior+=q.read(Path(data['extra']),data['extra_sha'])
+        need(BASE+len(prior)==data['end'],'predecessor length')
+        span=p['spans'][sn]
+        need(span==max(end,data['end']),'complete per-device read and rollback range')
+        extra=b''
+        if span>data['end']:
+            with (ROOT/backups[sn]['path']).open('rb') as stream:
+                stream.seek(OLD-0x200000)
+                extra=stream.read(4096)
+        img=_prior_image(prior,span,extra)
+        history=data['history'].to_bytes(4,'little')
+        block=q.history(sn,'partition.bin')
+        # Existing partition check also demands the original reviewed end.
+        _span(q,OLD)
+        m._partition(block)
+        _span(q,span)
+        need(BASE==0x200000+0x30000 and BASE<span<=0x200000+0x30000+0x240000,'outside application partition')
+        images[sn]={'history.bin':history,'history_end.bin':history,'partition.bin':block,
+                    'application.bin':img,'tail.bin':img[-4096:]}
+        spec['origin_images'][sn]={k:sha(b) for k,b in images[sn].items()}
+        argv,cfg=q._batch(sn,q.S/'old'/sn,q.PRE)
+        spec['batches'][sn]=dict(argv=argv,config=sha(cfg),serial=sn)
+        _span(q,end)
+        spec['install'][sn]=c.g._plan(spec,sn)
+    # PRE compares every byte with this serial's completed predecessor, not the DUE images.
+    q.history=lambda serial,name:images[serial][name]
+    return c,spec
+
+def plan(profile):
+    """Pure file-side plan. Uses llvm-nm for checked symbols only."""
+    return _prepare_inputs(profile)[1]
+
+def _arm(p,reviewed,isolated):
+    need(SELF==F/'relay_idle/handoff.py' and SELF.resolve()==SELF and isolated is True,
+         'live entries require reviewed installation and continuous physical isolation')
+    c,spec=_prepare_inputs(p)
+    need(reviewed==digest(spec),'wrong plan')
+    return c,spec
+
+def _pre(c,spec,fd=None):
+    q,m=c.q,c.m
+    state=m._state(fd) if fd is not None else None
+    old=_operator(spec['prior'])
+    old.q.solo.SIGNED={s:spec['prior_rows'][s]['pin']['files'][APP] for s in c.PAIR}
+    if state:
+        q.R.mkdir(mode=0o700)
+        for path in (q.S,q.M,q.S/'before-quiet',q.S/'old',q.S/'restore'):path.mkdir(mode=0o700)
+        c.save(q.M/'plan.json',spec)
+        c.save(q.M/'origin.json',state(c.G))
+    need(q.load(q.M/'plan.json')==spec,'plan modified')
+    first=q.load(q.M/'origin.json')['stamp']
+    last=first
+    rec={}
+    for sn in c.PAIR:
+        pin=spec['prior_rows'][sn]
+        _span(q,spec['spans'][sn])
+        pre=q.S/'before-quiet'/sn
+        prior=Path(pin['folder'])
+        receipt=Path(pin['receipt'])
+        if state:
+            c._live(first+c.TTL,last,state(sn)['stamp'])
+            q.snap.capture(sn,A/pin['pin']['build'],pre,receipt,False,**c.r.FLAGS)
+            state(sn)
+        old_hash=_snapshot(old,sn,pin['pin'],pre,receipt,record=bool(state))
+        earlier,later=[q.load(r/'snapshot.json') for r in (prior,pre)]
+        need(all(earlier[k]==later[k] for k in ('values','arrays','layout','expressions')),'retired state changed')
+        folder=q.S/'old'/sn
+        if state:m._observe(sn,folder,q.PRE,last,spec['batches'][sn],state)
+        ap=q._ap1(sn,folder,last)
+        last=ap['end_ns']
+        # Recheck both complete prior interval and separately read final sector, including an extension.
+        image=folder/'application.bin'
+        raw=q.read(image,spec['origin_images'][sn]['application.bin'])
+        need(len(raw)==q.SIZE and raw[-4096:]==q.read(folder/'tail.bin') and
+             q.read(folder/'history.bin')==q.read(folder/'history_end.bin'),'tail or generation')
+        loader=c.N[sn]/'loaderboot.bin'
+        package=q.S/'restore'/sn/'restore.fwpkg'
+        data=_restore_bytes(q.due('restore/'+sn+'/restore.fwpkg'),q.read(loader,q.LOADER),raw)
+        if state:
+            package.parent.mkdir(mode=0o700)
+            m._write(package,data)
+        need(q.read(package)==data,'restore drift')
+        rollback=m._pack(package,loader,image)
+        need(rollback['payload_sha']==sha(raw) and rollback['end']==q.END and
+             rollback['loader_sha']==q.LOADER,'rollback not exact')
+        rec[sn]=dict(quiet=old_hash,ap1=ap,recovery=rollback)
+    proof=dict(plan=digest(spec),origin=first,after=last,boards=rec)
+    if state:
+        state(c.T)
+        c.save(q.S/'recovery.json',proof)
+    need(q.load(q.S/'recovery.json')==proof,'changed preimage or recovery evidence')
+    return proof
+
+def prepare(profile,reviewed,*,isolated):
+    """A single predecessor comparison per board and both local restoration packages."""
+    c,spec=_arm(profile,reviewed,isolated)
+    with c.m._lock() as fd:
+        need(not os.path.lexists(c.q.R),'preparation consumed')
+        return _pre(c,spec,fd)
+
+def _guard(c,spec,sn,after,state):
+    # A shrinking install may touch only its own new image. Check the former page separately.
+    if spec['spans'][sn]==spec['ends'][sn]:return after
+    need((spec['spans'][sn],spec['ends'][sn])==(UP,OLD),'preservation range')
+    observer=_operator(spec)
+    q=observer.q
+    q.S=c.q.S/'unchanged'
+    q.PRE={k:q.PRE[k] for k in ('history','history_end')}
+    q.PRE={'history':q.PRE['history'],'tail':(OLD,4096),'history_end':q.PRE['history_end']}
+    history=q.read(c.g._out(sn)/'history.bin')
+    tail=q.read(c.q.S/'old'/sn/'tail.bin',spec['origin_images'][sn]['tail.bin'])
+    q.history=lambda serial,name:{'history.bin':history,'history_end.bin':history,'tail.bin':tail}[name]
+    folder=q.S/'old'/sn
+    if state:
+        folder.parent.mkdir(parents=True,exist_ok=True)
+        argv,cfg=q._batch(sn,folder,q.PRE)
+        observer.m._observe(sn,folder,q.PRE,after,dict(serial=sn,argv=argv,config=sha(cfg)),state)
+    return q._ap1(sn,folder,after)['end_ns']
+
+def _stage(c,spec,prior,sn,fd=None):
+    q,m,g=c.q,c.m,c.g
+    state=m._state(fd) if fd is not None else None
+    _span(q,spec['ends'][sn])
+    p=g._plan(spec,sn)
+    need(p==spec['install'][sn],'loader or range drift')
+    request=dict(plan=p,action=sn,profile=m.PROFILE,preceding=digest(prior),
+                 origin=prior['origin'],after=prior['after'])
+    out=g._out(sn)
+    mark=q.M/(sn+'.json')
+    ready=q.S/'ready'/sn
+    if state:
+        import serial
+        tty=g._tty_state(fd,sn)
+        need(not any(os.path.lexists(v) for v in (mark,out,ready,g._flash(sn),c.r._intent(sn))),
+             'install already attempted')
+        m._drivers()
+        begin=state(sn)
+        c._live(prior['origin']+c.TTL,prior['after'],begin['stamp'])
+        c.save(mark,dict(action=sn,owner=begin,profile=m.PROFILE,site=q.SITE,preceding=request['preceding']))
+        out.mkdir(mode=0o700,parents=True)
+        def check():
+            if sn==c.T:
+                need(_stage(c,spec,_pre(c,spec),c.G)==prior,'G changed')
+                _span(q,spec['ends'][sn])
+                c.save(c.t._marker('before'),dict(owner=state(c.G),peer=digest(prior)))
+            m._drivers()
+            for k,h in p['candidate']['files'].items():q.read(c.N[sn]/k,h)
+            q.read(A/'host-tools-20261120-r1/hisiflash',LOADER_TOOL)
+            q.read(ROOT/'tools/iso_probe/serial_flash.py',FLASH)
+            c.save(out/'before.json',state(sn))
+        g._send(request,check,tty)
+        g._listen(p,serial,tty)
+        c.save(out/'after.json',state(sn))
+        _,last=g._transfer(request)
+        g._post(p,last,state)
+        c.save(out/'verify.json',g._verify(p['candidate'],sn))
+    transfer=g._review(request)
+    end=_guard(c,spec,sn,transfer['end_ns'],state)
+    if state:
+        if sn==c.T:c.save(c.t._marker('after'),dict(owner=state(c.G),peer=digest(prior)))
+        start=state(sn)
+        c.save(c.r._intent(sn),dict(transfer=digest(transfer),owner=start))
+        ready.parent.mkdir(mode=0o700,exist_ok=True)
+        m._drivers()
+        try:q.snap.capture(sn,c.N[sn],ready,g._flash(sn)/'metadata.json',False,**c.r.FLAGS)
+        finally:c.save(c.r._mark(sn,'return'),state(sn))
+    quiet=_snapshot(c,sn,p['candidate'],ready,g._flash(sn)/'metadata.json',record=bool(state))
+    before=q.load(c.r._intent(sn))
+    after=q.load(c.r._mark(sn,'return'))['stamp']
+    need(before['transfer']==digest(transfer) and end<before['owner']['stamp']<after,'ready chronology')
+    if sn==c.T:
+        stamps=[]
+        for edge in ('before','after'):
+            witness=q.load(c.t._marker(edge))
+            need(witness['peer']==digest(prior),'G proof mismatch')
+            stamps.append(witness['owner']['stamp'])
+        need(prior['after']<stamps[0]<q.load(out/'loader.json')['start_ns']<
+             end<stamps[1]<before['owner']['stamp'],'G exclusion chronology')
+    proof=dict(origin=prior['origin'],after=after,serial=sn,prior=digest(prior),transfer=transfer,quiet=quiet)
+    if state:c.save(q.M/(sn+'-done.json'),proof)
+    need(q.load(q.M/(sn+'-done.json'))==proof,'changed handoff')
+    return proof
+
+def install(profile,reviewed,sn,*,isolated):
+    """One named board. No fall-through to the next board or the paired reset."""
+    c,spec=_arm(profile,reviewed,isolated)
+    need(sn in c.PAIR,'board')
+    with c.m._lock() as fd:
+        c._unused()
+        proof=_pre(c,spec)
+        if sn==c.T:proof=_stage(c,spec,proof,c.G)
+        else:need(not os.path.lexists(c.q.S/'new'),'not first')
+        return _stage(c,spec,proof,sn,fd)
+
+def _handoff(c,spec):
+    proof=_pre(c,spec)
+    for sn in c.PAIR:proof=_stage(c,spec,proof,sn)
+    return dict(plan=spec,ready=proof,binding=c._binding(),origin=proof['origin'],after=proof['after'])
+
+def pair(profile,reviewed,*,isolated):
+    """Single control_campaign with complete 60s window, zero retry."""
+    c,spec=_arm(profile,reviewed,isolated)
+    q=c.q
+    with c.m._lock() as fd:
+        c._unused()
+        request=_handoff(c,spec)
+        state=c.m._state(fd)
+        first=state(c.G)
+        c._live(request['origin']+c.TTL,request['after'],first['stamp'])
+        c.save(q.S/'paired-intent.json',dict(reviewed=c.digest(request),request=request,site=c.SITE,owner=first))
+        for name in ('admit','admit-history'):(q.S/name).mkdir(mode=0o700)
+        rows=[]
+        for sn in c.PAIR:
+            rec=c.g._flash(sn)/'metadata.json'
+            rows.append(dict(serial=sn,build=c.N[sn],flash_record=rec))
+            folder=q.S/'admit'/sn
+            state(sn)
+            q.snap.capture(**rows[-1],out=folder,periodic=False,**c.r.FLAGS)
+            state(sn)
+            _snapshot(c,sn,spec['boards'][sn],folder,rec,record=True)
+            x,y=[q.load(q.S/k/sn/'snapshot.json') for k in ('ready','admit')]
+            need(all(x[k]==y[k] for k in ('values','arrays','layout','expressions')),'post-solo state changed')
+            short=c._short(sn,'admit-history',state)
+            need(sha(short['history'])==request['binding'][sn]['history'],'unexpected boot')
+        code=c._window(request,state)
+        terminal=c._terminal(q.TRIAL)
+        c.save(q.S/'terminal.json',terminal)
+        c.m._drivers()
+        state(c.G)
+        resources=q.snap.capture_pair_resources(rows,q.S/'exit',**c.r.FLAGS)
+        state(c.T)
+        need(resources['completed'] and resources['CPU_resumed'] and resources['resources_quiet'],'nonquiet')
+        (q.S/'post').mkdir(mode=0o700)
+        snapshots={}
+        for sn in c.PAIR:
+            pin=spec['boards'][sn]
+            folder=q.S/'exit'/sn
+            snapshots[sn]=_snapshot(c,sn,pin,folder,c.g._flash(sn)/'metadata.json',record=True)
+            c.WALL=tuple(pin['wall'])
+            post=c._short(sn,'post',state)
+            snap=q.load(folder/'snapshot.json')
+            v=snap['values']
+            row=dict(uart_sha=terminal[sn]['uart_sha256'],snapshot=snapshots[sn],quiet=snap['quiet'],
+                     history=int.from_bytes(post['history'],'little'),range=list(c.WALL),elf=snap['ELF_sha256'],
+                     credits=v['frozen_credits'],retired_used=v['retired_used'],retired_dropped=v['retired_dropped'],
+                     workers_balanced=not v['worker_pending'] and not v['worker_faults'] and
+                         v['worker_allocated']==v['worker_freed']==v['worker_deleted']+v['worker_already_gone'],
+                     source_quiet=all(snap['source_'+k]['quiet'] for k in ('slot','account','relay','timer')))
+            try:row['observation']=c._wall().decode(post['first'],post['repeat'])
+            except ValueError as error:row['read_issue']=str(error)
+            c.save(q.S/'post'/sn/'result.json',row)
+        result=q.TRIAL/'control-result.json'
+        final=dict(reviewed=c.digest(request),exit=code,owners=state(c.T),complete=True,quiet=True,
+                   result=sha(q.read(result)) if result.is_file() else None,snapshots=snapshots,
+                   terminal=c.digest(terminal),full_acceptance=False)
+        c.save(q.S/'final.json',final)
+        return final
+
+def review(profile):
+    """Offline recheck. No transfer, snapshot, media approval or retries."""
+    c,spec=_prepare_inputs(profile)
+    q=c.q
+    request=_handoff(c,spec)
+    intent=q.load(q.S/'paired-intent.json')
+    final=q.load(q.S/'final.json')
+    launched=q.load(q.S/'campaign-process.json')
+    c._inventory(q.TRIAL,c.LIVE)
+    need(request==intent['request'] and c.digest(request)==intent['reviewed']==q.load(q.S/'used')['plan']==final['reviewed']
+         and intent['site']==c.SITE and q.load(q.S/'campaign-pid.json')=={k:launched[k] for k in ('argv','start_ns','pid')}
+         and launched['argv']==c._argv() and launched['exit']==final['exit'] in (0,1)
+         and final['complete'] is final['quiet'] is True and final['result']==sha(q.read(q.TRIAL/'control-result.json')),
+         'campaign identity')
+    epochs=c._terminal(q.TRIAL)
+    need(epochs==q.load(q.S/'terminal.json') and c.digest(epochs)==final['terminal'],'terminal drift')
+    for sn in c.PAIR:
+        need(_snapshot(c,sn,spec['boards'][sn],q.S/'exit'/sn,c.g._flash(sn)/'metadata.json')==final['snapshots'][sn],
+             'retirement changed')
+    return c._projection()
