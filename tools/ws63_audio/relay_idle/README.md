@@ -245,7 +245,7 @@ plan = h.plan(p)
 print(json.dumps(plan, indent=1), h.digest(plan))
 ```
 
-profile 中 `prior` 为上轮 window、trial、g、tools、expected 和两个 SHA256SUMS 的摘要 window_sha、trial_sha。当前轮用全新目录，g 为物理序号，nodes 按逻辑 node1 G、node2 T 排序，sdk、sdk_sha、sdk_g 和 base 固定构建审查目录、清单、审查时 G 和固件提交。离线在创建设备 Session 前截取同参数 campaign.json，记录目录 offline 及文件摘要 offline_sha，用 h.digest 分别绑定 expected_boards 和 periodic_observer_tools。按物理序号填写 ends 和 spans，前者由应用长度向上取整到 4 KiB，后者还覆盖上次写入。当前支持 [0x230000,0x3e6000) 和 [0x230000,0x3e7000)。每块板增加的扇区必须与该板原备份及现场独立读数相符。
+profile 中 `prior` 为上轮 window、trial、g、tools、expected 和两个 SHA256SUMS 的摘要 window_sha、trial_sha。当前轮用全新目录，g 为物理序号，nodes 按逻辑 node1 G、node2 T 排序，sdk、sdk_sha、sdk_g 和 base 固定构建审查目录、清单、审查时 G 和固件提交。离线在创建设备 Session 前截取同参数 campaign.json，记录目录 offline 及文件摘要 offline_sha，用 h.digest 分别绑定 expected_boards 和 periodic_observer_tools。按物理序号填写 ends 和 spans。每板只写签名应用，`ends[sn]` 等于 0x230000 加签名长度向上取整到 4 KiB，须在分区 32 的右开边界 0x470000 以内。读回和恢复范围的末端 `spans[sn]` 取本次写入末端与该板上次已核验范围末端的较大值。新增扇区须在该板原始备份中全为 FF，且现场整区读与独立尾段复读均逐字节相符。应用缩短时另检全部未写尾段，并保留至下次交接。旧操作器摘要仅供已耗用窗口回放，保留原两档范围限制。
 
 只有在独占、无其他复位和业务、实物和前序确认后，才可向以下操作传入 isolated=True 和已审阅摘要 proof。逐步检查回执，禁止无条件串联。
 

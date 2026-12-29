@@ -20,7 +20,8 @@ A=ROOT/'artifacts/ws63-audio'
 F=ROOT/'tools/ws63_audio'
 SELF=Path(__file__).absolute()
 SOURCE=hashlib.sha256(SELF.read_bytes()).hexdigest()
-BASE,OLD,UP=0x230000,0x3e6000,0x3e7000
+BASE,OLD,UP=0x230000,0x3e6000,0x3e7000  # DUE template / previous handoff ceiling
+LIMIT=0x470000  # partition 32, exclusive
 PAIR=('23121301','23121305')
 IDLE='907c88c07b499f32f46bedc7df65a00d62385860ba89a8ae267da3d3cdebc836'
 RESET={'23121301':'88ad7ab8183ed76bbc752fbd80ebebf35f4beac889540dcb0c14d7c334393d6b',
@@ -48,18 +49,30 @@ def _roles(g):
     need(type(g) is str and g in PAIR,'pair')
     return g,PAIR[1-PAIR.index(g)]
 
+def _aligned(end):
+    return type(end) is int and BASE<end<=LIMIT and not end%4096
+
 def _end(n,frozen):
+    need(type(n) is int and 0<n<=LIMIT-BASE,'signed length outside application')
     end=BASE+((n+4095)&~4095)
-    need(type(frozen) is int and end==frozen and end in (OLD,UP),'explicit, exact per-SN sector end required')
+    need(_aligned(frozen) and end==frozen,'explicit, exact per-SN sector end required')
     return end
 
 def _span(q,end):
-    need(end in (OLD,UP),'unsupported end')
+    need(_aligned(end),'unsupported end')
     q.END=end
     q.SIZE=end-BASE
     q.solo.END=end
     q.PRE.update(application=(BASE,q.SIZE),tail=(end-4096,4096))
     q.POST.update(application=q.PRE['application'])
+
+def _pre_span(q,end,previous,span):
+    # PRE reads the complete rollback range and independently rereads every
+    # added or retained page in the same history-bracketed batch.
+    need(_aligned(end) and _aligned(previous) and span==max(end,previous),
+         'complete per-device read and rollback range')
+    _span(q,span)
+    if end!=previous:q.PRE['tail']=(min(end,previous),abs(end-previous))
 
 def _operator(p):
     # A private, checked copy per call. Existing modules, files and defaults are untouched.
@@ -173,6 +186,7 @@ def _snapshot(c,sn,pin,folder,receipt,*,record=False):
 # Only the prior reviewed pair operator may be replayed here. In particular,
 # this is never a fallback from a failed pair() and never runs the campaign.
 RESERVE_OPERATOR='51fca2328f1eec1a2fa49dbb942e8073e954cac1a24eb33ae45f0b45000bc263'
+TURN_OPERATOR='b84cb580d16cb5250f35784da2c6254a3392883e10eb07e4daa6ea7471af7d07'
 PREHOST='retired-before-PCM'
 def _prehost_rows(data,role,observe):
     """No media, no LLCP ownership. T may have briefly entered CONNECTED."""
@@ -313,30 +327,44 @@ def _prior(p):
              after['snapshot']==final['snapshots'][sn] and after['uart_sha']==terminal[sn]['uart_sha256'] and
              _snapshot(c,sn,pin,folder,receipt)==final['snapshots'][sn],'prior handoff')
         span=request['plan'].get('spans',{}).get(sn,q.END)
-        need(span in (OLD,UP) and span>=q.END,'historical read extent')
+        need(_aligned(span) and span>=q.END,'historical read extent')
+        if 'spans' in request['plan']:
+            plan=request['plan']
+            previous_end=plan['prior_rows'][sn]['end']
+            need(_aligned(previous_end) and plan['ends'][sn]==q.END and span==max(q.END,previous_end),
+                 'historical image/rollback extent')
         extra=None
         if span>q.END:
             extra=q.S/'unchanged'/'old'/sn/'tail.bin'
             tail=_get(q,index,extra)
-            need(len(tail)==4096 and sha(tail)==request['plan']['origin_images'][sn]['tail.bin'],
-                 'historical untouched page')
+            need(len(tail)==span-q.END and sha(tail)==request['plan']['origin_images'][sn]['tail.bin'],
+                 'historical untouched suffix')
         previous[sn]=dict(pin=pin,receipt=str(receipt),folder=str(folder),image=str(current),history=after['history'],
                           end=span,extra=str(extra) if extra else None,extra_sha=sha(tail) if extra else None,
                           snapshot=final['snapshots'][sn])
     return previous
 
 def _prior_image(old,end,extra):
-    need(len(old) in (OLD-BASE,UP-BASE) and end in (OLD,UP),'prior geometry')
+    need(_aligned(BASE+len(old)) and _aligned(end),'prior geometry')
     need(BASE+len(old)<=end,'readback must include full predecessor')
     need(len(extra)==end-BASE-len(old) and extra==b'\xff'*len(extra),'unknown prior sector')
     return old+extra
+
+def _extension(backups,sn,previous,span):
+    # maintenance._backups already verified both complete device-specific
+    # archives. Only the new interval may supply previously unseen bytes.
+    need(sn in PAIR and _aligned(previous) and _aligned(span) and previous<=span,'backup range')
+    if previous==span:return b''
+    with (ROOT/backups[sn]['path']).open('rb') as stream:
+        stream.seek(previous-0x200000)
+        return stream.read(span-previous)
 
 def _restore_bytes(template,loader,prior):
     # Two-entry package, original application.bin name, same loader, data index and header flags.
     h=bytearray(template[:116])
     need(len(template)==116+len(loader)+16+(OLD-BASE)+16 and template[116:116+len(loader)]==loader
          and template[116+len(loader):132+len(loader)]==bytes(16) and template[-16:]==bytes(16)
-         and len(prior) in (OLD-BASE,UP-BASE),'recovery template')
+         and _aligned(BASE+len(prior)),'recovery template')
     signature,crc,count,size=struct.unpack_from('<IHHI',h)
     need(signature==0xefbeaddf and count==2 and size==len(template) and
          crc==binascii.crc_hqx(h[6:],0),'recovery header')
@@ -377,7 +405,7 @@ def _prepare_inputs(p):
          dry['full_window_requested'] is True and dry['requested_seconds_after_resets']==60 and
          'fault_injection' not in dry,'offline identity')
     images={}
-    backups=q.load(F/'configs/pcm-source-preclaim-trace.json')['original_backups']
+    backups=q.decode(q.read(F/'configs/pcm-source-preclaim-trace.json',m.BACKUPS))['original_backups']
     for i,sn in enumerate(c.PAIR):
         pin=pins[sn];end=pin['end']
         _span(q,end)
@@ -388,22 +416,16 @@ def _prepare_inputs(p):
         if data['extra']:prior+=q.read(Path(data['extra']),data['extra_sha'])
         need(BASE+len(prior)==data['end'],'predecessor length')
         span=p['spans'][sn]
-        need(span==max(end,data['end']),'complete per-device read and rollback range')
-        extra=b''
-        if span>data['end']:
-            with (ROOT/backups[sn]['path']).open('rb') as stream:
-                stream.seek(OLD-0x200000)
-                extra=stream.read(4096)
-        img=_prior_image(prior,span,extra)
-        history=data['history'].to_bytes(4,'little')
+        # Preserve the pinned partition-32 check including all other entries.
         block=q.history(sn,'partition.bin')
-        # Existing partition check also demands the original reviewed end.
         _span(q,OLD)
         m._partition(block)
-        _span(q,span)
-        need(BASE==0x200000+0x30000 and BASE<span<=0x200000+0x30000+0x240000,'outside application partition')
+        need(BASE==0x200000+0x30000 and LIMIT==BASE+0x240000,'application bounds')
+        _pre_span(q,end,data['end'],span)
+        img=_prior_image(prior,span,_extension(backups,sn,data['end'],span))
+        history=data['history'].to_bytes(4,'little')
         images[sn]={'history.bin':history,'history_end.bin':history,'partition.bin':block,
-                    'application.bin':img,'tail.bin':img[-4096:]}
+                    'application.bin':img,'tail.bin':img[-q.PRE['tail'][1]:]}
         spec['origin_images'][sn]={k:sha(b) for k,b in images[sn].items()}
         argv,cfg=q._batch(sn,q.S/'old'/sn,q.PRE)
         spec['batches'][sn]=dict(argv=argv,config=sha(cfg),serial=sn)
@@ -446,7 +468,7 @@ def _pre(c,spec,fd=None):
     rec={}
     for sn in c.PAIR:
         pin=spec['prior_rows'][sn]
-        _span(q,spec['spans'][sn])
+        _pre_span(q,spec['ends'][sn],pin['end'],spec['spans'][sn])
         pre=q.S/'before-quiet'/sn
         prior=Path(pin['folder'])
         receipt=Path(pin['receipt'])
@@ -461,10 +483,10 @@ def _pre(c,spec,fd=None):
         if state:m._observe(sn,folder,q.PRE,last,spec['batches'][sn],state)
         ap=q._ap1(sn,folder,last)
         last=ap['end_ns']
-        # Recheck both complete prior interval and separately read final sector, including an extension.
+        # Compare the entire independent suffix, including every newly exposed sector.
         image=folder/'application.bin'
         raw=q.read(image,spec['origin_images'][sn]['application.bin'])
-        need(len(raw)==q.SIZE and raw[-4096:]==q.read(folder/'tail.bin') and
+        need(len(raw)==q.SIZE and raw[-q.PRE['tail'][1]:]==q.read(folder/'tail.bin') and
              q.read(folder/'history.bin')==q.read(folder/'history_end.bin'),'tail or generation')
         loader=c.N[sn]/'loaderboot.bin'
         package=q.S/'restore'/sn/'restore.fwpkg'
@@ -492,16 +514,17 @@ def prepare(profile,reviewed,*,isolated):
         return _pre(c,spec,fd)
 
 def _guard(c,spec,sn,after,state):
-    # A shrinking install may touch only its own new image. Check the former page separately.
-    if spec['spans'][sn]==spec['ends'][sn]:return after
-    need((spec['spans'][sn],spec['ends'][sn])==(UP,OLD),'preservation range')
+    # A shrinking install must preserve the entire previously witnessed suffix.
+    span,end=spec['spans'][sn],spec['ends'][sn]
+    need(_aligned(span) and _aligned(end) and span>=end,'preservation range')
+    if span==end:return after
     observer=_operator(spec)
     q=observer.q
     q.S=c.q.S/'unchanged'
-    q.PRE={k:q.PRE[k] for k in ('history','history_end')}
-    q.PRE={'history':q.PRE['history'],'tail':(OLD,4096),'history_end':q.PRE['history_end']}
+    q.PRE={'history':q.PRE['history'],'tail':(end,span-end),'history_end':q.PRE['history_end']}
     history=q.read(c.g._out(sn)/'history.bin')
     tail=q.read(c.q.S/'old'/sn/'tail.bin',spec['origin_images'][sn]['tail.bin'])
+    need(len(tail)==span-end,'preserved suffix length')
     q.history=lambda serial,name:{'history.bin':history,'history_end.bin':history,'tail.bin':tail}[name]
     folder=q.S/'old'/sn
     if state:
@@ -658,7 +681,10 @@ def _prior_spec(profile):
     """Reconstruct already consumed operations only. Never passed to an installer."""
     c,spec=_prepare_inputs(profile)
     saved=c.q.load(c.q.M/'plan.json')
-    need(saved['operator'] in (SOURCE,RESERVE_OPERATOR),'unsupported prior operator')
+    if saved['operator']!=SOURCE:
+        need(saved['operator'] in (RESERVE_OPERATOR,TURN_OPERATOR) and
+             all(spec[k][sn] in (OLD,UP) for sn in PAIR for k in ('ends','spans')),
+             'unsupported prior operator or geometry')
     spec['operator']=saved['operator']
     need(spec==saved,'consumed plan mismatch')
     return c,spec

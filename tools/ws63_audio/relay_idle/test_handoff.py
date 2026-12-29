@@ -123,8 +123,52 @@ class Host(unittest.TestCase):
         self.assertEqual(c.q.PRE['tail'],(h.OLD,4096))
         self.assertEqual(c.q.POST['application'],(h.BASE,b))
         self.assertEqual(c.q.solo.END,h.UP)
-        self.assertRaises(ValueError,h._span,c.q,h.UP+4096)
-    def test_packages_both_sizes(self):
+        for n in (b+1,b+3*4096,h.LIMIT-h.BASE):
+            end=h.BASE+4096*((n+4095)//4096)
+            self.assertEqual(h._end(n,end),end)
+        for bad in (0,True,h.LIMIT-h.BASE+1):self.assertRaises(ValueError,h._end,bad,h.LIMIT)
+        for bad in (h.BASE,h.UP+1,h.LIMIT+4096,float(h.UP)):
+            self.assertRaises(ValueError,h._span,c.q,bad)
+    def test_dynamic_suffix(self):
+        c=h._operator(fixture())
+        start=h.UP
+        prior=bytes(start-h.BASE)
+        with tempfile.TemporaryDirectory() as d,patch.object(h,'ROOT',Path(d)):
+            backups={sn:{'path':sn} for sn in c.PAIR}
+            for i,sn in enumerate(c.PAIR):
+                length=(3+i)*4096
+                end=start+length
+                h._pre_span(c.q,end,start,end)
+                self.assertEqual(c.q.PRE['application'],(h.BASE,end-h.BASE))
+                self.assertEqual(c.q.PRE['tail'],(start,length))
+                _,cfg=c.q._batch(sn,c.q.S/'old'/sn,c.q.PRE)
+                self.assertEqual(cfg.count(b'ws63_ap1_dump'),5)
+                self.assertIn(('tail.bin} %s %s\n'%(hex(start),hex(length))).encode(),cfg)
+                self.assertEqual(c.q.POST['application'],(h.BASE,end-h.BASE))
+                self.assertRaises(ValueError,h._pre_span,c.q,end,start,end+4096)
+                self.assertRaises(ValueError,h._pre_span,c.q,end,start,end-4096)
+                # Poison the preceding sector and the byte just beyond the new end.
+                archive=h.ROOT/sn
+                suffix=b'\xff'*length
+                def image():
+                    return h._prior_image(prior,end,h._extension(backups,sn,start,end))
+                with archive.open('wb') as out:
+                    out.seek(start-0x200000)
+                    out.write(suffix+b'X')
+                self.assertEqual(image(),prior+suffix)
+                with archive.open('r+b') as out:
+                    out.seek(start-0x200000+4096)
+                    out.write(b'X')
+                self.assertRaises(ValueError,image)
+                with archive.open('r+b') as out:
+                    out.seek(start-0x200000)
+                    out.write(suffix)
+                    out.truncate(end-0x200000-1)
+                self.assertRaises(ValueError,image)
+                h._pre_span(c.q,start,end,end)
+                self.assertEqual(c.q.PRE['tail'],(start,length))
+                self.assertEqual(h._extension(backups,sn,end,end),b'')
+    def test_packages_dynamic_sizes(self):
         p=fixture()
         c=h._operator(p)
         for sn in c.PAIR:
@@ -132,7 +176,7 @@ class Host(unittest.TestCase):
             loader=(h.A/p['nodes'][0]['build']/'loaderboot.bin')
             old=template[-(h.OLD-h.BASE)-16:-16]
             self.assertEqual(template,h._restore_bytes(template,loader.read_bytes(),old))
-            for end in (h.OLD,h.UP):
+            for end in (h.OLD,h.UP,h.UP+3*4096,h.LIMIT):
                 h._span(c.q,end)
                 new=old+b'\xff'*(end-h.OLD)
                 blob=h._restore_bytes(template,loader.read_bytes(),new)
@@ -143,6 +187,8 @@ class Host(unittest.TestCase):
                     self.assertEqual((row['end'],row['payload_sha']),(end,h.sha(new)))
                     pkg.write_bytes(blob[:-17]+bytes([blob[-17]^1])+blob[-16:])
                     self.assertRaises(ValueError,c.m._pack,pkg,loader,app)
+            for n in (len(old)+1,h.LIMIT-h.BASE+4096):
+                self.assertRaises(ValueError,h._restore_bytes,template,loader.read_bytes(),bytes(n))
             for i in (0,6,112,117,-1):
                 damaged=bytearray(template);damaged[i]^=1
                 self.assertRaises(ValueError,h._restore_bytes,bytes(damaged),loader.read_bytes(),old)
@@ -161,31 +207,69 @@ class Host(unittest.TestCase):
                 window['reads'].pop()
                 self.assertRaises(ValueError,c.g._isolated,sn,data,test_solo.PIN,window)
     def test_preserved_sector_after_shrink(self):
+        for span in (h.UP,h.UP+8192):self._shrink(span)
+    def _shrink(self,span):
         # Read-only mock of the AP1 replay interface, not a capture.
         p=fixture()
         c=h._operator(p)
         sn=c.G
         p.update(spans=dict(p['ends']),origin_images={sn:{'tail.bin':h.sha(bytes(4096))}})
         self.assertEqual(h._guard(c,p,sn,20,None),20)
-        p['spans'][sn]=h.UP
+        p['spans'][sn]=span
+        preserved=bytes(4096)+b'x'*(span-h.UP)
+        p['origin_images'][sn]['tail.bin']=h.sha(preserved)
         with tempfile.TemporaryDirectory() as root:
             c.q.S=Path(root)
             old=c.q.S/'old'/sn;new=c.q.S/'new'/sn
             old.mkdir(parents=True);new.mkdir(parents=True)
-            (old/'tail.bin').write_bytes(bytes(4096))
+            (old/'tail.bin').write_bytes(preserved)
             (new/'history.bin').write_bytes(bytes(4))
             other=h._operator(p)
             def fake(serial,where,stamp):
                 self.assertEqual(serial,sn)
-                self.assertEqual(other.q.PRE,dict(history=(0x400000a0,4),tail=(h.OLD,4096),history_end=(0x400000a0,4)))
-                self.assertEqual(other.q.history(serial,'tail.bin'),bytes(4096))
+                self.assertEqual(other.q.PRE,dict(history=(0x400000a0,4),tail=(h.OLD,len(preserved)),history_end=(0x400000a0,4)))
+                self.assertEqual(other.q.history(serial,'tail.bin'),preserved)
                 self.assertEqual(where,c.q.S/'unchanged'/'old'/sn)
                 return dict(end_ns=stamp+1)
             other.q._ap1=fake
             with patch.object(h,'_operator',return_value=other):
                 self.assertEqual(h._guard(c,p,sn,20,None),21)
-                (old/'tail.bin').write_bytes(b'bad')
+                i=len(preserved)//2
+                (old/'tail.bin').write_bytes(preserved[:i]+b'y'+preserved[i+1:])
                 self.assertRaises(ValueError,h._guard,c,p,sn,20,None)
+    def test_readback_bound_to_each_signed_image(self):
+        c=h._operator(fixture())
+        with tempfile.TemporaryDirectory() as d:
+            c.q.A=Path(d)
+            c.q.S=Path(d)/'board'
+            for i,sn in enumerate(c.PAIR):
+                end=(h.UP+3*4096,h.LIMIT)[i]
+                app=b'x'*(end-h.BASE-17)
+                raw=app+b'\xff'*17
+                h._span(c.q,h._end(len(app),end))
+                c.q.solo.SIGNED[sn]=h.sha(app)
+                out=c.g._out(sn)
+                for folder in (out,c.g._flash(sn),c.q.A/sn):folder.mkdir(parents=True)
+                (c.g._flash(sn)/'metadata.json').write_bytes(b'{}')
+                (c.q.A/sn/h.APP).write_bytes(app)
+                for key in ('history.bin','solo.uart.bin','solo-window.json'):(out/key).write_bytes(b'')
+                for data,expected in ((raw,True),(raw[:-1],False),(raw[:-1]+b'X',False),
+                        (raw[:h.UP-h.BASE]+b'Y'+raw[h.UP-h.BASE+1:],False)):
+                    (out/'application.bin').write_bytes(data)
+                    proof=c.g._verify(dict(build=sn),sn)
+                    self.assertEqual(proof['range'],[h.BASE,end])
+                    self.assertIs(proof['all_bytes'],expected)
+    def test_legacy_geometry_replay_only(self):
+        c=h._operator(fixture())
+        a={s:h.UP for s in h.PAIR}
+        for old in (h.TURN_OPERATOR,h.RESERVE_OPERATOR):
+            def replay(end):
+                spec=dict(operator=h.SOURCE,ends={s:end for s in h.PAIR},spans={s:end for s in h.PAIR})
+                with patch.object(h,'_prepare_inputs',return_value=(c,spec)), \
+                     patch.object(c.q,'load',return_value=dict(spec,operator=old)):
+                    return h._prior_spec({})[1]
+            self.assertEqual(replay(h.UP),dict(operator=old,ends=a,spans=a))
+            self.assertRaises(ValueError,replay,h.UP+4096)
     def test_preexisting_elf_resource_proof(self):
         c=h._operator(fixture('23121305'))
         for sn in c.PAIR:
