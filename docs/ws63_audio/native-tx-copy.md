@@ -3981,3 +3981,60 @@ G 第 4 阶段连接发起返回到断开相隔本地 10000040 µs，未获连�
 |---|---|---|
 | G / node1 | `8c29eb8488a2651e8b4949c04697151b6ff6991cd5c490dede56866a03fa2d09` | `4244a2b3c4bfbfedb80a32d6796375742d00133b8deb2f59c170385488bd36a2` |
 | T / node2 | `f30682a34f556ec5a3772ac092c1e20e6c6d0cc789ed2de83451823b1b390f83` | `4d7e0b46ebd925b03f6afa80faf4e32d2a84330411fae654dc6d575081cc1572` |
+
+### 2026-12-29 WINDOW 第一组及 FIFO 整改依据
+
+按 d78bbe600 冻结，源码 fcda56d7f。G305/T301 各原像先匹配 RESERVE，签名与
+补齐尾部的应用区回读相符。证据根在 `artifacts/ws63-audio/`，下同。先在
+`relay-window-g305-20261229/` 和 `control-relay-window-g305-20261229-r1/`
+各执行 `sha256sum -c SHA256SUMS`，两清单 SHA256 为
+`e784aaa44250c196797639a96171e2498149238d607b28290735092f30dd20a4`、
+`c60abc39ac3c162304ea460292ad08c4548d7c208a25ed888476db2d6d6fac6a`。
+`relay-window-20261229/{install-plan,prepare,G,T,pair,review}-g305.json`
+记录已执行动作，完整命令沿用上节。以两份 UART 的 CYCLE_SOURCE、CYCLE_TX_REJECT、
+SOURCE_OWNER_CYCLE 和 CYCLE_RX 按代计，CYCLE_PERIODIC 取父代累计差。
+
+| 本板/段 | 实际首末生成跨度 µs | 生成/跳格 | 本端 TX 入队/过期/其他 | 接收准入迟到/尝试 | 已持有派发迟/派发 | 正式/消费/补零 |
+|---|---:|---:|---:|---:|---:|---:|
+| G305 1 | 2990045 | 299/1 | 249/49/1 | 29/187 | 7/158 | 151/151/143 |
+| G305 2 | 2990292 | 300/0 | 267/33/0 | 32/223 | 1/191 | 190/190/108 |
+| T301 1 | 3009981 | 291/11 | 190/101/0 | 16/248 | 2/231 | 229/229/71 |
+| T301 2 | 3049959 | 285/21 | 227/58/0 | 27/267 | 0/239 | 239/239/61 |
+
+**质量 FAIL**。对比 RESERVE，发送过期合计由 137/1206 增至 241/1175。
+T301→G305 为 341/576，反向 468/599。按实际生成算，跳格单列，两向均未达标。
+前者原生提供 417，5 blocked、2 stopped、410 准入，后者提供 515，较发送
+原生受理少 1，保留 UNKNOWN。T 原生错误 1 不能按相等数量配对。T 周期
+持有后少 2（逐段各 1），不计作派发过期。两端内容错误及重复计数 0，正式
+回调后取消和过期均 0。消费本地时刻不证明端到端时延。两代 QUEUE_SLACK
+最低 G 4/20、T 26/66 µs。已退休未确认 G 516、T 417。两次 START、STOP、
+RELEASE 后双端 credit=2，工作及退休队列静止，CPU 已恢复。见 board/final.json、
+board/exit/pair-resources.json 和 board/exit 各序号的 snapshot.json。
+G 第一代另有 1 STALE。22 笔 publish 拒绝只有 21 笔归入复制前/后及发布超时，
+不能从边际计数直接认定另 1 笔就是 STALE。保留 delivery-g305.err 与
+counts-g305.err 原拒绝 `unresolved rejection population`。严判未过。
+
+**RESERVE 直接证据**。`control-relay-reserve-g305-20261229-r1/23121305.uart.bin`
+父 1、流 1、RX epoch 1、组 24 的 R1_RX_CHAIN/Wake 和 WAKE_SAMPLE。
+入队完成 3477143，条件目标 3479200，取队 3481171。4028 µs 中 3474 在
+post 215 退出前，其后到预约 90、到 216 进入 235、到取队 229 µs（用
+R1_FAILURE_HOST 口径）。同组 TX 已于 3475468 装载，3477487 归还。
+seq18 数字消费进入 3479508，已在目标之后。仅在消费后补查救不回此帧。
+路由 ACTIVE 与 post 变化有证据，但保留的阶段 5 属于 216。旧 192 轮墙钟
+分桶不能重建 215 入队时在执行哪个函数。72 次准入迟到只留 1 条链。
+
+**WINDOW 直接证据**。G305 的 20、27、34 和 T301 的 66、71 均为 ACTIVE
+跨轮。入队到取队分别为 2129、1894、2252、2382、2342 µs。上一 Host
+退出相对条件目标仍分别有 476、821、456、847、818 µs。未留样的位置不可外推。
+`audio_periodic_next_delivery` 只看 active 槽，`source_claim_fence` 不直接包含
+原生 FIFO。READY_PROJECT 以完整拷贝后时间 after 与 latest_us 比较，
+preproject_us 在进入投影前，observed_us 已在投影后，三者不能替代。
+新增 LLCP 后 held 检查推进 G 18、T 19，均未在该检查处过期。总计 G 准入
+72/530→61/410，派发 14/457→8/349，T 准入 16/531→43/515，派发
+20/515→2/470。不能把派发变化或原生供给下降记为准入改善。
+
+**实施选择**。在真实 channel owner 返回且公共处理尚未进入的空隙，按当前
+父、成员、RX epoch 的队首评估一次有界取队，沿用原先 STOP/安全/时间/资源
+检查及独立派发。后续按可用预算协调 RX、发送和绝对播放。借鉴 PH01/RS02
+把预约、实际入队、选中和退休拆开（见 hi3372-interop.md，peer_local_audio.c
+与 sdu/pcm_sdu.c）。原厂成员边沿和 Host 适配分列，不套用 PSN、时钟或私有布局。
