@@ -3406,7 +3406,7 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
 #endif
     if(!fence)return 0;
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-    if(edge && !audio_service_session_pcm_turn(parent,generation,endpoint.origin,index,now,trace))return 0;
+    if(edge && !audio_service_session_pcm_turn(parent,generation,endpoint.origin,index,now,edge,trace))return 0;
 #endif
     audio_pcm_source_window window;
     if(audio_pcm_source_read_window(&source_owner,&window)!=AUDIO_OK ||

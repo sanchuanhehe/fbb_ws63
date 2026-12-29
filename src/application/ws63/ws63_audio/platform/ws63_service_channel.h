@@ -30,6 +30,17 @@ typedef struct {
      * Each sum is bounded by the existing, saturation-checked samples. */
     uint16_t late,at_take,after_take,no_target;
     uint16_t phase[2][6],phase_late[2][6];
+    /* Last unanswered checkpoint. One serialized task, scalar time and
+     * identity only. Matched when the same frame reaches periodic push. */
+    struct ws63_rx_delay {
+        uint64_t counter,queued_us,seen_us;
+        uint32_t parent,epoch,stream;
+        uint16_t handle;
+        uint8_t edge,reason;
+    } first;
+    uint16_t deferred[6],late_deferred[6],by_edge[3],late_edge[3];
+    uint16_t seen_before,late_at_first,unresolved,without_check;
+    uint16_t retained,irq_covers,irq_after,irq_unknown;
 #endif
 } ws63_rx_fifo_wait;
 #endif

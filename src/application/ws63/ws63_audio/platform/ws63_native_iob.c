@@ -1230,7 +1230,7 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum)
 audio_result ws63_native_iob_poll(void)
 { return ws63_native_iob_poll_budget(AUDIO_RX_SLOTS); }
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
-static int rx_head(uint16_t handle,uint32_t parent,uint32_t epoch,uint64_t *counter)
+static int rx_head(uint16_t handle,uint32_t parent,uint32_t epoch,uint64_t *counter,uint64_t *queued_us)
 {
     if(osal_in_interrupt())return 0;
     unsigned key=osal_irq_lock();
@@ -1239,14 +1239,19 @@ static int rx_head(uint16_t handle,uint32_t parent,uint32_t epoch,uint64_t *coun
         r->handle==handle && r->generation==parent && r->stream_epoch==epoch;
     if(counter && matches)*counter=r->metadata_valid==1 && r->native_base<(UINT64_C(1)<<39) &&
         !(r->air_control&0xf8u)?r->native_base:UINT64_MAX;
+#ifdef WS63_RX_NOTIFY_STAGE
+    if(queued_us && matches)*queued_us=r->enqueue_after_us;
+#else
+    (void)queued_us;
+#endif
     osal_irq_restore(key);
     return matches;
 }
 int ws63_native_iob_rx_head_matches(uint16_t handle,uint32_t parent,uint32_t epoch)
-{ return rx_head(handle,parent,epoch,NULL); }
+{ return rx_head(handle,parent,epoch,NULL,NULL); }
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-int ws63_native_iob_rx_head_counter(uint16_t handle,uint32_t parent,uint32_t epoch,uint64_t *counter)
-{ return rx_head(handle,parent,epoch,counter); }
+int ws63_native_iob_rx_head_counter(uint16_t handle,uint32_t parent,uint32_t epoch,uint64_t *counter,uint64_t *queued_us)
+{ return rx_head(handle,parent,epoch,counter,queued_us); }
 #endif
 #endif
 void ws63_native_iob_stats(ws63_native_stats *out)

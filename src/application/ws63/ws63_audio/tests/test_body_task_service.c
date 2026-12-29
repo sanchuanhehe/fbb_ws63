@@ -171,11 +171,15 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
             --channel.rx_epoch;
             core.have_playout=1;core.next_playout=now;
             assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK);
-            uint64_t hint=0;
-            assert(ws63_native_iob_rx_head_counter(channel.native.handle,active_parent,channel.rx_epoch,&hint) &&
+            uint64_t hint=0,queued=0;
+            assert(ws63_native_iob_rx_head_counter(channel.native.handle,active_parent,channel.rx_epoch,&hint,&queued) &&
                 hint==current_group);
-            assert(!ws63_native_iob_rx_head_counter(channel.native.handle,active_parent+1u,channel.rx_epoch,&hint)
-                && hint==current_group);
+#ifdef WS63_RX_NOTIFY_STAGE
+            assert(queued && queued<=now);
+#endif
+            uint64_t sentinel=UINT64_MAX;
+            assert(!ws63_native_iob_rx_head_counter(channel.native.handle,active_parent+1u,channel.rx_epoch,&hint,&sentinel)
+                && hint==current_group && sentinel==UINT64_MAX);
             /* Equal latest start: retain the existing play handoff. Pull
              * the admission hint earlier by 1 us and ingress wins instead. */
             core.next_playout=now+AUDIO_WS63_PERIODIC_CONSUME_US;

@@ -385,6 +385,72 @@ static __attribute__((noinline)) void zero_receive(ws63_service_channel *s,const
 }
 #endif
 #ifdef WS63_RX_FIFO_WAIT
+#ifdef WS63_RX_NOTIFY_STAGE
+enum fifo_barrier {
+    BLOCK_HELD_DUE=1, BLOCK_HELD_SOON, BLOCK_SINK_DUE, BLOCK_NO_HINT, BLOCK_PAST_HINT, BLOCK_SINK_SOON
+};
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+/* Hold a witness, not the entry. No timer, wake or lifetime action.
+ * A later visit to this same head cannot overwrite the first barrier. */
+static void fifo_barrier(ws63_service_channel *s,unsigned slot,unsigned edge,unsigned reason,
+    uint64_t counter,uint64_t queued,uint64_t at)
+{
+    ws63_rx_fifo_wait *p=&s->fifo_wait[slot];
+    struct ws63_rx_delay *m=&p->first;
+    if(!queued || queued>at || counter==UINT64_MAX) {
+        if(p->unresolved==UINT16_MAX)s->fifo_overflow=1;else ++p->unresolved;
+        return;
+    }
+    if(m->reason) {
+        if(m->counter==counter && m->queued_us==queued && m->handle==s->native.handle &&
+           m->epoch==s->rx_epoch && m->parent==s->generation && m->stream==s->stream_generation)return;
+        if(p->unresolved==UINT16_MAX)s->fifo_overflow=1;else ++p->unresolved;
+    }
+    m->counter=counter;m->queued_us=queued;m->seen_us=at;
+    m->parent=s->generation;m->stream=s->stream_generation;m->epoch=s->rx_epoch;
+    m->handle=s->native.handle;m->reason=(uint8_t)reason;m->edge=(uint8_t)edge;
+}
+#endif
+static void fifo_history(ws63_service_channel *s,ws63_rx_fifo_wait *p,const ws63_native_rx *r,
+    uint64_t due,unsigned late)
+{
+    struct ws63_rx_delay *m=&p->first;
+    if(m->reason) {
+        if(m->counter==r->native_base && m->queued_us==r->enqueue_after_us &&
+           m->seen_us<=r->dequeued_us && m->epoch==r->stream_epoch && m->stream==s->stream_generation &&
+           m->parent==r->generation && m->handle==r->handle && m->reason<=BLOCK_SINK_SOON && m->edge<3) {
+            unsigned k=m->reason-1u;
+            ++p->deferred[k];++p->by_edge[m->edge];
+            if(late) {
+                ++p->late_deferred[k];++p->late_edge[m->edge];
+                if(due && m->seen_us<due)++p->seen_before;
+                else if(due)++p->late_at_first;
+            }
+        } else {
+            if(p->unresolved==UINT16_MAX)s->fifo_overflow=1;else ++p->unresolved;
+            if(late)++p->without_check;
+        }
+        m->reason=0;
+    } else if(late)++p->without_check;
+#if defined(WS63_AUDIO_PCM_RX_CLOCK_TRACE) && defined(WS63_AUDIO_PCM_RX_LAST_GOOD)
+    /* A rejected ISR span can cover a projected deadline even though
+     * projection with the previous sample succeeds. It is not CPU time. */
+    const ws63_rx_clock_failure *f=&s->timing.rx_clock.current;
+    if(f->provider.retained_after_span && f->parent==r->generation &&
+       f->identity.rx_epoch==r->stream_epoch && f->identity.native_epoch==s->native.epoch &&
+       f->identity.stream==s->stream_generation && f->identity.native_base==r->native_base &&
+       f->identity.enqueue_after_us==r->enqueue_after_us && f->identity.dequeued_us==r->dequeued_us) {
+        const ws63_controller_pair_reject *b=&f->provider.rejected;
+        ++p->retained;
+        if(!late || !f->provider.valid || f->result!=AUDIO_OK || b->condition!=WS63_PAIR_SPAN ||
+           !due || r->dequeued_us<due || b->after_us<=b->before_us)++p->irq_unknown;
+        else if(r->enqueue_after_us<=b->before_us && b->before_us<=due &&
+                due<b->after_us && b->after_us<=r->dequeued_us)++p->irq_covers;
+        else ++p->irq_after;
+    }
+#endif
+}
+#endif
 /* Only after the existing owner, handle, epoch and identity checks and
  * synchronous periodic push. Skips pre-decoder rejects, includes late pushes.
  * No time reads, locks, dispatches or changes to the borrowed queue record. */
@@ -425,6 +491,7 @@ static void fifo_wait(ws63_service_channel *s,const ws63_native_rx *r,uint64_t o
         else if(r->dequeued_us>=due)++p->at_take;
         else ++p->after_take;
     }
+    fifo_history(s,p,r,due,late);
 #else
     (void)due;
 #endif
@@ -2321,7 +2388,8 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
     ws63_rx_checkpoint *t=&pass->count;
     rx_entry_count(s,&t->checks);
     uint64_t counter=UINT64_MAX,sink=0,held=0;
-    int head=ws63_native_iob_rx_head_counter(s->native.handle,parent,s->rx_epoch,&counter);
+    uint64_t queued=0;
+    int head=ws63_native_iob_rx_head_counter(s->native.handle,parent,s->rx_epoch,&counter,&queued);
     if(!head && (edge || !s->rx.stats.used)) {
         rx_entry_count(s,&pass->empty);
         return AUDIO_OK;
@@ -2343,7 +2411,13 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
      * periodic slot and sink. Never poll a callback from inside ingress. */
     audio_ws63_receive_order order=audio_ws63_receive_starts(0,held,p==AUDIO_OK?sink:0);
     uint64_t dispatch=order.dispatch,play=order.consume;
+#if defined(WS63_RX_FIFO_WAIT) && defined(WS63_RX_NOTIFY_STAGE)
+#define RECORD_BARRIER(why) do {if(head)fifo_barrier(s,slot,edge,(why),counter,queued,at);}while(0)
+#else
+#define RECORD_BARRIER(why) ((void)0)
+#endif
     if(held && held<=at && dispatch<=play) {
+        RECORD_BARRIER(BLOCK_HELD_DUE);
         rx_entry_count(s,&pass->held);
         /* Only the original pre-PUBLIC held owner can dispatch here. The
          * additional two edges do not execute any application callback. */
@@ -2351,10 +2425,12 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
     }
     if(!head) {rx_entry_count(s,&pass->empty);return AUDIO_OK;}
     if(p==AUDIO_OK && sink<=at) {
+        RECORD_BARRIER(BLOCK_SINK_DUE);
         rx_entry_count(s,&pass->play_due);
         rx_entry_count(s,&pass->play);return AUDIO_OK;
     }
     if(dispatch<=at+AUDIO_WS63_PERIODIC_HANDOFF_US) {
+        RECORD_BARRIER(BLOCK_HELD_SOON);
         rx_entry_count(s,&pass->held);
         return AUDIO_OK;
     }
@@ -2366,10 +2442,12 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
         /* A stale or unknown hint cannot displace protected playout. The
          * normal owner still projects and admits or rejects this exact head. */
         if(target<=at || play<=audio_ws63_receive_starts(target,0,0).admission) {
+            RECORD_BARRIER(!target?BLOCK_NO_HINT:target<=at?BLOCK_PAST_HINT:BLOCK_SINK_SOON);
             rx_entry_count(s,&pass->play);
             return AUDIO_OK;
         }
     }
+#undef RECORD_BARRIER
     uint64_t late=s->rx.causes.push_late;
     audio_result result=ingress_head(s,t);
     if(s->rx.causes.push_late!=late)rx_entry_count(s,&pass->late);
@@ -2397,7 +2475,7 @@ static audio_result play_owned(ws63_service_channel *s,uint32_t parent,uint32_t 
     if(site==PLAY_REARM) {
         if(!s->transmitting || !s->tx_open || !s->native.owned || s->native.fault ||
            s->native.needs_parent_close || s->owner->streaming!=3 || s->owner->associated!=3 ||
-           !ws63_native_iob_rx_head_counter(handle,parent,epoch,&head) || head==UINT64_MAX)
+           !ws63_native_iob_rx_head_counter(handle,parent,epoch,&head,NULL) || head==UINT64_MAX)
             return AUDIO_E_BUSY;
         uint64_t due;
         if(audio_backend_next_playout(s->media_context,stream,&due)!=AUDIO_OK ||
@@ -2425,7 +2503,7 @@ static audio_result play_owned(ws63_service_channel *s,uint32_t parent,uint32_t 
             uint64_t current=UINT64_MAX;
             if(parent!=s->generation || stream!=s->stream_generation || handle!=s->native.handle ||
                !s->rx_epoch_active || epoch!=s->rx_epoch || s->closing || !s->receiving ||
-               !ws63_native_iob_rx_head_counter(handle,parent,epoch,&current) || current!=head)
+               !ws63_native_iob_rx_head_counter(handle,parent,epoch,&current,NULL) || current!=head)
                 r=AUDIO_E_BUSY;
         }
         if(counts && r==AUDIO_OK)rx_entry_count(s,&counts->open);

@@ -67,6 +67,9 @@ int ws63_service_update_quiet(const struct ws63_service_channel *);
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
 audio_result ws63_service_update_submit(struct ws63_service_channel *,uint32_t,uint32_t,
     const uint8_t *,uint16_t,uint64_t,uint64_t);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+int ws63_service_update_old_turn(struct ws63_service_channel *,uint32_t,uint64_t);
+#endif
 audio_result ws63_service_update_submit_periodic(struct ws63_service_channel *,const ws63_service_tx_sdu *);
 /* Task-only after the real formal consumer returns; full group is obtained
  * from its borrowed owned periodic slot, never inferred from PCM bytes. */

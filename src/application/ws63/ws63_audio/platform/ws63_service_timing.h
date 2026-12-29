@@ -284,7 +284,7 @@ typedef struct {
         uint32_t anchor_tick;
         ws63_turn_stream rows[2];
         ws63_turn_reason decision;
-        uint8_t used,edge,overflow;
+        uint8_t used,edge,overflow,old;
         uint32_t parent,stream,period_us,ordinal,ticket;
         uint32_t considered,early[2],matched,expired,different,stale;
     } turn;

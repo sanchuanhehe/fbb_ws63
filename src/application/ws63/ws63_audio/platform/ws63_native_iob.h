@@ -295,7 +295,9 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum);
 int ws63_native_iob_rx_head_matches(uint16_t handle,uint32_t parent,uint32_t epoch);
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 /* Only the matching owner gets a counter. UINT64_MAX means no timing hint. */
-int ws63_native_iob_rx_head_counter(uint16_t,uint32_t,uint32_t,uint64_t *);
+/* Optional upper enqueue stamp is copied from the same locked head as
+ * the counter. Neither is proof of delivery or a right to dequeue. */
+int ws63_native_iob_rx_head_counter(uint16_t,uint32_t,uint32_t,uint64_t *,uint64_t *);
 #endif
 #endif
 void ws63_native_iob_stats(ws63_native_stats *out);

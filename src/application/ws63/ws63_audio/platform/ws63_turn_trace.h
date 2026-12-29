@@ -19,6 +19,8 @@ typedef struct {
 typedef struct {
     uint32_t stream;
     ws63_turn_edge edge[2];
+    /* Subset of post-PUBLIC checks on a published passive update. */
+    uint16_t waiting,eligible,due,bound,published,expired,other;
 } ws63_turn_stream;
 
 static inline void ws63_turn_count(ws63_turn_edge *edge,uint16_t *value)

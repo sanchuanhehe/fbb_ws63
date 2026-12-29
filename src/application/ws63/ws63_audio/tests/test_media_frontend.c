@@ -148,10 +148,104 @@ audio_result ws63_service_timing_submit_periodic(ws63_service_timing *s,uint16_t
         r->data,r->length,r->generated_us,r->deadline_us);
 }
 #endif
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* The transport is modelled, but parameter acceptance, deferred IND,
+ * and the two different ACK owners are real. */
+static audio_result old_validate(void *user,const audio_iob_wire *w)
+{ (void)user;assert(w && w->tag==0);return AUDIO_OK; }
+static audio_result old_send(void *user,uint16_t op,const audio_iob_wire *w)
+{ assert(op==AUDIO_IOB_PARAMETERS_RSP);return old_validate(user,w); }
+static audio_result old_quiet(void *user)
+{ (void)user;return label_owner.acked?AUDIO_OK:AUDIO_E_BUSY; }
+static void passive_wait(int defer_ind)
+{
+    frontend_setup(1);
+    assert(ws63_service_update_poll(&service,0)==AUDIO_OK && m.bound);
+    label_owner.ops=(audio_iob_label_ops){.validate=old_validate,.send=old_send,.quiet=old_quiet};
+    audio_iob_wire raw;uint8_t bytes[AUDIO_IOB_PARAMETER_BYTES];size_t size=0;
+    assert(audio_iob_parameters_encode(AUDIO_IOB_PARAMETERS_REQ,&channel.wire,bytes,sizeof(bytes),&size)==AUDIO_OK);
+    assert(audio_iob_wire_decode(AUDIO_IOB_PARAMETERS_REQ,bytes,size,&raw)==AUDIO_OK);
+    assert(audio_iob_labels_event(&label_owner,9,AUDIO_LABEL_RX,AUDIO_IOB_PARAMETERS_REQ,
+        &raw,now,now+100000u)==AUDIO_OK);
+    assert(audio_iob_labels_poll(&label_owner,now,1)==AUDIO_E_BUSY && label_owner.sent);
+    if(defer_ind)incoming(AUDIO_IOB_UPDATE_IND,0,1);
+    assert(service.update.deferred.valid==defer_ind && !label_owner.labels[0].valid && !m.core.received);
+    assert(!ws63_service_update_old_turn(&service,1,now));
+    assert(audio_iob_labels_event(&label_owner,9,AUDIO_LABEL_TX_ACK,AUDIO_IOB_PARAMETERS_RSP,
+        NULL,now,0)==AUDIO_OK);
+    assert(!label_owner.labels[0].valid && !ws63_service_update_old_turn(&service,1,now));
+    assert(audio_iob_labels_poll(&label_owner,now,1)==AUDIO_OK && label_owner.labels[0].valid);
+    uint32_t seq=0;audio_result accepted=AUDIO_E_STATE;
+    assert(audio_iob_labels_take(&label_owner,9,&seq,&accepted)==AUDIO_OK && accepted==AUDIO_OK);
+    if(!defer_ind)incoming(AUDIO_IOB_UPDATE_IND,0,1);
+    ws63_service_timing *t=&service.timing;
+    t->turn.parent=9;t->turn.stream=21;t->turn.first_pdu=cursor.next_group;
+    t->turn.anchor_group=channel.origin_group;t->turn.anchor_tick=channel.wire.instant;
+    for(unsigned n=0;n<30 && !published;n++) {
+        assert(!ws63_service_update_old_turn(&service,1,now));
+        assert(ws63_service_update_poll(&service,0)==AUDIO_OK);
+        ++now;
+    }
+    assert(published && m.published && !m.programmed.published);
+    assert(!ws63_service_update_old_turn(&service,1,now));
+    assert(ws63_service_update_poll(&service,0)==AUDIO_OK);
+    assert(m.programmed.published && !programmed.configured);
+    assert(label_owner.acked && m.core.received && !m.core.sent && !m.core.acked && !service.update.deferred.valid);
+    uint32_t last=(uint32_t)(programmed.last_old_group-t->turn.first_pdu);
+    assert(last>=2 && ws63_service_update_old_turn(&service,last-1,now));
+    assert(!ws63_service_update_old_turn(&service,last,now));
+    assert(!ws63_service_update_old_turn(&service,last+1,now));
+    assert(!ws63_service_update_old_turn(&service,0,m.core.deadline_us));
+#define OLD_REFUSE(what,wrong) do { \
+    const __typeof__(what) saved_value=(what); \
+    (what)=(wrong);assert(!ws63_service_update_old_turn(&service,1,now)); \
+    (what)=saved_value; \
+} while(0)
+    OLD_REFUSE(context.state,AUDIO_STOPPING);
+    OLD_REFUSE(service.owner->queued,1);
+    OLD_REFUSE(service.role,0);
+    OLD_REFUSE(m.core.received,0);
+    OLD_REFUSE(m.core.sent,1);
+    OLD_REFUSE(m.core.acked,1);
+    OLD_REFUSE(m.core.cancel_requested,1);
+    OLD_REFUSE(m.core.armed,0);
+    OLD_REFUSE(m.core.negative,1);
+    OLD_REFUSE(m.core.crypto_epoch,m.core.crypto_epoch+1u);
+    OLD_REFUSE(m.schedule_held,0);
+    OLD_REFUSE(m.programmed.sequence,0);
+    OLD_REFUSE(m.programmed.configured,1);
+    OLD_REFUSE(m.programmed.writing,1);
+    OLD_REFUSE(m.programmed.fault,AUDIO_E_DATA);
+    OLD_REFUSE(m.programmed.last_old_group,1);
+    OLD_REFUSE(t->turn.first_pdu,(UINT64_C(1)<<39)-1);
+    OLD_REFUSE(t->turn.stream,1);
+    OLD_REFUSE(t->turn.anchor_tick,t->turn.anchor_tick+1u);
+    OLD_REFUSE(service.rx_epoch,2);
+    OLD_REFUSE(service.update.request_pending,1);
+    OLD_REFUSE(service.update.deferred.valid,1);
+#undef OLD_REFUSE
+    assert(ws63_service_update_old_turn(&service,1,now));
+    assert(!ws63_service_update_quiet(&service));
+    /* A changed native status must close the hint before the next poll. */
+    if(defer_ind) {
+        programmed.fault=AUDIO_E_DATA;
+        assert(!m.programmed.fault && !ws63_service_update_old_turn(&service,1,now));
+        assert(m.core.active && !m.core.applied && m.schedule_held);
+        return;
+    }
+    native_finish();
+    assert(!m.programmed.configured && !ws63_service_update_old_turn(&service,1,now));
+    assert(ws63_service_update_poll(&service,0)==AUDIO_OK);
+    assert(!ws63_service_update_old_turn(&service,1,now));
+}
+#endif
 int main(void)
 {
     media_test=1;old_tx_pending=old_rx_pending=later_copies=0;
     for(unsigned side=0;side<2;side++)frontend_normal(side);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    passive_wait(0);passive_wait(1);
+#endif
     retirement_boundaries();
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
     deferred_BODY_return();

@@ -515,6 +515,14 @@ int main(int argc,char **argv)
             native_rx(&malformed,native_user);
             assert(received==cycle && !channel.rx.stats.used && !core.stats.rx_used && !channel.fault);
         }
+#ifdef WS63_RX_NOTIFY_STAGE
+        /* Same native head, except the second stream sees an old epoch.
+         * Never charge a stale witness to a fresh admission. */
+        channel.fifo_wait[cycle].first=(struct ws63_rx_delay){
+            .counter=input.native_base,.queued_us=input.enqueue_after_us,.seen_us=now-500u,
+            .parent=input.generation,.stream=generation,.epoch=cycle?rx_epoch-1u:rx_epoch,
+            .handle=input.handle,.reason=6,.edge=1};
+#endif
         native_rx(&input,native_user);old=input;old_stream=tx;
 #ifdef WS63_RX_FIFO_WAIT
 #ifdef WS63_RX_NOTIFY_STAGE
@@ -531,6 +539,9 @@ int main(int argc,char **argv)
                fifo->notify_post==215 && fifo->take_post==216 && fifo->route==WS63_RX_WAKE_ACTIVE &&
                fifo->same==1 && fifo->cross==1 && !fifo->unknown);
 #ifdef WS63_RX_NOTIFY_STAGE
+        assert(!fifo->first.reason && fifo->unresolved==(cycle!=0) &&
+               fifo->deferred[5]==(cycle==0) && fifo->by_edge[1]==(cycle==0) &&
+               !fifo->without_check && !fifo->late_deferred[5]);
         assert(fifo->phase[1][1]==1 && fifo->phase[0][2]==1 && !fifo->late &&
             !fifo->at_take && !fifo->after_take && !fifo->no_target);
 #endif

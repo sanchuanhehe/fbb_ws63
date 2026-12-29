@@ -2504,6 +2504,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
 #if defined(WS63_AUDIO_PCM_RX_AFTER_LLCP) && defined(WS63_AUDIO_PCM_RX_ENTRY)
         const ws63_turn_stream *w=&timing->turn.rows[i];
         const struct ws63_ingress_pass *a=channel.ingress[i];
+        osal_printk("[AUDIOPCM] UPDATE_TURN version=1 parent=%u slot=%u stream=%u waiting=%u eligible=%u due=%u bound=%u published=%u expired=%u other=%u irq=%d\r\n",
+            channel.generation,i,w->stream,w->waiting,w->eligible,w->due,w->bound,w->published,
+            w->expired,w->other,osal_in_interrupt());
         osal_printk("[AUDIOPCM] TAIL_PLAY version=1 parent=%u slot=%u stream=%u checked=%u consumed=%u open=%u irq=%d\r\n",
             channel.generation,i,w->stream,channel.tail_play[i].checked,channel.tail_play[i].consumed,
             channel.tail_play[i].open,osal_in_interrupt());
@@ -2531,6 +2534,13 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             p->bins[0],p->bins[1],p->bins[2],p->bins[3],p->bins[4],p->bins[5],p->same,p->cross,p->unknown,
             p->event,p->route,p->notify_post,p->take_post,osal_in_interrupt());
 #ifdef WS63_RX_NOTIFY_STAGE
+        const uint16_t *seen=p->deferred,*late=p->late_deferred;
+        osal_printk("[AUDIOPCM] RX_FIRST_BARRIER version=1 parent=%u slot=%u stream=%u epoch=%u n=%u,%u,%u,%u,%u,%u late=%u,%u,%u,%u,%u,%u edge=%u,%u,%u edge_late=%u,%u,%u early=%u past=%u rest=%u unknown=%u pending=%u span=%u,%u,%u,%u irq=%d\r\n",
+            channel.generation,i,p->stream,p->epoch,seen[0],seen[1],seen[2],seen[3],seen[4],seen[5],
+            late[0],late[1],late[2],late[3],late[4],late[5],p->by_edge[0],p->by_edge[1],p->by_edge[2],
+            p->late_edge[0],p->late_edge[1],p->late_edge[2],p->seen_before,p->late_at_first,
+            p->without_check,p->unresolved,p->first.reason!=0,p->retained,p->irq_covers,p->irq_after,
+            p->irq_unknown,osal_in_interrupt());
         for(unsigned j=0;j<2;++j) {
             const uint16_t *a=p->phase[j],*b=p->phase_late[j];
             osal_printk("[AUDIOPCM] RX_FIFO_PHASE version=1 parent=%u slot=%u stream=%u epoch=%u cross=%u n=%u,%u,%u,%u,%u,%u late=%u,%u,%u,%u,%u,%u all=%u,%u,%u adjacent=%u,%u,%u irq=%d\r\n",
@@ -3411,7 +3421,7 @@ audio_result audio_service_session_pcm_next_delivery(uint32_t generation,uint64_
 #endif
 }
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
-int audio_service_session_pcm_idle_eligible(uint32_t generation)
+static int pcm_source_owner_live(uint32_t generation)
 {
     if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || !generation ||
        channel.stream_generation!=generation || !channel.bound || channel.busy || channel.working ||
@@ -3420,14 +3430,22 @@ int audio_service_session_pcm_idle_eligible(uint32_t generation)
        !channel.owner || !channel.owner->active || channel.owner->queued || channel.owner->inflight ||
        !channel.native.owned || channel.native.state!=WS63_CHANNEL_LINK_READY ||
        channel.native.fault || channel.native.stop_requested || channel.native.needs_parent_close)return 0;
-#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
-    if(!ws63_service_update_quiet(&channel) || channel.update.label_pending ||
-       channel.update.request_pending || channel.update.radio_wait || channel.update.fault)return 0;
-#endif
 #ifdef WS63_AUDIO_IOB_RUNTIME_EXERCISE
     if(parameter_exercise.pending || parameter_exercise.armed || parameter_exercise.fault)return 0;
 #endif
     return 1;
+}
+static int pcm_update_idle(void)
+{
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
+    if(!ws63_service_update_quiet(&channel) || channel.update.label_pending ||
+       channel.update.request_pending || channel.update.radio_wait || channel.update.fault)return 0;
+#endif
+    return 1;
+}
+int audio_service_session_pcm_idle_eligible(uint32_t generation)
+{
+    return pcm_source_owner_live(generation) && pcm_update_idle();
 }
 #endif
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
@@ -3444,14 +3462,37 @@ ws63_turn_edge *audio_service_session_turn_trace(uint32_t parent,unsigned edge)
     return r;
 }
 int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,
-    uint32_t ordinal,uint64_t now,ws63_turn_edge *trace)
+    uint32_t ordinal,uint64_t now,unsigned edge,ws63_turn_edge *trace)
 {
-    if(channel.generation!=parent || !audio_service_session_pcm_idle_eligible(stream) ||
+    if(channel.generation!=parent || !pcm_source_owner_live(stream) ||
        !channel.transmitting || channel.local_receive_closed)return ws63_turn_note(trace,TURN_OWNER);
+    int waiting=!pcm_update_idle();
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    ws63_turn_stream *row=NULL;
+    if(waiting) {
+        ws63_service_timing *t=&channel.timing;
+        if(edge!=2 || !trace || !t->turn.used || t->turn.overflow || t->turn.used>2)
+            return ws63_turn_note(trace,TURN_OWNER);
+        row=&t->turn.rows[t->turn.used-1u];
+        if(row->stream!=stream || trace!=&row->edge[1])return ws63_turn_note(trace,TURN_OWNER);
+        ws63_turn_count(trace,&row->waiting);
+        if(!ws63_service_update_old_turn(&channel,ordinal,now))return ws63_turn_note(trace,TURN_OWNER);
+        ws63_turn_count(trace,&row->eligible);
+    }
+#else
+    (void)edge;
+    if(waiting)return ws63_turn_note(trace,TURN_OWNER);
+#endif
     if(ws63_native_iob_rx_head_matches(channel.native.handle,parent,channel.rx_epoch))
         return ws63_turn_note(trace,TURN_FIFO);
     if(!ws63_service_timing_turn(&channel.timing,parent,stream,origin,ordinal,now))
         return ws63_turn_note(trace,channel.timing.turn.decision);
+    /* Same successful reservation as TURN. A failed public claim has no
+     * ticket. The next successful decision always replaces its marker. */
+    channel.timing.turn.old=(uint8_t)waiting;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    if(row)ws63_turn_count(trace,&row->due);
+#endif
     return 1;
 }
 /* Same Host owner, no callback or task boundary between returning from
@@ -3460,6 +3501,10 @@ void audio_service_session_pcm_turn_bind(uint32_t ticket,unsigned edge)
 {
     channel.timing.turn.ticket=ticket;channel.timing.turn.edge=(uint8_t)edge;
     ++channel.timing.turn.early[edge-1u];
+    if(channel.timing.turn.old) {
+        ws63_turn_stream *row=&channel.timing.turn.rows[channel.timing.turn.used-1u];
+        ws63_turn_count(&row->edge[1],&row->bound);
+    }
 }
 #endif
 audio_result audio_service_session_pcm_source_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)

@@ -402,6 +402,54 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
 }
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* A scheduling hint, never an installation or publication grant. Only
+ * the passive T has no control TX or map lease of its own. Its received
+ * IND must already be waiting for application, with one poll's genuine
+ * publication readback. Leave the last old group to the ordinary path:
+ * its next opening is on the new axis. Do not extrapolate across it. */
+int ws63_service_update_old_turn(ws63_service_channel *s,uint32_t ordinal,uint64_t now)
+{
+    ws63_service_update *u=&s->update;
+    ws63_iob_update_install *m=&u->install;
+    const audio_iob_update_owner *o=&m->core;
+    const ws63_iob_period_status *p=&m->programmed;
+    const ws63_service_timing *t=&s->timing;
+    if(s->role!=1 || u->used || u->fault || u->done || u->label_pending || u->request_pending ||
+       u->radio_wait || u->deferred.valid || u->overflow || !now || now>=u->deadline_us ||
+       !m->bound || !m->media || !m->published || !m->schedule_held || m->cancelling ||
+       m->rx_held || m->tx_held || m->retired || m->select.busy || m->select.needs_parent_close ||
+       m->select.control_owned || m->select.map_owned || m->select.channel!=&s->native ||
+       m->rx_epoch!=&s->rx_epoch || !o->bound || !o->active || o->busy || o->finished ||
+       o->role!=s->role || o->generation!=s->generation || o->iso_epoch!=s->native.epoch ||
+       o->crypto_epoch!=s->native.crypto_epoch || o->sequence!=u->sampled_sequence ||
+       !o->received || o->sent || o->acked || !o->armed || !o->prepared_valid ||
+       o->cancel_requested || o->applied || o->needs_parent_close || o->declined ||
+       now<o->last_us || now>=o->deadline_us)return 0;
+    if(!p->published || p->configured || p->writing || p->verified || p->fault ||
+       p->generation!=s->generation || p->installation!=m->select.installation ||
+       p->handle!=s->native.handle || !p->sequence || p->sequence!=m->lease.sequence ||
+       p->generation!=m->lease.generation || p->installation!=m->lease.installation ||
+       p->handle!=m->lease.handle || p->last_old_group!=o->prepared.last_old_group ||
+       p->old_period!=s->native.wire.group_interval || p->new_period!=p->old_period ||
+       t->turn.parent!=s->generation || t->turn.stream!=s->stream_generation ||
+       t->turn.anchor_group!=s->native.origin_group || t->turn.anchor_tick!=s->native.wire.instant ||
+       t->turn.first_pdu<t->turn.anchor_group || t->turn.first_pdu>=(UINT64_C(1)<<39)-ordinal)return 0;
+    audio_iob_collect_cutover axis;
+    return update_empty_guard(s,0)==AUDIO_OK &&
+        ws63_native_iob_update_timeline(m,&axis)==AUDIO_OK && axis.new_tx_ready &&
+        axis.old_origin==t->turn.anchor_group && axis.new_origin==(p->last_old_group+1u) &&
+        (uint16_t)axis.new_origin==m->request.event && t->turn.first_pdu+ordinal<p->last_old_group &&
+        /* START can run after the Host READBACK poll. Refresh the same
+         * owner copy as the RX axis, only after a previous pending
+         * receipt and all old-axis checks. No install progress here.
+         * period_read checks generation/installation/sequence/handle. */
+        ws63_native_iob_period_read(&m->lease,&m->programmed)==AUDIO_OK &&
+        p->published && !p->writing && !p->configured && !p->verified && !p->fault &&
+        p->last_old_group==o->prepared.last_old_group &&
+        p->old_period==s->native.wire.group_interval && p->new_period==p->old_period;
+}
+#endif
 audio_result ws63_service_update_submit_periodic(ws63_service_channel *s,const ws63_service_tx_sdu *request)
 {
     if(!s || !request)return AUDIO_E_ARGUMENT;

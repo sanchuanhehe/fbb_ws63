@@ -318,10 +318,14 @@ static void turn_finish(ws63_service_timing *s,audio_result result)
         ws63_turn_stream *w=&s->turn.rows[s->turn.used-1u];
         ws63_turn_edge *e=&w->edge[s->turn.edge-1u];
         if(w->stream!=s->turn.stream)s->turn.overflow=1;
-        else ws63_turn_count(e,result==AUDIO_OK?&e->published:
-            result==AUDIO_E_TIMEOUT?&e->expired:&e->other);
+        else {
+            ws63_turn_count(e,result==AUDIO_OK?&e->published:
+                result==AUDIO_E_TIMEOUT?&e->expired:&e->other);
+            if(s->turn.old)ws63_turn_count(e,result==AUDIO_OK?&w->published:
+                result==AUDIO_E_TIMEOUT?&w->expired:&w->other);
+        }
     } else s->turn.overflow=1;
-    s->turn.edge=0;
+    s->turn.edge=0;s->turn.old=0;
 }
 #endif
 WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint16_t handle,
@@ -686,7 +690,7 @@ audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint
         if(s->turn.ticket){++s->turn.stale;turn_finish(s,AUDIO_E_STALE);}
         if(s->turn.used>=2)s->turn.overflow=1;
         else s->turn.rows[s->turn.used++].stream=s->source_generation;
-        s->turn.ticket=0;s->turn.parent=generation;s->turn.stream=s->source_generation;
+        s->turn.ticket=0;s->turn.old=0;s->turn.parent=generation;s->turn.stream=s->source_generation;
         s->turn.first_pdu=s->choice.counter;s->turn.period_us=period;
         s->turn.after_us=s->choice.after_us;s->turn.through_us=s->choice.through_us;
         s->turn.prepare_us=due;

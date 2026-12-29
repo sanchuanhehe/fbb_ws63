@@ -3984,18 +3984,22 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_media_frontend PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME running_media_frontend_owner_and_callback_model COMMAND test_media_frontend)
-add_executable(test_body_update_frontend tests/test_media_frontend.c platform/ws63_native_iob_update.c
-    platform/ws63_native_iob_update_install.c platform/ws63_service_update.c)
-target_include_directories(test_body_update_frontend PRIVATE include core platform tests/native_stubs)
-target_compile_definitions(test_body_update_frontend PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1 WS63_AUDIO_IOB_MEDIA_UPDATE=1
-    WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_MEDIA_UPDATE=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_IOB_PARAMETERS=1
-    WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
-target_link_libraries(test_body_update_frontend PRIVATE ws63_audio_body_periodic_plain_core)
-target_compile_options(test_body_update_frontend PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
-if(AUDIO_SANITIZERS)
-    target_compile_options(test_body_update_frontend PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(test_body_update_frontend PRIVATE -fsanitize=address,undefined)
-endif()
+foreach(target IN ITEMS test_body_update_frontend test_body_old_turn)
+    add_executable(${target} tests/test_media_frontend.c platform/ws63_native_iob_update.c
+        platform/ws63_native_iob_update_install.c platform/ws63_service_update.c)
+    target_include_directories(${target} PRIVATE include core platform tests/native_stubs)
+    target_compile_definitions(${target} PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1 WS63_AUDIO_IOB_MEDIA_UPDATE=1
+        WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_MEDIA_UPDATE=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_IOB_PARAMETERS=1
+        WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
+    target_link_libraries(${target} PRIVATE ws63_audio_body_periodic_plain_core)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+    endif()
+endforeach()
+target_compile_definitions(test_body_old_turn PRIVATE WS63_AUDIO_PCM_TX_RESERVE=1)
+add_test(NAME passive_update_old_axis_publication_barrier COMMAND test_body_old_turn)
 add_test(NAME standard_BODY_update_owner_and_epoch_model COMMAND test_body_update_frontend)
 add_executable(test_empty_radio_supervision tests/test_native_config.c platform/ws63_native_iob_config.c
     platform/ws63_native_iob_update.c platform/ws63_native_scheduler.c platform/ws63_native_event_fence.c)
