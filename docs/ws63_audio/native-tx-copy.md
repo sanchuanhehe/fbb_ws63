@@ -3861,3 +3861,54 @@ test_solo、test_due_watch、test_stopscan。未改变构建、固件或执行�
 双板候选和观察工具摘要为
 `2cebb2bab119cad9099873a4d6ea163fafc8a8e5f76395980d9fb33f0a9a34d4`。
 只读前像、烧录回读、实板互测和媒体判据区分记录。
+
+### 2026-12-29　IDLE 双板实测及供给对照基线
+
+窗口完成，质量 FAIL。保持 4 MHz FT2、Polar、双向加密、周期 BODY、320 B/10 ms。
+未做 RF 采样。源为 bcf8671ef 的两份 IDLE 固件，维护入口 15b843b86，
+回执路径更正 4d775d1d7。两板 AP1 新读数均与 28 日已完成的两次读数逐字节相同。
+恢复包已核，单次写入区间 [0x230000,0x3e6000)，实装 1794048 B 全比对。
+
+|板号|新整区 SHA-256|签名应用 SHA-256|
+|---|---|---|
+|G305|da9d7ef5de52be4ce9a2eb2b681878d399c93985f95dcbc1c93d1c46b254f662|a5a0ce6c9c13181de4a19e26955d107b80561bd31302cb4245d59ccad22c1c96|
+|T301|632e3bc9713942cf8b80cc3157015ae3168bce36381a42ec8631e89e6d822d50|ad0a6df5ed6af4456169dcfcaf6932ecdd390b2a07f824178f7bf247fb6a7975|
+
+G 第一次离线汇总查错了旧目录，见 relay-idle-renew-20261229/g-install.err。
+新证据绑定后重放本次回执，未重复写入。两端单独启动故意无对端，超时后
+预绑定均退出。分别读取资源后才执行一次 T→G 复位。无额外重试。
+
+|发送方与 START|实际首末生成跨度 µs|产生|尝试|过期|原生 TX 接受|对端正式有效／消费|补零|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|G305 1|2990192|300|300|69|230|211 / 211|86|
+|G305 2|2990148|300|300|22|278|253 / 253|46|
+|T301 1|3019901|300|299|156|143|139 / 139|153|
+|T301 2|3029918|298|297|168|128|127 / 127|169|
+
+60 秒是观察窗。逐段原生数取 CYCLE_TX_REJECT.accepted，装载和退休分别
+只核整轮 TX_LEDGER 合计 508/271。G/T 端各 1 笔非过期拒绝，T 另取消 2。
+安全退休均为 UNCONFIRMED，末态各 free=2，queued/inflight/done=0。
+相对 DUE 的 64/599 与 197/598，本轮 G 过期 91/600，T 324/596。
+两板 credit 及队满拒绝均为 0。源网格跳过 G 0、T 9。原读者的 G→T 首包
+匹配未过，表内按同一控制窗口分代计数，不声明首包唯一关联。G/T 的
+PHY_OBSERVE 各 1278 次均无不匹配，
+TX_PHY 实际应用 508/271，after=11。RX_NATIVE 收端 T/G 的错误 3/0、入队
+505/270。不能从总数为某一帧贴空口错误标签。两代正式消费无重复或内容差错，
+未校准端到端时延。完成两次 START、正常终态和资源独立检查，原读者
+periodic_chain_observed 和 periodic_restart_lifecycle_observed 仍为 false，
+不能作为完整启停或按期交付通过。P1 先做 Host 预约，原判据保留。
+
+证据在 artifacts/ws63-audio/。原板端 UART、完整读回、快照和冻结读者分别保留。
+使用 4d775d1d7 的工具以及本轮文件复核。复算命令不调用设备。
+
+```sh
+for x in relay-idle-window-20261229 control-relay-idle-g305-20261229-r1 relay-idle-renew-20261229; do
+  (cd "artifacts/ws63-audio/$x" && sha256sum --quiet -c SHA256SUMS) || exit 1
+done
+PYTHONPATH=tools/ws63_audio/relay_idle python3 -B -c 'import json,campaign,receipt_window;print(json.dumps(receipt_window.bind(campaign).review(),sort_keys=True))' | cmp - artifacts/ws63-audio/relay-idle-renew-20261229/pair-review.json
+```
+
+清单自身的 SHA-256 按上述顺序为
+`4b6cf34ca4db164cf400bb098cef0a9d89f686333e45507a8f0026de87b99e2f`、
+`d8f4ceeea813c978b7bd9862acba46fae0fdc86558e260f42722db19d193f18b`、
+`e82fb1a31d0a8aac8de0e029ae1297bfbdaca873cae07ccd8dc5a2094e04668a`。
