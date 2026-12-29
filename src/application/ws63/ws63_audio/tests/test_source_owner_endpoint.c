@@ -152,6 +152,10 @@ int main(int argc,char **argv)
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
     if(mode==50){test_play=1;mode=46;}
+    if(mode>=51 && mode<=62) {
+        play_case=mode;test_play=(mode<58 || mode==62);
+        mode=mode==51?40u:43u;
+    }
 #endif
     if(mode>=46 && mode<=49) {
         test_turn=mode==47?2u:1u;

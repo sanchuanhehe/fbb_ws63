@@ -47,17 +47,25 @@ void audio_pcm_endpoint_produce(void *unused);
 audio_result audio_pcm_endpoint_prepare(uint32_t generation,uint64_t due_us);
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+/* Stack-owned by a single Host poll. The sink callback may request STOP
+ * or lose its parent. Never retain this guard in a relay or an IRQ. */
+typedef struct {
+    int (*live)(uint32_t parent,uint16_t connection);
+    uint32_t parent;
+    uint16_t connection;
+    unsigned tried;
+} audio_pcm_play_pass;
 /* After normal receive/control service, before the existing Host tail flush.
  * Positive means a source attempt must be imported by the priority poll.
  * The earliest Host deadline from this claim is valid for that poll only. */
 int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due);
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 #include "ws63_turn_trace.h"
-int audio_pcm_endpoint_claim_turn(uint32_t parent,uint64_t *host_due,unsigned edge,ws63_turn_edge *trace);
+int audio_pcm_endpoint_claim_turn(uint32_t parent,uint64_t *host_due,unsigned edge,ws63_turn_edge *trace,audio_pcm_play_pass *pass);
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
 /* Same claim with the caller site recorded in the current Host post. */
-int audio_pcm_endpoint_claim_after_auth(uint32_t parent,uint64_t *host_due);
+int audio_pcm_endpoint_claim_after_auth(uint32_t parent,uint64_t *host_due,audio_pcm_play_pass *pass);
 #endif
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY

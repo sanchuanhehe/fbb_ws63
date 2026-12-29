@@ -139,8 +139,9 @@ static void early_claim_models(void)
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
 static unsigned auth_calls;
-int audio_pcm_endpoint_claim_after_auth(uint32_t parent,uint64_t *due)
+int audio_pcm_endpoint_claim_after_auth(uint32_t parent,uint64_t *due,audio_pcm_play_pass *pass)
 {
+    (void)pass;
     ++auth_calls;
     return audio_pcm_endpoint_claim_prepared(parent,due);
 }
@@ -149,28 +150,28 @@ static void post_auth_source_models(void)
     unsigned ran=0;
     generation=7;stage=8;pcm_attached=1;mailbox.connected=1;mailbox.down=0;mailbox.conn_id=12;
     order=0;claim_result=0;chosen=1;source_result=0;flush_result=AUDIO_OK;
-    assert(!pcm_source_after_auth(&ran,0,12));
-    assert(!pcm_source_after_auth(&ran,1,13));
-    stop_requested=1;assert(!pcm_source_after_auth(&ran,1,12));stop_requested=0;
-    mailbox.down=1;assert(!pcm_source_after_auth(&ran,1,12));mailbox.down=0;
-    mailbox.connected=0;assert(!pcm_source_after_auth(&ran,1,12));mailbox.connected=1;
-    stage=99;assert(!pcm_source_after_auth(&ran,1,12));stage=8;
-    pcm_attached=0;assert(!pcm_source_after_auth(&ran,1,12));pcm_attached=1;
-    property_connection_error=AUDIO_E_BUSY;assert(!pcm_source_after_auth(&ran,1,12));
+    assert(!pcm_source_after_auth(&ran,0,12,NULL));
+    assert(!pcm_source_after_auth(&ran,1,13,NULL));
+    stop_requested=1;assert(!pcm_source_after_auth(&ran,1,12,NULL));stop_requested=0;
+    mailbox.down=1;assert(!pcm_source_after_auth(&ran,1,12,NULL));mailbox.down=0;
+    mailbox.connected=0;assert(!pcm_source_after_auth(&ran,1,12,NULL));mailbox.connected=1;
+    stage=99;assert(!pcm_source_after_auth(&ran,1,12,NULL));stage=8;
+    pcm_attached=0;assert(!pcm_source_after_auth(&ran,1,12,NULL));pcm_attached=1;
+    property_connection_error=AUDIO_E_BUSY;assert(!pcm_source_after_auth(&ran,1,12,NULL));
     property_connection_error=AUDIO_OK;
     assert(!auth_calls && !ran && !order);
     assert(!pcm_source_after_llcp(&ran) && !ran);
-    assert(!pcm_source_after_auth(&ran,1,12) && !ran && auth_calls==1 && !order);
+    assert(!pcm_source_after_auth(&ran,1,12,NULL) && !ran && auth_calls==1 && !order);
     claim_result=1;expected_host_due=20000;
-    assert(!pcm_source_after_auth(&ran,1,12) && ran && auth_calls==2 && order==5);
-    assert(!pcm_source_after_auth(&ran,1,12) && auth_calls==2 && order==5);
+    assert(!pcm_source_after_auth(&ran,1,12,NULL) && ran && auth_calls==2 && order==5);
+    assert(!pcm_source_after_auth(&ran,1,12,NULL) && auth_calls==2 && order==5);
     order=ran=0;
     assert(!pcm_source_after_llcp(&ran) && ran && order==5);
-    assert(!pcm_source_after_auth(&ran,1,12) && auth_calls==2 && order==5);
+    assert(!pcm_source_after_auth(&ran,1,12,NULL) && auth_calls==2 && order==5);
     order=ran=0;claim_result=AUDIO_E_STALE;
-    assert(pcm_source_after_auth(&ran,1,12)==AUDIO_E_STALE && !ran && !order);
+    assert(pcm_source_after_auth(&ran,1,12,NULL)==AUDIO_E_STALE && !ran && !order);
     claim_result=1;chosen=0;
-    assert(pcm_source_after_auth(&ran,1,12)==AUDIO_E_STATE && !ran && order==1);
+    assert(pcm_source_after_auth(&ran,1,12,NULL)==AUDIO_E_STATE && !ran && order==1);
     claim_result=0;order=0;expected_host_due=0;
 }
 #endif
@@ -248,8 +249,40 @@ static void channel_tail_models(void)
     assert(pcm_channel_tail_rx(AUDIO_OK)==AUDIO_OK && channel_tail_rx.checks==1 && !channel_tail_rx.attempts);
 }
 #endif
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* Startup callback registrations are referenced by the included control
+ * model. This test never runs pairing or claims an auth result. */
+void ws63_parent_auth_notify(ws63_parent_auth *a,uint16_t conn,const sle_addr_t *addr,
+    errcode_t status,const sle_auth_info_evt_t *info)
+{ (void)a;(void)conn;(void)addr;(void)status;(void)info;assert(0); }
+void ws63_parent_auth_pair_notify(ws63_parent_auth *a,uint16_t conn,const sle_addr_t *addr,errcode_t status)
+{ (void)a;(void)conn;(void)addr;(void)status;assert(0); }
+audio_result ws63_parent_auth_cancel(ws63_parent_auth *a)
+{ (void)a;assert(0);return AUDIO_E_STATE; }
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    /* Actual mailbox guard. No native startup, pairing or transport. */
+    generation=9;stage=8;pcm_attached=1;
+    mailbox.connected=1;mailbox.conn_id=12;
+    parent_auth.generation=9;parent_auth.connection=12;parent_auth.state=WS63_AUTH_CONFIRMED;
+    assert(pcm_play_live(9,12) && !pcm_play_live(8,12) && !pcm_play_live(9,13));
+    audio_pcm_play_pass pass={.live=pcm_play_live,.parent=9,.connection=12};
+    mailbox.down=1;assert(pcm_tail_eligible(&pass)); /* no attempted callback */
+    pass.tried=1;assert(!pcm_tail_eligible(&pass));mailbox.down=0;
+    assert(pcm_tail_eligible(&pass));
+    generation=10;parent_auth.generation=10;assert(!pcm_tail_eligible(&pass));
+    generation=9;parent_auth.generation=9;
+    stop_requested=1;assert(!pcm_play_live(9,12) && !pcm_tail_eligible(&pass));stop_requested=0;
+    mailbox.down=1;assert(!pcm_play_live(9,12));mailbox.down=0;
+    mailbox.conn_id=13;assert(!pcm_play_live(9,12));mailbox.conn_id=12;
+    parent_auth.state=WS63_AUTH_WAITING;assert(!pcm_play_live(9,12));parent_auth.state=WS63_AUTH_CONFIRMED;
+    parent_auth.generation=10;assert(!pcm_play_live(9,12));parent_auth.generation=9;
+    property_connection_error=AUDIO_E_BUSY;assert(!pcm_play_live(9,12));property_connection_error=AUDIO_OK;
+    assert(pcm_play_live(9,12) && !irq && !depth);
+    return 0;
+#endif
 #ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
     prepared_entry_models();
 #endif

@@ -17,17 +17,37 @@ static unsigned irq_depth,relay_ran,relay_callbacks,scope_only,request_start,clo
 static unsigned continuation_inject;
 #endif
 static audio_result expected_source_error;
+static audio_result order_receive_result=AUDIO_E_BUSY;
+static uint64_t order_receive_due;
 static uint32_t next_parent=30;
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 static unsigned test_turn,bound_turn;
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
-static unsigned play_calls,test_play;
-audio_result audio_service_session_play_due(uint32_t parent,uint32_t stream)
+static unsigned play_calls,test_play,play_case,live_calls;
+static int play_live(uint32_t parent,uint16_t conn)
+{
+    assert(parent==endpoint.parent_generation && conn==12);
+    ++live_calls;
+    return !(play_case==52 && play_calls);
+}
+audio_result audio_service_session_play_due(uint32_t parent,uint32_t stream,unsigned after_auth)
 {
     assert(parent==endpoint.parent_generation && stream==endpoint.tx.generation);
+    assert(after_auth==!test_turn);
     ++play_calls;
+    if(play_case==53)return AUDIO_E_BUSY;
     assert(test_play && core.have_playout && core.next_playout==clock_us && !source_attempt.pending);
     core.next_playout+=10000;
+    if(play_case==54) {
+        order_receive_result=AUDIO_OK;
+        order_receive_due=clock_us+100;
+    }
+    if(play_case==55)assert(audio_request_stop(&core,AUDIO_STOP_DRAIN)==AUDIO_OK);
+    if(play_case==56){irq=1;ws63_native_work_notify_receive();irq=0;}
+    if(play_case==57)clock_us+=endpoint.format.interval_us;
+    /* Model a callback returning with no public credit. The separate
+     * pressure fixture exercises real outstanding nodes and retirement. */
+    if(play_case==62){assert(core.stats.credits==2);core.stats.credits=0;}
     return AUDIO_OK; /* callback and exact playback tested on real BODY separately */
 }
 #endif
@@ -86,8 +106,6 @@ void fsm_event_func_external(void *p,native_cb run,native_cb cancel,void *arg,ui
         ) && flag==1 && !relay_queued);
     relay_instance=p;relay_arg=arg;relay_queued=run;relay_cancel=cancel;
 }
-static audio_result order_receive_result=AUDIO_E_BUSY;
-static uint64_t order_receive_due;
 audio_result audio_ws63_host_next_receive(uint32_t generation,uint64_t *due)
 {assert(task_id==15 && generation==core.generation && due);if(order_receive_result==AUDIO_OK)*due=order_receive_due;return order_receive_result;}
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
@@ -220,7 +238,7 @@ static void relay_host(void *unused)
     if(try_pressure_claim) {
         unsigned mode=try_pressure_claim,previous=transmissions,checks=collect_requests;
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
-        took=audio_pcm_endpoint_claim_after_auth(endpoint.parent_generation,&claim_host_due);
+        took=audio_pcm_endpoint_claim_after_auth(endpoint.parent_generation,&claim_host_due,NULL);
 #else
         took=audio_pcm_endpoint_claim_prepared(endpoint.parent_generation,&claim_host_due);
 #endif
@@ -237,6 +255,12 @@ static void relay_host(void *unused)
         try_pressure_claim=0;
     }
     if(try_host_claim) {
+        audio_pcm_play_pass pass={0};
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+        pass.live=play_live;pass.connection=12;
+#else
+        (void)pass;
+#endif
         unsigned expected=try_host_claim;try_host_claim=0;
         if(expected==1 || expected==5) {
             order_receive_result=AUDIO_OK;order_receive_due=clock_us+6000;
@@ -244,14 +268,27 @@ static void relay_host(void *unused)
         } else if(expected==2){
             order_receive_result=AUDIO_OK;order_receive_due=clock_us+300;
         } else if(expected==3) {
-            assert(audio_request_stop(&core,AUDIO_STOP_DRAIN)==AUDIO_OK);
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+            if(!play_case)
+#endif
+                assert(audio_request_stop(&core,AUDIO_STOP_DRAIN)==AUDIO_OK);
         } else if(expected==4) {
             order_receive_result=AUDIO_OK;order_receive_due=clock_us+2700;
             source_owner.config.admit=expire_during_host_admission;
         }
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+        if(play_case>=51) {
+            assert(!test_turn && !source_attempt.pending);
+            if(play_case==58)source_owner.prepared_done=clock_us+1; /* stale observation */
+            if(play_case==61)clock_us+=endpoint.format.interval_us; /* stale ordinal */
+            core.have_playout=1;core.next_playout=clock_us+(play_case==59);
+            order_receive_result=play_case==60?AUDIO_OK:AUDIO_E_BUSY;
+            order_receive_due=clock_us+(play_case==60?1u:10000u);
+        }
+#endif
         if(test_turn) {
-            assert(audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,3,NULL)==AUDIO_E_ARGUMENT);
+            assert(audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,3,NULL,&pass)==AUDIO_E_ARGUMENT);
             ws63_turn_edge trace={0};
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
             if(test_play) {
@@ -259,15 +296,30 @@ static void relay_host(void *unused)
                 order_receive_result=AUDIO_E_BUSY;order_receive_due=clock_us+10000; /* next sink */
             }
 #endif
-            took=audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,test_turn,&trace);
+            took=audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,test_turn,&trace,&pass);
             if(bound_turn)assert(trace.reason[TURN_BOUND]==1);
             assert(bound_turn==(took?test_turn:0));
         } else
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
-        took=audio_pcm_endpoint_claim_after_auth(endpoint.parent_generation,&claim_host_due);
+        took=audio_pcm_endpoint_claim_after_auth(endpoint.parent_generation,&claim_host_due,&pass);
 #else
         took=audio_pcm_endpoint_claim_prepared(endpoint.parent_generation,&claim_host_due);
+#endif
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+        if(play_case>=51) {
+            if(play_case==62) {
+                assert(!took && !collect_requests && !core.stats.credits);
+                core.stats.credits=2; /* end of read-window fixture */
+            }
+            if(play_case>=58 && play_case<62)assert(!pass.tried && !play_calls && !live_calls);
+            else assert(pass.tried && play_calls==1 && live_calls==(play_case==53?1u:2u));
+            if(play_case==53) {
+                ws63_turn_edge trace={0};
+                assert(!audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,1,&trace,&pass));
+                assert(play_calls==1 && trace.reason[TURN_PLAY]==1);
+            }
+        }
 #endif
         assert(took==(expected==1 || expected==5));
         assert(claim_host_due==(took?order_receive_due:UINT64_MAX));
@@ -276,7 +328,7 @@ static void relay_host(void *unused)
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
         if(test_turn) {
             /* A second Host entry imports the one existing relay note. */
-            assert(audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,1,NULL)==0);
+            assert(audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,1,NULL,&pass)==0);
             assert(!took || (core.stats.tx_used==1 && !source_attempt.pending &&
                 endpoint.relay_pending && bound_turn==test_turn));
         }

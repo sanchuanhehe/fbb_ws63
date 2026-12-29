@@ -1553,7 +1553,12 @@ static __attribute__((noinline)) void auth_budget_report(void)
     }
 }
 #endif
-static __attribute__((noinline,noclone)) audio_result parent_auth_retired(void)
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noinline,noclone))
+#else
+__attribute__((noinline))
+#endif
+static audio_result parent_auth_retired(void)
 {
     if(parent_auth.state==WS63_AUTH_IDLE)return AUDIO_OK;
     audio_result r=ws63_parent_auth_retire(&parent_auth);
@@ -2645,9 +2650,31 @@ static __attribute__((noinline)) int pcm_source_after_llcp(unsigned *ran)
 }
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+static int pcm_play_live(uint32_t parent,uint16_t conn)
+{
+    if(!parent || parent!=generation || !pcm_attached || stage!=8 || property_connection_error!=AUDIO_OK ||
+       parent_auth.state!=WS63_AUTH_CONFIRMED || parent_auth.generation!=parent ||
+       parent_auth.connection!=conn || parent_auth.fault)return 0;
+    unsigned key=osal_irq_lock();
+    unsigned live=mailbox.connected && !mailbox.down && mailbox.conn_id==conn;
+#ifdef WS63_AUDIO_PCM_RECOVERY
+    live=live && !stop_requested;
+#endif
+    osal_irq_restore(key);
+    return live!=0;
+}
+/* A callback can update the mailbox before a worker notification is
+ * visible. Do not reuse this turn's pre-AUTH snapshot for a late claim. */
+static int pcm_tail_eligible(const audio_pcm_play_pass *pass)
+{
+    return !pass->tried || pcm_play_live(pass->parent,pass->connection);
+}
+#endif
 /* One opportunity only after a successful parent poll and the existing
  * receive checkpoints. A miss leaves the ordinary channel/tail order intact. */
-static __attribute__((noinline)) int pcm_source_after_auth(unsigned *ran,unsigned confirmed,uint16_t conn)
+static __attribute__((noinline)) int pcm_source_after_auth(unsigned *ran,unsigned confirmed,uint16_t conn,
+    audio_pcm_play_pass *pass)
 {
     if(!confirmed || *ran || !pcm_attached || stage!=8 || property_connection_error!=AUDIO_OK)return 0;
     unsigned key=osal_irq_lock();
@@ -2658,7 +2685,7 @@ static __attribute__((noinline)) int pcm_source_after_auth(unsigned *ran,unsigne
     osal_irq_restore(key);
     if(!live)return 0;
     uint64_t host_due;
-    int claimed=audio_pcm_endpoint_claim_after_auth(generation,&host_due);
+    int claimed=audio_pcm_endpoint_claim_after_auth(generation,&host_due,pass);
     if(claimed<=0)return claimed;
     int result=pcm_priority_pass(ran,&host_due);
     if(result<0)return result;
@@ -2674,7 +2701,8 @@ __attribute__((noinline,noclone))
 #else
 __attribute__((noinline))
 #endif
-static int pcm_source_radio_turn(unsigned *ran,unsigned confirmed,uint16_t conn,unsigned edge)
+static int pcm_source_radio_turn(unsigned *ran,unsigned confirmed,uint16_t conn,unsigned edge,
+    audio_pcm_play_pass *pass)
 {
     ws63_turn_edge *trace=audio_service_session_turn_trace(generation,edge);
     if(*ran)return ws63_turn_note(trace,TURN_PRIORITY);
@@ -2689,7 +2717,7 @@ static int pcm_source_radio_turn(unsigned *ran,unsigned confirmed,uint16_t conn,
     osal_irq_restore(key);
     if(!live)return ws63_turn_note(trace,TURN_CONTROL);
     uint64_t host_due;
-    int claimed=audio_pcm_endpoint_claim_turn(generation,&host_due,edge,trace);
+    int claimed=audio_pcm_endpoint_claim_turn(generation,&host_due,edge,trace,pass);
     if(claimed<=0)return claimed;
     int result=pcm_priority_pass(ran,&host_due);
     return result<0 || *ran?result:AUDIO_E_STATE;
@@ -2982,7 +3010,13 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_SERVICE_CONFIG
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
-    int post_auth_source=pcm_source_after_auth(&priority_ran,auth_confirmed,conn);
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+    audio_pcm_play_pass play_pass={.live=pcm_play_live,.parent=generation,.connection=conn};
+    audio_pcm_play_pass *pass=&play_pass;
+#else
+    audio_pcm_play_pass *pass=NULL;
+#endif
+    int post_auth_source=pcm_source_after_auth(&priority_ran,auth_confirmed,conn,pass);
     if(post_auth_source<0){fail("pcm_source_after_auth",(unsigned)post_auth_source);return;}
 #endif
     WS63_HOST_STAGE(WS63_STAGE_CHANNEL);
@@ -3019,7 +3053,7 @@ void ws63_audio_control_poll(void *unused)
 #endif
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
         if(channel_poll==AUDIO_OK && connected && !down) {
-            turn_source=pcm_source_radio_turn(&priority_ran,auth_confirmed,conn,1);
+            turn_source=pcm_source_radio_turn(&priority_ran,auth_confirmed,conn,1,pass);
             if(turn_source<0){fail("pcm_pre_public_source",(unsigned)turn_source);return;}
         }
 #endif
@@ -3035,7 +3069,7 @@ void ws63_audio_control_poll(void *unused)
             audio_result after_public=pcm_ingress_edge(channel_poll,auth_confirmed,conn,1);
             if(after_public!=AUDIO_OK){fail("pcm_rx_after_public",(unsigned)after_public);return;}
 #endif
-            int second=pcm_source_radio_turn(&priority_ran,auth_confirmed,conn,2);
+            int second=pcm_source_radio_turn(&priority_ran,auth_confirmed,conn,2,pass);
             if(second<0){fail("pcm_post_public_source",(unsigned)second);return;}
             /* A counted priority skip must not erase the first edge result. */
             if(second)turn_source=second;
@@ -3582,7 +3616,11 @@ void ws63_audio_control_poll(void *unused)
         int pcm_result=0;
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
-        if(!priority_ran && connected && !down) {
+        if(!priority_ran && connected && !down
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+           && pcm_tail_eligible(pass)
+#endif
+        ) {
             uint64_t host_due;
             int claimed=audio_pcm_endpoint_claim_prepared(generation,&host_due);
             if(claimed<0){fail("pcm_host_source_claim",(unsigned)claimed);return;}

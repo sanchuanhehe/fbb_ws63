@@ -4738,7 +4738,7 @@ target_compile_options(test_control_source_handoff PRIVATE -ffunction-sections -
 target_link_options(test_control_source_handoff PRIVATE -Wl,--gc-sections)
 target_link_libraries(test_control_source_handoff PRIVATE ws63_audio_core)
 add_test(NAME control_source_handoff_progress_guards COMMAND test_control_source_handoff)
-foreach(prepared_target test_control_prepared_source test_control_early_host_source test_control_post_llcp_source test_control_post_auth_source test_control_before_root_claim)
+foreach(prepared_target test_control_prepared_source test_control_early_host_source test_control_post_llcp_source test_control_post_auth_source test_control_auth_play test_control_before_root_claim)
 add_executable(${prepared_target} tests/test_control_source_priority.c)
 target_include_directories(${prepared_target} PRIVATE include core app platform tests/native_stubs
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include" "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/middleware/services/bts/sle")
@@ -4758,13 +4758,17 @@ target_compile_definitions(test_control_post_auth_source PRIVATE WS63_AUDIO_PCM_
     WS63_AUDIO_PCM_HOST_SOURCE_CLAIM=1 WS63_AUDIO_PCM_SOURCE_AFTER_LLCP=1 WS63_AUDIO_PCM_RX_AFTER_LLCP=1
     WS63_AUDIO_PCM_SOURCE_AFTER_AUTH=1)
 add_test(NAME post_auth_claim_cannot_bypass_live_parent_or_prior_run COMMAND test_control_post_auth_source)
+target_compile_definitions(test_control_auth_play PRIVATE WS63_AUDIO_PCM_HOST_SOURCE_EARLY=1
+    WS63_AUDIO_PCM_HOST_SOURCE_CLAIM=1 WS63_AUDIO_PCM_SOURCE_AFTER_LLCP=1 WS63_AUDIO_PCM_RX_AFTER_LLCP=1
+    WS63_AUDIO_PCM_SOURCE_AFTER_AUTH=1 WS63_AUDIO_PARENT_AUTH=1 WS63_AUDIO_PCM_TX_RESERVE=1)
+add_test(NAME control_recheck_parent_after_due_sink COMMAND test_control_auth_play)
 add_test(NAME prepared_TX_actual_control_entry_order COMMAND test_control_prepared_source)
 add_test(NAME early_Host_claim_actual_control_entry_order COMMAND test_control_early_host_source)
 add_test(NAME post_LLCP_Host_claim_existing_slot COMMAND test_control_post_llcp_source)
 target_compile_definitions(test_control_before_root_claim PRIVATE WS63_AUDIO_PCM_HOST_SOURCE_EARLY=1
     WS63_AUDIO_PCM_HOST_SOURCE_CLAIM=1 WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX=1)
 add_test(NAME before_root_Host_claim_preserves_RX_fallback COMMAND test_control_before_root_claim)
-foreach(handoff_target test_native_source_handoff test_control_source_handoff test_control_prepared_source test_control_early_host_source test_control_post_llcp_source test_control_post_auth_source test_control_before_root_claim)
+foreach(handoff_target test_native_source_handoff test_control_source_handoff test_control_prepared_source test_control_early_host_source test_control_post_llcp_source test_control_post_auth_source test_control_auth_play test_control_before_root_claim)
     if(AUDIO_SDK_HEADERS AND NOT handoff_target STREQUAL "test_native_source_handoff")
         target_include_directories(${handoff_target} PRIVATE "${AUDIO_SDK_HEADERS}")
     endif()
@@ -5004,7 +5008,7 @@ foreach(property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_OP
     endif()
 endforeach()
 target_compile_definitions(test_reserved_source_endpoint PRIVATE WS63_AUDIO_PCM_TX_RESERVE=1 WS63_AUDIO_PCM_RX_AFTER_LLCP=1)
-foreach(reserve_case 40 41 42 43 44 45 46 47 48 49 50 34 35 36 37)
+foreach(reserve_case 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 34 35 36 37)
     add_test(NAME relay_reserve_guard_${reserve_case} COMMAND test_reserved_source_endpoint ${reserve_case})
 endforeach()
 foreach(auth_case 24 25 26 27 28 34 35 36 37 38)

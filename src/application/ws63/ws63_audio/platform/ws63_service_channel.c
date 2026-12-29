@@ -2379,7 +2379,7 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
  * acquiring the prepared slot. A stale hint cannot run the application.
  * The same core lock checks the current generation, callback/STOP state,
  * deadline and next sequence. Preserve the original PUBLIC fall-through. */
-audio_result ws63_service_channel_play_due(ws63_service_channel *s,uint32_t parent,uint32_t stream)
+audio_result ws63_service_channel_play_due(ws63_service_channel *s,uint32_t parent,uint32_t stream,unsigned after_auth)
 {
     if(!context(s) || s->busy || s->body_task_service.running)return AUDIO_E_CONTEXT;
     if(!parent || !stream || parent!=s->generation || stream!=s->stream_generation)
@@ -2395,12 +2395,17 @@ audio_result ws63_service_channel_play_due(ws63_service_channel *s,uint32_t pare
     audio_result live=ws63_native_iob_secure(s->native.handle,parent);
     if(live!=AUDIO_OK)return live;
 #endif
+    const unsigned slot=s->rx_totals.epochs;
+    if(after_auth)rx_entry_count(s,&s->auth_play[slot].checked);
     s->busy=1;
     audio_result r=audio_backend_consume_due(s->media_context,stream);
     if(r==AUDIO_OK) {
-        rx_entry_count(s,&s->early_play[s->rx_totals.epochs]);
+        /* Count consumption even if its callback immediately requests STOP.
+         * open is a local post-callback check, never a TX admission. */
+        rx_entry_count(s,after_auth?&s->auth_play[slot].consumed:&s->early_play[slot]);
         r=receive_admission(s);
         if(r==AUDIO_OK && s->local_receive_closed)r=AUDIO_E_BUSY;
+        if(after_auth && r==AUDIO_OK)rx_entry_count(s,&s->auth_play[slot].open);
     }
     s->busy=0;return r;
 }

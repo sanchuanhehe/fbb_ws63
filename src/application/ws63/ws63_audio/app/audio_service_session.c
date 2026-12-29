@@ -2504,6 +2504,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
 #if defined(WS63_AUDIO_PCM_RX_AFTER_LLCP) && defined(WS63_AUDIO_PCM_RX_ENTRY)
         const ws63_turn_stream *w=&timing->turn.rows[i];
         const struct ws63_ingress_pass *a=channel.ingress[i];
+        osal_printk("[AUDIOPCM] AUTH_PLAY version=1 parent=%u slot=%u stream=%u checked=%u consumed=%u open=%u irq=%d\r\n",
+            channel.generation,i,w->stream,channel.auth_play[i].checked,channel.auth_play[i].consumed,
+            channel.auth_play[i].open,osal_in_interrupt());
         osal_printk("[AUDIOPCM] SINK_SPLIT version=1 parent=%u slot=%u stream=%u turn_due=%u,%u held_due=%u,%u rx_due=%u,%u,%u no_hint=%u,%u,%u early_play=%u dispatch=%u delivered=%u late=%u irq=%d\r\n",
             channel.generation,i,w->stream,w->edge[0].sink_due,w->edge[1].sink_due,
             w->edge[0].held_due,w->edge[1].held_due,a[0].play_due,a[1].play_due,a[2].play_due,
@@ -2856,10 +2859,14 @@ __attribute__((noinline)) audio_result audio_service_session_body_task_service(u
 { return channel.bound?ws63_service_channel_body_task_service(&channel,boundary):AUDIO_OK; }
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-audio_result audio_service_session_play_due(uint32_t parent,uint32_t stream)
+audio_result audio_service_session_play_due(uint32_t parent,uint32_t stream,unsigned after_auth)
 {
     if(!audio_service_session_pcm_idle_eligible(stream) || !channel.transmitting)return AUDIO_E_BUSY;
-    return ws63_service_channel_play_due(&channel,parent,stream);
+    audio_result r=ws63_service_channel_play_due(&channel,parent,stream,after_auth);
+    if(after_auth && r==AUDIO_OK && (!audio_service_session_pcm_idle_eligible(stream) ||
+       !channel.transmitting || channel.rx.stats.used || !channel.receiving ||
+       ws63_native_iob_rx_head_matches(channel.native.handle,parent,channel.rx_epoch)))return AUDIO_E_BUSY;
+    return r;
 }
 audio_result audio_service_session_rx_checkpoint(uint32_t parent,unsigned edge)
 {

@@ -342,6 +342,7 @@ typedef struct ws63_service_channel {
         uint32_t parent,stream,epoch,native_epoch,instant,period_us;
     } rx_order;
     uint32_t early_play[2];
+    struct { uint32_t checked,consumed,open; } auth_play[2];
     struct { uint32_t due,delivered,late; } after_public[2];
 #endif
 #endif
@@ -486,7 +487,7 @@ audio_result ws63_service_channel_poll_rx_after_llcp(ws63_service_channel *);
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *,uint32_t parent,unsigned edge);
 audio_result ws63_service_channel_after_public(ws63_service_channel *,uint32_t parent);
-audio_result ws63_service_channel_play_due(ws63_service_channel *,uint32_t parent,uint32_t stream);
+audio_result ws63_service_channel_play_due(ws63_service_channel *,uint32_t parent,uint32_t stream,unsigned after_auth);
 #endif
 #endif
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS

@@ -3332,6 +3332,7 @@ static uint64_t source_claim_fence(uint32_t generation,uint32_t index,uint64_t *
     }
     if(p==AUDIO_OK && sink<=at+lead){
         if(play_ready && sink<=at && r==AUDIO_E_BUSY) {
+            *now=at;
             *play_ready=1;
             return 0;
         }
@@ -3349,7 +3350,7 @@ static uint64_t source_claim_fence(uint32_t generation,uint32_t index,uint64_t *
 }
 typedef struct { unsigned live,prepared;uint32_t index; } source_claim_probe;
 static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe *probe,unsigned edge,
-    ws63_turn_edge *trace)
+    ws63_turn_edge *trace,audio_pcm_play_pass *pass)
 {
 #ifndef WS63_AUDIO_PCM_TX_RESERVE
     (void)edge;
@@ -3363,7 +3364,8 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
         return ws63_turn_note(trace,dirty&8u?TURN_DIRTY_CONTROL:dirty&16u?TURN_DIRTY_RX:TURN_OWNER);
     /* The core and the source scratch use the same IRQ lock. The actual
      * claim rechecks the prepared ordinal and live lease. */
-    unsigned key=osal_irq_lock();int prepared=source_owner.prepared_done!=0;
+    unsigned key=osal_irq_lock();uint64_t prepared_at=source_owner.prepared_done;
+    int prepared=prepared_at!=0;
     uint32_t index=source_owner.prepared_index;osal_irq_restore(key);
     if(probe)*probe=(source_claim_probe){1,(unsigned)prepared,index};
     if(!prepared)return ws63_turn_note(trace,TURN_EMPTY);
@@ -3371,19 +3373,32 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
     unsigned *attempt=NULL;
 #if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
     unsigned play_ready=0;
-    if(edge==1)attempt=&play_ready;
+    /* Only the authenticated checkpoint and pre-PUBLIC can share this
+     * one opportunity. A refused attempt still spends this poll's token. */
+    if((edge==1 || probe) && pass && pass->live && !pass->tried)attempt=&play_ready;
+#else
+    (void)pass;
 #endif
     uint64_t fence=source_claim_fence(generation,index,&now,&host_deadline,trace,attempt);
 #if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
     if(play_ready) {
         /* A genuinely due digital sink wins. One attempt only, before
          * claiming a ticket. Its callback may invalidate the source. */
-        r=audio_service_session_play_due(parent,generation);
+        /* The AUTH checkpoint can see a late previous slot while the
+         * relay prepares a successor. Do not spend the shared opportunity
+         * on an old ordinal. The owner rechecks it immediately before TX. */
+        if(probe && (prepared_at>now ||
+           !audio_pcm_source_slot_remaining(endpoint.origin,endpoint.format.interval_us,index,now)))return 0;
+        pass->tried=1;
+        if(!pass->live(parent,pass->connection))return ws63_turn_note(trace,TURN_CONTROL);
+        r=audio_service_session_play_due(parent,generation,probe!=NULL);
         if(r==AUDIO_E_BUSY) {
             if(trace)ws63_turn_count(trace,&trace->sink_due);
             return ws63_turn_note(trace,TURN_PLAY);
         }
         if(r!=AUDIO_OK){ws63_turn_note(trace,TURN_OWNER);return r;}
+        if(!pass->live(parent,pass->connection))return ws63_turn_note(trace,TURN_CONTROL);
+        if(probe && audio_get_state(endpoint.context)!=AUDIO_STREAMING)return 0;
         if(!source_claim_live(parent,generation,lease,&dirty))
             return ws63_turn_note(trace,dirty&8u?TURN_DIRTY_CONTROL:dirty&16u?TURN_DIRTY_RX:TURN_OWNER);
         fence=source_claim_fence(generation,index,&now,&host_deadline,trace,NULL);
@@ -3399,6 +3414,9 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
     /* A speculative pass must not run a completion callback in the
      * middle of an appointment. Leave credit collection to the normal pass. */
     if(edge && !window.credits)return ws63_turn_note(trace,TURN_CREDIT);
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+    if(play_ready && !window.credits)return 0; /* no second callback on this new edge */
+#endif
     if(!window.credits && source_relay.credit_index_next<=index) {
         /* May invoke sent callbacks. Collect at most once for this ordinal.
          * Recheck STOP and urgent work using fresh time before copying PCM. */
@@ -3453,22 +3471,22 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
 }
 int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
 {
-    return claim_prepared(parent,host_due,NULL,0,NULL);
+    return claim_prepared(parent,host_due,NULL,0,NULL,NULL);
 }
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-int audio_pcm_endpoint_claim_turn(uint32_t parent,uint64_t *host_due,unsigned edge,ws63_turn_edge *trace)
+int audio_pcm_endpoint_claim_turn(uint32_t parent,uint64_t *host_due,unsigned edge,ws63_turn_edge *trace,audio_pcm_play_pass *pass)
 {
     if(edge<1 || edge>2)return AUDIO_E_ARGUMENT;
-    return claim_prepared(parent,host_due,NULL,edge,trace);
+    return claim_prepared(parent,host_due,NULL,edge,trace,pass);
 }
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
-int audio_pcm_endpoint_claim_after_auth(uint32_t parent,uint64_t *host_due)
+int audio_pcm_endpoint_claim_after_auth(uint32_t parent,uint64_t *host_due,audio_pcm_play_pass *pass)
 {
     if(endpoint.phase!=STREAM || !endpoint.tx.generation)return 0;
     const uint32_t generation=endpoint.tx.generation;
     source_claim_probe probe={0};
-    int result=claim_prepared(parent,host_due,&probe,0,NULL);
+    int result=claim_prepared(parent,host_due,&probe,0,NULL,pass);
     ws63_native_work_auth_note(parent,generation,probe.live,probe.prepared,probe.index,result);
     return result;
 }

@@ -131,7 +131,7 @@ audio_result audio_service_session_pcm_source_origin(uint32_t stream_generation,
 #include "ws63_turn_trace.h"
 ws63_turn_edge *audio_service_session_turn_trace(uint32_t parent,unsigned edge);
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
-audio_result audio_service_session_play_due(uint32_t parent,uint32_t stream);
+audio_result audio_service_session_play_due(uint32_t parent,uint32_t stream,unsigned after_auth);
 #endif
 int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,
     uint32_t ordinal,uint64_t now,ws63_turn_edge *trace);
