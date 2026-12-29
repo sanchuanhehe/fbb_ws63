@@ -19,8 +19,8 @@ import time
 from types import ModuleType
 
 SELF = Path(__file__).absolute()
-GUARD = '86988dbb7384efab1731aaab4ca85b819c26c6579a667ff99946aa1b37b43426'
-PROFILE = '88b13b849dc71fe850d405623d1f5980a3a73224fc2e9460565b16b2d83157ab'
+GUARD = 'df0ee973a727ef04f5132d040c7210fe45f33dc61aadbf809b6ecf2fe46eb4d5'
+PROFILE = 'd77ba23b21d608c9dcb7f5d95197bed89386f5f522e250207eede4e40fd93e6c'
 BACKUPS = 'c0c664094f63b8b580af3ab009b7fe22281428fe8734d927a7cef1278f3eda77'
 
 
@@ -38,7 +38,7 @@ def _load():
 q = _load()
 need, read, sha, js, digest = q.need, q.read, q.sha, q.js, q.digest
 G, T = q.solo.PAIR
-PHASES = tuple((kind,sn) for kind in ('old','confirm') for sn in (G,T))
+PHASES = (('old',G),('old',T))
 
 
 def _write(path, raw):
@@ -107,8 +107,9 @@ def plan():
         fw = _pack(build/'ws63-audio-app.fwpkg',build/'loaderboot.bin',build/'ws63-audio-sign.bin')
         need(fw['package_sha']==pin['files']['ws63-audio-app.fwpkg'] and fw['loader_sha']==q.LOADER
              and fw['payload_sha']==q.solo.SIGNED[sn],'candidate package')
-    return dict(version=1,operator=sha(read(SELF)),guard=GUARD,quarantine=PROFILE,backup_index=BACKUPS,
-                window=q.R.name,drivers=q.w.d.DRIVERS,batches=batches,preimages=2,boards=[G,T],
+    return dict(version=2,operator=sha(read(SELF)),guard=GUARD,quarantine=PROFILE,backup_index=BACKUPS,
+                window=q.R.name,drivers=q.w.d.DRIVERS,batches=batches,preimages=1,boards=[G,T],
+                archived=profile['prior']['expired'],
                 resets=0,halts=0,uart=0,device_writes=0,retries=0,**q.FAIL)
 
 
@@ -167,7 +168,7 @@ def _observe(sn, folder, ranges, previous, expected, state):
     _context()
     _drivers()
     need(sn in (G,T) and list(ranges.items())==list(q.PRE.items()) and
-         folder in (q.S/'old'/sn,q.S/'confirm'/sn), 'outside preimage scope')
+         folder==q.S/'old'/sn, 'outside preimage scope')
     need(folder.resolve()==folder and not os.path.lexists(folder),'previous or aliased AP1 attempt')
     state(sn)
     folder.mkdir(mode=0o700)
@@ -231,7 +232,7 @@ def _capture(p, check, site, state):
 
 
 def capture(reviewed,site):
-    """Exactly old/G,T then confirm/G,T. Never generate packages or open a serial port."""
+    """Revalidate both previous passes and take a new G,T pair. No flash or UART."""
     with _lock() as fd:
         expected=preflight()
         need(digest(expected)==reviewed and site==q.SITE,'independent preimage review required')
@@ -257,7 +258,8 @@ def _restore(sn,pin):
     template=q.due('restore/'+sn+'/restore.fwpkg')
     prior=read(image,pin['rollback']['payload_sha'])
     data=template[:-q.SIZE-16]+prior+bytes(16)
-    need(len(prior)==q.SIZE and prior==read(q.S/'confirm'/sn/'application.bin')
+    need(len(prior)==q.SIZE and all(prior==read(q.PREVIOUS/'board'/stage/sn/'application.bin')
+                                  for stage in ('old','confirm'))
          and sha(data)==pin['rollback']['package_sha'] and sha(read(loader))==q.LOADER,'rollback identity')
     path=folder/'restore.fwpkg'
     _write(path,data)

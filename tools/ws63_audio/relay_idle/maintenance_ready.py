@@ -6,7 +6,7 @@ import sys
 from types import ModuleType
 
 SELF=Path(__file__).absolute()
-G_DRIVER='9c8f8c0a25a9b1e612205555d8716454247175c6dfbfa80d1141ece9c173d659'
+G_DRIVER='79ea149310ab5b672bc6b58f97c8fd8a5c30329d9571e09b0e718df90b2a1bd9'
 # These imports are otherwise lazy in periodic_native_snapshot.capture.
 POLICIES={
     'secure_pcm_evidence':'86b9e28ac6116160b0009097462f328004a594d70c0b8b4e55540a891ad93981',

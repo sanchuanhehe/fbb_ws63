@@ -13,7 +13,7 @@ import time
 from types import ModuleType
 
 SELF = Path(__file__).absolute()
-MAINT = '070932e30ef63c0bdeb7bb5e3ba1e77aa0a240672802911d3f6aa7acb83139ac'
+MAINT = 'c0cbc271de8c488522ae395e47f594de5ef432619a9a74072241ccbd38c7fb8e'
 
 
 def _load():

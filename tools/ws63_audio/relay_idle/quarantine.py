@@ -29,9 +29,10 @@ solo = pinned('solo.py', '880330961e8027d15ffcc2b697aad4421a82b656cc14741b9fa588
 w = pinned('due_watch.py', '9b4c71f93d3c2bf66123120a3ec250ad3ebc0f48374a1a728a8d87b9e33ad2ac')
 snap = pinned(HERE.parent/'periodic_native_snapshot.py', '59e2a34e50995c8b8ce76862b1b4454c5b1f2f66d48ef61422fb997b0b467f76')
 G, T = solo.PAIR
-R = A/solo.WINDOW
+PREVIOUS = A/solo.WINDOW
+R = A/'relay-idle-window-20261229'
 S = R/'board'
-TRIAL = A/'control-relay-idle-g305-20261228-r1'
+TRIAL = A/'control-relay-idle-g305-20261229-r1'
 M = S/'quarantine'
 SDK = '88f13fddacb52329358aff26a17ba709dc1f0fcb9faaaa746930310ffcea016f'
 WORK = '2cb13bd19c2c8ea5a961fcde450347778c0b72ba15ff6156e69c6cd4f3188989'
@@ -43,7 +44,7 @@ SIZE = END-BASE
 PRE = dict(history=(0x400000a0, 4), partition=(0x200380, 256), application=(BASE, SIZE),
            tail=(END-4096, 4096), history_end=(0x400000a0, 4))
 POST = {k:PRE[k] for k in ('history', 'application')}
-SITE = 'fixed-pair-exclusive-peer-isolated-no-unreviewed-activity-or-reset-since-worker'
+SITE = 'current-305-301-exclusive-peer-isolated-no-other-operation-since-fresh-review'
 FAIL = dict(pairs_failed=True, due_strict_failed=True, due_watch_retired=False, due_safe=False,
             old_boot_reuse=False, reset_authorized=False, install_authorized=False, media_authorized=False)
 read, need, sha, decode, js = solo.read, solo.need, solo.sha, solo.decode, w.js
@@ -115,8 +116,10 @@ def plan():
         payload = history(sn,'application.bin')
         pin['rollback'] = dict(begin=BASE, end=END, loader_sha=LOADER, app_bytes=SIZE, payload_sha=sha(payload),
                                package_sha=sha(prefix+payload+bytes(16)))
-    return dict(version=1, window=R.name, guard_sha256=sha(read(Path(__file__).absolute())),
-                order=[G,T], prior=legacy(), installations=pins, ap1=[list(PRE),list(PRE),list(POST)],
+    prior=legacy()
+    prior['expired']=expired_receipts(prior,pins)
+    return dict(version=2, window=R.name, guard_sha256=sha(read(Path(__file__).absolute())),
+                order=[G,T], prior=prior, installations=pins, ap1=[list(PRE),list(POST)],
                 window_ns=solo.WINDOW_NS, site_required=True, retries=0, **FAIL)
 
 
@@ -162,16 +165,38 @@ def _ap1(sn, folder, after, installed=False):
     return dict(end_ns=stamps[-1], stamps=stamps, sha256=digest({p.name:sha(read(p)) for p in folder.iterdir()}))
 
 
-def _preimages(profile,start_ns):
+def _readback_set(folder, stages, profile, start_ns):
     out = {}
     last = start_ns
-    for stage in ('old','confirm'):
+    for stage in stages:
         out[stage] = {}
         for sn in solo.PAIR:
-            row = _ap1(sn,S/stage/sn,last)
+            row = _ap1(sn,folder/stage/sn,last)
             out[stage][sn] = row
             last = row['end_ns']
     return dict(start_ns=start_ns, end_ns=last, reads=out, profile=digest(profile))
+
+
+def expired_receipts(prior,pins):
+    """Recheck the closed double read. It supplies bytes, never a new clock or site approval."""
+    folder=PREVIOUS/'board'
+    markers=folder/'quarantine'
+    need({p.name for p in PREVIOUS.iterdir()}=={'maintenance.json','board'} and
+         {p.name for p in folder.iterdir()}=={'old','confirm','quarantine'} and
+         {p.name for p in markers.iterdir()}=={'plan.json','preimages.json'} and
+         not os.path.lexists(A/'control-relay-idle-g305-20261228-r1'),'prior window progressed')
+    read(PREVIOUS/'maintenance.json','cc5090367485983aad33fba503a37a3c3195b5a853159227ba3bc42e30cbc3c9')
+    old=decode(read(markers/'plan.json','88b13b849dc71fe850d405623d1f5980a3a73224fc2e9460565b16b2d83157ab'))
+    record=decode(read(markers/'preimages.json','5092957a835a8ab03e636fb7041f340d5ebeb38aa6a26ad58fddb3279867232b'))
+    saved=decode(read(A/'relay-idle-maintenance-host-20261228/preimages.out',
+                      '5ac55ad76b87fbf5b7fceff8dc9ed0d8bff727d3dd8fc2d2ddf83e0f990c5cc3'))
+    need(old['prior']==prior and old['installations']==pins and old['order']==[G,T] and
+         record['profile']==digest(old) and record['action']=='preimages' and
+         record['preceding']==digest(_prior(old)),'wrong retired preimage identity')
+    replay=_readback_set(folder,('old','confirm'),old,record['owner']['stamp'])
+    need(dict(replay,review=digest(record))==saved,'retired preimages differ')
+    return dict(receipt=digest(saved),end_ns=replay['end_ns'],reads_per_board=2,
+                gap_continuity_proven=False,old_approval_reused=False)
 
 
 def _recovery(profile):
@@ -274,17 +299,23 @@ def _profile():
 
 
 def _prior(p):
-    return dict(end_ns=max(v['sampled_until_ns'] for v in p['prior']['boards'].values()),
+    return dict(end_ns=max([v['sampled_until_ns'] for v in p['prior']['boards'].values()]+
+                           [p['prior'].get('expired',{}).get('end_ns',0)]),
                 evidence=digest(p['prior']))
 
 
 def _images(p):
     record = load(M/'preimages.json')
-    return dict(_preimages(p,_review(p,'preimages',_prior(p),record)), review=digest(record))
+    start=_review(p,'preimages',_prior(p),record)
+    need(p['version']==2 and p['prior']['expired']['end_ns']<start and
+         not os.path.lexists(S/'confirm'),'new AP1 pair required')
+    result=_readback_set(S,('old',),p,start)
+    need(result['end_ns']-start<3600*10**9,'stale readback')
+    return dict(result,review=digest(record))
 
 
 def preimages():
-    """Both independent AP1 measurements and the repeated last page, no burn."""
+    """Archived double read plus one new complete AP1 measurement per board, no burn."""
     return _images(_profile())
 
 

@@ -3831,3 +3831,33 @@ test_solo、test_due_watch、test_stopscan。未改变构建、固件或执行�
 `observer.diff`，SHA-256 `ee1f7486477728137ea3d357061a0dbaa33d837aea70eed8e27b4a78a5fdfdad`。
 主入口和重置顺序保持。主机新测试 9/9 见 `paired-host.log`。
 启停、硬件和长测结果待独立记录。
+
+### 2026-12-29　双 WS63 现场重新核对
+
+按 `68c08353a` 切换主线，不碰已移走的方格板。固定旧 PAIRS/DUE 失败。
+`artifacts/ws63-audio/relay-idle-window-20261228/` 的 AP1 读取全部完成，
+`relay-idle-maintenance-host-20261228/preimages.out` 有四项结束记录。
+每次读取覆盖 [0x230000,0x3e6000) 的 1794048 B、最后 4096 B、分区及前后历史。
+两次循环内同板逐字节相同，程序头尾均为 running。原窗口超过一小时，
+未写入、无单板或双板新试验。两个历史整区 SHA-256 如下。
+
+| 板号 | 旧应用整区 SHA-256 |
+|---|---|
+| 23121305 | `fa3f92f749286078440a0b4c84a350f0a36f21dbc4aa56b8d53698929f51f257` |
+| 23121301 | `e44cb35d28001bfe83042db6684ad431b051605d5e4c2814a0d83dd56524b10d` |
+
+新版现场操作沿用 bcf8671ef 两份已签名候选，未更改无线参数或旧固件。
+`tools/ws63_audio/relay_idle/README.md` 给出逐步调用。新程序重放两次
+旧读数并禁止旧窗口后续动作与新窗口并存，首次新 AP1 记录重新开始计时。
+新窗口 `relay-idle-window-20261229` 每板独立读取一次，均须与已核验双读、
+历史和分区相符才可生成恢复件。独占、断链和停扫检查仍需实读；不能由历史
+不变推断期间无任何复位，也不处理成旧预绑定安全退休。
+
+离线验收见 `relay-idle-renew-20261229/`。主机 `cycle-tests.log` 58/58，
+包括过期批准、漏一端、跨过时限、遗漏终态及错误维护角色。
+`inventory.json` 为新窗口开始前六处占用的主机采样。`candidates.json`
+和 `freeze.jsonl` 中的维护摘要为
+`3ea046051d912ab7e9d506e54d575d8a3badd83afa5b1cc162f9c1df3ff6ba74`，
+双板候选和观察工具摘要为
+`2cebb2bab119cad9099873a4d6ea163fafc8a8e5f76395980d9fb33f0a9a34d4`。
+只读前像、烧录回读、实板互测和媒体判据区分记录。

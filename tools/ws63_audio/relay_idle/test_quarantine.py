@@ -98,8 +98,7 @@ class Archive(unittest.TestCase):
 
     def restores(self):
         self.consume('preimages')
-        for stage in ('old','confirm'):
-            for sn in (G,T):self.ap1(sn,stage)
+        for sn in (G,T):self.ap1(sn,'old')
         q.preimages()
         for sn in (G,T):
             old=q.due('restore/'+sn+'/restore.fwpkg')
@@ -172,16 +171,29 @@ class Archive(unittest.TestCase):
 
     def test_preimages_and_process(self):
         self.restores()
-        p=q.S/'confirm'/T
+        p=q.S/'old'/T
         for k in q.PRE:
             val=q.read(p/(k+'.bin'))
             self.mutate(p/(k+'.bin'),val[:-1]+bytes([val[-1]^1]),q.preimages)
-        self.mutate(p/'readback.cfg',q.read(q.S/'old'/T/'readback.cfg'),q.preimages)
+        self.mutate(p/'readback.cfg',q.read(q.PREVIOUS/'board'/'old'/T/'readback.cfg'),q.preimages)
         self.mutate(p/'openocd.log',b'Error : interrupted\n'+q.read(p/'openocd.log'),q.preimages)
-        self.mutate(p/'during.json',q.load(q.S/'confirm'/G/'during.json'),q.preimages)
+        self.mutate(p/'during.json',q.load(q.S/'old'/G/'during.json'),q.preimages)
         for extra in (dict(exit=False),dict(serial=G),dict(start_ns=0)):
             self.mutate(p/'process.json',dict(q.load(p/'process.json'),**extra),q.preimages)
         self.mutate(q.S/'restore'/G/'restore.fwpkg',q.read(q.S/'restore'/T/'restore.fwpkg'),q.recovery)
+
+    def test_expired_owner_and_missing_current_read_are_rejected(self):
+        archived=self.plan['prior']['expired']
+        self.assertEqual(archived['reads_per_board'],2)
+        self.assertFalse(archived['old_approval_reused'] or archived['gap_continuity_proven'])
+        previous=q.load(q.PREVIOUS/'board/quarantine/preimages.json')
+        with self.assertRaises(ValueError):q.before_install('preimages',previous)
+        self.consume('preimages')
+        self.ap1(G,'old')
+        with self.assertRaises((ValueError,FileNotFoundError)):q.preimages()
+        self.clock+=3600*NS
+        self.ap1(T,'old')
+        with self.assertRaisesRegex(ValueError,'stale readback'):q.preimages()
 
     def test_sequential_review(self):
         self.restores()

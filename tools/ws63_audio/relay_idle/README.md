@@ -157,11 +157,16 @@ PY
 ```
 
 * `quarantine.py` 重放两份旧固件、前像、PAIRS、工作快照及后续受控维护回执。仅文件解析。
-* `m.freeze(已审阅计划摘要)` 只新建 `artifacts/ws63-audio/relay-idle-window-20261228`。
+* 20261228 的维护窗口在两端双读后过期。保留原目录及
+  `relay-idle-maintenance-host-20261228/preimages.out`。审查会按原命令、PID、
+  读取范围和哈希重放四份读数，发现旧窗口已推进或文件改变立即停止。
+  双读仅作为前像与恢复依据，不延长现场时限。
+* `m.freeze(已审阅计划摘要)` 只新建 `artifacts/ws63-audio/relay-idle-window-20261229`。
   `m.preflight()` 给出本次审查输入。核对占用、代次、隔离后，
-  `m.capture(独立审查摘要,现场声明)` 才以 AP1 顺序读取 G、T 再 G、T。
+  `m.capture(独立审查摘要,现场声明)` 才以 AP1 顺序重读 G、T 各一次。
   不打开 UART、不停核、不复位、不写设备。完整应用、分区、尾页、历史均对比原件。
-  `m.before_package()` 和 `m.package(审阅摘要)` 仅在两端双读一致后生成本地恢复件。
+  `m.before_package()` 和 `m.package(审阅摘要)` 仅在两端各三份读数一致后生成本地恢复件。
+  从新窗口第一次设备占用见证起仍为一小时，不能沿用旧时间和隔离结论。
 * `s.preflight()` 绑定上述回执和两端读数白名单。现场再次确认后，
   `s.capture(独立审查摘要,现场声明)` 仅 AP1 单次读取 T 再 G，第一次异常即停。
   `s.review()` 重放操作、地址、现场数值及 PID。所有回执在新目录 board 下。
@@ -174,7 +179,7 @@ PY
 前序、占用与摘要。禁止自动串联，任何一步异常均保留现场，禁止再调用。
 每次实际入口都核对已审阅的完整摘要和真实现场隔离声明。依赖 pyserial、
 已锁定的 OpenOCD、J-Link、UART、板端应用及上传工具。输出仅在既有
-`relay-idle-window-20261228/` 的 `board`、`operator` 和阶段回执路径。
+`relay-idle-window-20261229/` 的 `board` 和阶段回执路径。
 
 | 导入 | 只读文件审查 | 独立设备操作 | 离线回放 |
 |---|---|---|---|
@@ -195,7 +200,7 @@ PY
 沿用系统 Python 3 隔离入口，另需本机 SDK Python 环境及两个封存的 IDLE
 归档。固定 23121305 G 客户端和 23121301 T 服务端，115200 UART。
 输出在同一个 board 目录，双端原始日志在
-`artifacts/ws63-audio/control-relay-idle-g305-20261228-r1/`。
+`artifacts/ws63-audio/control-relay-idle-g305-20261229-r1/`。
 
 - `import campaign as c` 后 `c.plan()` 仅核验离线程序、工具差分和构建。
   `c.preflight()` 读取两端实际维护与静止回执。手动核对完整内容和
