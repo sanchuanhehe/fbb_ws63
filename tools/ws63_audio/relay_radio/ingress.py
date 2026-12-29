@@ -2,7 +2,8 @@
 from bisect import bisect_right
 import re
 
-from queue_slack import PRODUCERS, UINT, SPLIT_PINS, split_family
+import queue_slack
+from queue_slack import PRODUCERS, UINT, split_family
 
 # Source in the pinned build manifest distinguishes missing output from legacy.
 PRODUCER = '532394db35368959c0f3e74424906eda10ce8e6605862d442d86ea0d33cabda2'
@@ -149,14 +150,14 @@ def checkpoints(data, timing, last, totals, streams):
                 records=marks, after_llcp=a, reserved_rx=held, entry=e)
 
 
-def sink_split(data, formal, report, *, phase=False, auth=False):
+def sink_split(data, formal, report, *, phase=False, auth=False, tail=False):
     """Reuse the full TURN verifier even when the lifecycle reader returns early."""
     from turn_counts import turn
     fields = b'parent slot stream turn_due:2 held_due:2 rx_due:3 no_hint:3 early_play dispatch delivered late'
     split = rows(data,b'SINK_SPLIT',fields,2)
-    order = re.findall(rb'^\[AUDIOPCM\] (TX_TURN|AUTH_PLAY|SINK_SPLIT|QUEUE_SLACK|RX_FIFO_WAIT|RX_FIFO_PHASE) ',data,re.M)
+    order = re.findall(rb'^\[AUDIOPCM\] (TX_TURN|TAIL_PLAY|AUTH_PLAY|SINK_SPLIT|QUEUE_SLACK|RX_FIFO_WAIT|RX_FIFO_PHASE) ',data,re.M)
     fifo = [b'RX_FIFO_WAIT'] + ([b'RX_FIFO_PHASE']*2 if phase else [])
-    segment = ([b'AUTH_PLAY'] if auth else []) + [b'SINK_SPLIT',b'QUEUE_SLACK']
+    segment = ([b'TAIL_PLAY'] if tail else []) + ([b'AUTH_PLAY'] if auth else []) + [b'SINK_SPLIT',b'QUEUE_SLACK']
     check(order == [b'TX_TURN']+segment*2+fifo*2,
           'misplaced SINK_SPLIT')
     times = formal['timing']['records']
@@ -221,6 +222,18 @@ def auth_play(data, board, build, report):
                       'Separate from pre-PUBLIC, TX taken, delivery and retirement.')
 
 
+def tail_play(data, report):
+    """An already delivered frame can be consumed by only one of three early sites."""
+    play = rows(data,b'TAIL_PLAY',b'parent slot stream checked consumed open',2)
+    for r,a in zip(play,report['auth_play']['streams'],strict=True):
+        check(all(r[k] == a[k] for k in ('parent','slot','stream')), 'crossed TAIL_PLAY')
+        check(r['open'] <= r['consumed'] <= r['checked'] and
+              a['early_play']+a['consumed']+r['consumed'] <= a['sink_pcm'], 'TAIL_PLAY population')
+    return dict(version=1,streams=play,full_acceptance=False,
+                scope='Valid due consumption before ordinary rearm. '
+                      'No claim of FIFO admission or saved latency from consumption alone.')
+
+
 def fifo_phase(data, report, chain):
     """D2b. ACTIVE phases only. Each copy of all and adjacent names the whole START."""
     fields = b'parent slot stream epoch cross n:6 late:6 all:3 adjacent:3'
@@ -274,14 +287,14 @@ def audit(data, board, build, *, wake=None):
     # WINDOW's channel. Do not mistake missing rows on a new build for legacy.
     channel = build['files']['source/platform/ws63_service_channel.c']['sha256']
     family = split_family(build)
-    auth = family == 'authplay'
-    phase = family in ('advance','authplay')
+    arms = queue_slack.strict_arms()
+    phase = family in arms
+    tail = phase and arms[family][2] == 'tailplay'
+    auth = tail or (phase and arms[family][2] == 'authplay')
+    check(tail == (b'TAIL_PLAY' in data), 'missing or unexpected TAIL_PLAY')
     check(auth == (b'AUTH_PLAY' in data), 'missing or unexpected AUTH_PLAY')
     check(phase == (b'RX_FIFO_PHASE' in data), 'missing or unexpected RX_FIFO_PHASE')
     check(bool(family) == (b'SINK_SPLIT' in data), 'missing or unexpected SINK_SPLIT')
-    if family:
-        check(all(build['files'].get('source/'+k,{}).get('sha256') == h for k,h in SPLIT_PINS[family].items()),
-              'mixed '+family.upper()+' manifest')
     if channel != PRODUCER and not family:
         check(build['pcm_source_slack_version'] == 2 or
               (build['pcm_source_slack_version'] == 3 and channel in {p[0] for p in PRODUCERS}),
@@ -332,9 +345,11 @@ def audit(data, board, build, *, wake=None):
                       'Checkpoints are lifetime owner calls, not delivered SDUs.',
                 full_acceptance=False)
     if family:
-        out['sink_split'] = sink_split(data,board['formal'],out,phase=phase,auth=auth)
+        out['sink_split'] = sink_split(data,board['formal'],out,phase=phase,auth=auth,tail=tail)
     if phase:
         out['fifo_phase'] = fifo_phase(data,out,t['retained_rx_chain']['rows'])
     if auth:
         out['auth_play'] = auth_play(data,board,build,out)
+    if tail:
+        out['tail_play'] = tail_play(data,out)
     return out

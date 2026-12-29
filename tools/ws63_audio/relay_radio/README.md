@@ -139,3 +139,14 @@ adjacent 是三个真实检查点使用相邻组提示的次数。两个字段�
 
 从仓库根运行 `python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio`。
 test_authplay 仅合成边界输入，不操作串口或调试器，不修改固件。
+
+### TAILPLAY 的轮尾消费
+
+沿用上述只读命令和七个参数。试验名为
+`control-relay-tailplay-g{305,301}-20261229-r1`，源码为
+`2dee49d2dcf676e0be2077bdc22c24423bcfc51c`。按提交号、实际生产文件摘要、
+目录、节点、报文顺序和流代次核对。每段 TAIL_PLAY 在 AUTH_PLAY 前，
+输出见 `ingress.tail_play.streams`。checked 仅计存在匹配队头且已到播放
+时刻后的尝试，consumed 不含补零，open 额外要求回调后接收开放且队头
+身份不变。与 AUTH 和 PUBLIC 前的提前消费之和不得超过有效消费总数。
+队头未借出。不能用该计数推算免于迟到的帧数。重放及单元测试均不操作设备。

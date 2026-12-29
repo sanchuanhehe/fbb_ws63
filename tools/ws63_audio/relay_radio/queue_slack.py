@@ -87,22 +87,65 @@ AUTHPLAY = {**ADVANCE,
     'platform/ws63_service_channel.c': '79dcfe3ac7d128a30764ff15c19572fba47b3b3ac472bc0e9194f5390a5663f8',
     'platform/ws63_service_channel.h': '6526959ce9a5e5f306dd7eb393e144091601c735e5668bebc3e69c4d5e636f05',
 }
-SPLIT_PINS = {'balance':BALANCE,'advance':ADVANCE,'authplay':AUTHPLAY}
-TIMED_PRODUCERS.update({tuple(pins[p] for p in PUBLISHERS):pins['platform/ws63_service_timing.c']
-                        for pins in SPLIT_PINS.values()})
+
+# D2d emits an additional TAIL_PLAY record, never folded into AUTH_PLAY.
+TAILPLAY_COMMIT = '2dee49d2dcf676e0be2077bdc22c24423bcfc51c'
+TAILPLAY = {**AUTHPLAY,
+    'app/audio_control.c': '3395de3ef8643fd85100745f2bd6708af95732a8ceacf6eade10dc8831d209f0',
+    'app/audio_service_session.c': 'ba68d562ccb20c0ce300c416590607a821a44cda481ab5b8f9004b28c25781da',
+    'app/audio_service_session.h': '4c1276d84755c80a6c6f3be8cc2dfd0b788bfe13dcdfec0fc326cdac52850559',
+    'platform/ws63_native_work.c': 'a2ae3058f156300e88d8ca91e0ffb8b60e82f05b72a3e1656ff344095215bdfa',
+    'platform/ws63_native_work.h': '9193d0581374f1ced6a2d45848e1a617fb0d36ed3b5b65248f1c7e08ddbfa0ab',
+    'platform/ws63_service_channel.c': '7ecdbb3e8c8629170fcb183d906619ec94d9ff81f1647353be5038b6a1feec4c',
+    'platform/ws63_service_channel.h': '3778b76db4d76a427b1a7bdd45140189f93cf073fbe9e957d685eddc3f6d7e9f',
+}
+
+# Fixed source commit, UTC day, UART layout and complete producer pins.
+def strict_arms():
+    return {'advance':(ADVANCE_COMMIT,'20261229','advance',ADVANCE),
+            'authplay':(AUTHPLAY_COMMIT,'20261229','authplay',AUTHPLAY),
+            'tailplay':(TAILPLAY_COMMIT,'20261229','tailplay',TAILPLAY)}
+
+
+SPLIT_PINS = {'balance':BALANCE,**{name:v[3] for name,v in strict_arms().items()}}
+# Keep the old source-only lookup stable. A new arm can change timing.c
+# without changing ANY of the three publishers.
+TIMED_PRODUCERS[tuple(BALANCE[p] for p in PUBLISHERS)] = BALANCE['platform/ws63_service_timing.c']
+
+
+def arm_for_commit(commit):
+    arms = strict_arms()
+    found = [name for name,row in arms.items() if row[0] == commit]
+    if not found:
+        return None
+    name = found[0]
+    _,day,layout,pins = arms[name]
+    expected = {'advance':'advance','tailplay':'tailplay'}.get(name,'authplay')
+    required = {'advance':ADVANCE,'authplay':AUTHPLAY,'tailplay':TAILPLAY}[expected]
+    check(len(found) == 1 and name not in ('turn','duplex','balance')
+          and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name)
+          and re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9]{8}',day)
+          and layout == expected and required.keys() <= pins.keys()
+          and all(re.fullmatch('[0-9a-f]{64}',h) for h in pins.values())
+          and SPLIT_PINS.get(name) == pins and sum(v[3] == pins for v in arms.values()) == 1,
+          'unbound or ambiguous '+name.upper())
+    return name
 
 
 def split_family(build):
-    channel = build['files'].get('source/'+PUBLISHERS[0],{}).get('sha256')
+    channel = build.get('files',{}).get('source/'+PUBLISHERS[0],{}).get('sha256')
     check(channel, 'missing channel identity')
-    for family,commit in (('advance',ADVANCE_COMMIT),('authplay',AUTHPLAY_COMMIT)):
-        pins = SPLIT_PINS[family]
-        if channel == pins[PUBLISHERS[0]]:
-            check(re.fullmatch('[0-9a-f]{40}',commit) and
-                  build.get('repository',{}).get('base_commit') == commit and
-                  all(re.fullmatch('[0-9a-f]{64}',h) for h in pins.values()), 'unbound '+family.upper())
-            return family
-    return 'balance' if balance(build) else None
+    family = arm_for_commit(build.get('repository',{}).get('base_commit'))
+    if not family:
+        for name,(_,_,_,pins) in strict_arms().items():
+            check(channel != pins[PUBLISHERS[0]], 'unbound '+name.upper())
+        if not balance(build):
+            return None
+        family = 'balance'
+    check(build.get('pcm_source_slack_version') == 3 and
+          all(build['files'].get('source/'+k,{}).get('sha256') == h for k,h in SPLIT_PINS[family].items()),
+          'mixed '+family.upper()+' manifest')
+    return family
 
 
 def balance(build):
@@ -111,8 +154,13 @@ def balance(build):
 
 def timing_digest(build, source):
     """Only v3 has the early scratch reservation and the two-slot cold report."""
+    family = split_family(build) if 'files' in build or 'repository' in build else None
     if build['pcm_source_slack_version'] == 3:
         producer = tuple(sha256(source(name)).hexdigest() for name in PUBLISHERS)
+        if family:
+            pins = SPLIT_PINS[family]
+            check(producer == tuple(pins[k] for k in PUBLISHERS), 'mixed publisher tuple')
+            return pins['platform/ws63_service_timing.c']
         if producer in TIMED_PRODUCERS:
             return TIMED_PRODUCERS[producer]
         check(producer in PRODUCERS, 'unreviewed producer')

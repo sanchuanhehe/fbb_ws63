@@ -181,12 +181,14 @@ def local(raw,b,build):
 
 def supplement(name,seal,g,pin_g,pin_t,board_seal,*,source='928d2c879a2477ad0777efd71358471ee72b0295'):
     need(re.fullmatch('[0-9a-f]{40}',source),'full source commit required')
-    profile=re.fullmatch(r'control-relay-(turn|duplex|balance|advance|authplay)-g(301|305)-([0-9]{8})-r1',name)
+    kinds='|'.join(map(re.escape,pair.queue_slack.SPLIT_PINS))
+    profile=re.fullmatch(r'control-relay-(turn|duplex|'+kinds+r')-g(301|305)-([0-9]{8})-r1',name)
     need(profile and g[-3:]==profile[2], 'wrong role or trace')
     family=profile[1]
-    if family in ('advance','authplay'):
-        commit=pair.queue_slack.ADVANCE_COMMIT if family=='advance' else pair.queue_slack.AUTHPLAY_COMMIT
-        need(profile[3]=='20261229' and source==commit, 'wrong '+family.upper()+' identity')
+    arms=pair.queue_slack.strict_arms()
+    selected=pair.queue_slack.arm_for_commit(source)
+    if family in arms or selected:
+        need(family==selected and profile[3]==arms[family][1], 'wrong '+family.upper()+' identity')
     base=name[8:-3]
     need(g in SERIAL and name=='control-'+base+'-r1','wrong TURN campaign')
     read=sealed(pair.A/name,seal);board=sealed(pair.A/base,board_seal)

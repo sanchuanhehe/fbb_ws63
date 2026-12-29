@@ -4787,3 +4787,48 @@ relay-authplay-g{305,301}-20261229 与相应 control- 前缀和 -r1 后缀，
 |G301 维护|181771ee35f79fd3d863abdfb6233300a4af3b5d236f4b32ccf810c3183bbe8c|
 |G301 采集|8f9f196b8ec5c774621ab9a4f7a8248fddb8b8cfcdb2fe45aa729497ea32ff20|
 |relay-authplay-20261229|2f4e78a5e2bd464b27b54b0d3d0e480006038d53b1ff240d087e107fdaad43aa|
+
+### TAILPLAY D2d，2026-12-29，双向调度对照
+
+源码 2dee49d2dcf676e0be2077bdc22c24423bcfc51c。相对 AUTHPLAY 仅检验普通 Host 尾部
+在原重设定时器前服务已经到期的有效消费能否减少真实 FIFO 的跨轮准入迟到。
+优先 TX 已执行、早先尝试消费、无头、已持有周期段、无有效帧、未到期、
+控制或代次冲突都不在这里消费。回调可以请求 STOP。重查接收准入及原队头，
+使用原有定时器、同一个 edge2 和实际准入路径。任何时刻不从 IRQ 调应用。
+TAIL_PLAY 单列，不能将到期消费计为已挽回的 RX。第一关看 G305、G301 的
+准入迟到和跨轮等待，最终以两方向正式交付、消费、源格、过期和退场评估。
+
+G305／T301 后 G301／T305，各一次，零重试。保持 FT2、Polar、4 MHz、
+MCS、导频、时隙、BN 及原重传、双向加密 MIC 和正常鉴权。320 B/10 ms、
+60 ms 缓存、r1、2 ms、3750 µs 判定、两份 credit 均不变。每方向两段
+各名义 300 格，实际跨度、生成、跳格需从板端重新核对。观察 60 s。
+保留 TURN、ADVANCE、AUTHPLAY 的过期、补零、RX 晚、回调、消费、取消及资源判据。
+不得借减少源格、转移丢弃或改变严格读者来判改善。若身份、备份、恢复、
+实装回读或安全退场有疑点立即停止，质量 FAIL 单独留存，不加跑次。
+无 309、方格或 RF 设备操作。
+
+主机包 relay-tailplay-host-20261229，Clang ASan/UBSan 2157/2157，
+覆盖实际原生 FIFO、周期槽、正式接收、播放、回调 STOP 与两种角色。
+Controller、时钟、安全状态及退休为夹具。relay_radio 61 项通过，
+AUTHPLAY 两轮 turn_counts 含原拒绝的输出逐字节一致。清单
+5c3ce515e6e66422512264987f58f8ef942b7de7424bd565a63902afd0ea98cb。
+
+SDK 包 relay-tailplay-sdk-20261229，沿用同一 86 项 argv 模板，
+check_candidate.py 对照 542 份源码及 1001 份工具。selected.py 核对最终
+两端 ELF 的三处接收、两处 TURN、两处连接复核和新增轮尾消费的实际调用。
+可写输入段增加 24 B 至 178876 B，Host 控制入口 416 B，轮尾消费和 RX
+选定入口和各 624 B，TURN、AUTH 消费分别为 848 B、880 B。最长选定
+路径 2992 B。尾跳入口和为保守计入，未给出含全部间接调用和中断的上界。
+清单 2dd6dc2d50a0de60213ad9ae06e97888bd06ec6bb978b6a12c6045e4c4b05195。
+
+* build-host-relay-tailplay-node1-20261229。G 签名 1805184 B
+  7c8f41529a73ff25fe85c735284329ac3b6888574a37226401b05fff14bf539a。
+  FF 补齐 82d9aaad91cc2bc852b229a15d631188380cc6ae7fcbe1b2e8e630525ecddd4f。
+* build-host-relay-tailplay-node2-20261229。T 签名 1805376 B
+  336a02d0a9a5a073baaa5638bba7639767e0488e9fbf2157acc3f90e66f17712。
+  FF 补齐 76209bbba25e47ce5ab01c05d1452db1b0be7ee693dd4c9897a046157bcef6b1。
+* 两端均 [0x230000,0x3e9000)，无新增扇区。按板复核旧区、恢复件及
+  写后全区逐字节读回。见 relay-tailplay-20261229 的 pins、install-profile、
+  install-plan。首轮 G305 计划
+  e5a3eb6c1a557e3da78f569c26cb370668427526a150bdc81ad550e8cb3fc424。
+  退场合格才换向，以上一轮实际读回及退场为准，不在两轮间修改工作树。

@@ -34,6 +34,34 @@ class Tests(unittest.TestCase):
         x,y,z=old.data.split(tag)
         cls.raw=x+A+tag+y+B+tag+z
 
+    def test_tail_play(self):
+        m = deepcopy(self.manifest)
+        m['repository']['base_commit'] = q.TAILPLAY_COMMIT
+        for k,h in q.TAILPLAY.items():
+            m['files']['source/'+k] = {'sha256':h}
+        x = A.replace(b'AUTH_PLAY',b'TAIL_PLAY')
+        y = B.replace(b'AUTH_PLAY',b'TAIL_PLAY')
+        raw = self.raw.replace(A,x+A).replace(B,y+B)
+        out = rx.audit(raw,self.board,m)
+        trace = out.pop('tail_play')
+        self.assertEqual(out,rx.audit(self.raw,self.board,self.manifest))
+        self.assertEqual(trace['streams'][0]['consumed'],54)
+        self.assertFalse(trace['full_acceptance'])
+        for wrong in (self.raw,raw.replace(x,x+x),raw.replace(x+A,A+x),raw.replace(x,y),
+                      raw.replace(x,x.replace(b'irq=0',b'irq=1')),
+                      raw.replace(x,x.replace(b'open=53',b'open=55')),
+                      raw.replace(x,x.replace(b'checked=77',b'checked=53')),
+                      raw.replace(x,x.replace(b'77 consumed=54',b'149 consumed=149'))):
+            with self.assertRaises(ValueError):
+                rx.audit(wrong,self.board,m)
+        with self.assertRaises(ValueError):
+            rx.audit(raw,self.board,self.manifest)
+        for file in ('platform/ws63_native_work.c','platform/ws63_service_channel.h','app/audio_control.c'):
+            bad = deepcopy(m)
+            bad['files']['source/'+file]['sha256'] = '1'*64
+            with self.assertRaises(ValueError):
+                rx.audit(raw,self.board,bad)
+
     def test_separate_domains(self):
         out=rx.audit(self.raw,self.board,self.manifest)
         auth=out.pop('auth_play')
@@ -83,6 +111,47 @@ class Tests(unittest.TestCase):
         with patch.object(tc,'sealed',side_effect=ValueError('seal')):
             with self.assertRaisesRegex(ValueError,'seal'):
                 tc.supplement('control-relay-authplay-g301-20261229-r1','','23121301','','','',source='e'*40)
+
+    def test_same_uart_and_publishers(self):
+        # Same channel and all three publisher hashes. The post-auth fixture
+        # retained above is synthetic, not another trial or new arm.
+        name='authplay-test'
+        commit='f'*40
+        timer='platform/ws63_service_timing.c'
+        def source(k):return ('authplay/'+k).encode()
+        old=rx.audit(self.raw,self.board,self.manifest)
+        for changed in ('core/audio_core.c',timer):
+            pins={**q.AUTHPLAY,changed:sha256(b'changed').hexdigest()}
+            m=deepcopy(self.manifest)
+            m['repository']['base_commit']=commit
+            m['files']['source/'+changed]['sha256']=pins[changed]
+            arms={**q.strict_arms(),name:(commit,'20000101','authplay',pins)}
+            with patch.object(q,'strict_arms',return_value=arms),patch.dict(q.SPLIT_PINS,{name:pins}):
+                self.assertEqual(q.split_family(m),name)
+                self.assertEqual(rx.audit(self.raw,self.board,m),old)
+                self.assertEqual(q.timing_digest(m,source),pins[timer])
+                self.assertEqual(q.timing_digest(self.manifest,source),q.AUTHPLAY[timer])
+                with self.assertRaises(ValueError):q.timing_digest(m,lambda k:b'wrong')
+                for bad in (dict(m,repository=self.manifest['repository']),
+                            dict(m,repository={'base_commit':'0'*40}),
+                            dict(m,files=self.manifest['files']),dict(m,pcm_source_slack_version=2)):
+                    with self.assertRaises(ValueError):q.split_family(bad)
+                with self.assertRaises(ValueError):rx.audit(d2b.Tests.data,self.board,m)
+                with patch.object(tc,'sealed',side_effect=ValueError('seal')):
+                    def read(label,day):
+                        tc.supplement(f'control-relay-{label}-g305-{day}-r1','','23121305','','','',source=commit)
+                    with self.assertRaisesRegex(ValueError,'seal'):read(name,'20000101')
+                    for label in ('authplay','advance','balance','duplex','turn',name):
+                        with self.assertRaisesRegex(ValueError,'identity'):read(label,'20261229')
+
+    def test_reject_ambiguous_or_partial_registration(self):
+        pins={**q.AUTHPLAY,'core/audio_core.c':'1'*64}
+        partial={k:v for k,v in pins.items() if k!='app/audio_pcm_endpoint.h'}
+        for commit,layout,current in ((q.AUTHPLAY_COMMIT,'authplay',pins),('f'*40,'advance',pins),
+                                      ('f'*40,'authplay',partial),('f'*40,'authplay',q.AUTHPLAY)):
+            arms={**q.strict_arms(),'test':(commit,'20000101',layout,current)}
+            with patch.object(q,'strict_arms',return_value=arms),patch.dict(q.SPLIT_PINS,test=current):
+                with self.assertRaises(ValueError):q.arm_for_commit(commit)
 
 
 if __name__=='__main__':unittest.main()
