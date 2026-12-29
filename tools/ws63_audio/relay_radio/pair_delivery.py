@@ -59,11 +59,36 @@ def source_contract(path, m):
         need(sha256(raw).hexdigest() == digest, 'unreviewed clock, cutoff or consumption code')
 
 
-def load(name, seal, g, builds_sha):
+MEMORY_LINE = b'APP|[SYS INFO] mem: used:65592, free:107820; log: drop/all[0/0], at_recv 0.\r\n'
+
+
+def held_prefix(meta, raw):
+    """Supplemental only. The same campaign_boot_epoch checks still apply."""
+    events = meta['reset_events']
+    need(meta['reset_boundary_version'] == 1 and len(events) == 2 and
+         {x['serial'] for x in events} == set(SERIAL) and events[0]['finished_s'] <= events[1]['started_s'] and
+         events[0]['uart_before'] == dict.fromkeys(SERIAL,0), 'reset sequence')
+    for e in events:
+        s = e['serial']
+        b = meta['reset_boundaries'][s]
+        data = raw[s+'.uart.bin']
+        n = meta['reset_offsets'][s]
+        need(type(n) is int and 0 <= n < len(data) and n == b['offset'] == e['uart_before'][s] and
+             data[:n] in (b'',MEMORY_LINE) and data[n:].startswith(b'boot.\r\n') and
+             data.count(b'boot.\r\n') == data.count(b'[AUDIOPCM] BOOT') == data.count(b'[AUDIOCTRL] BOOT') == 1,
+             'unexpected pre-reset bytes or extra boot')
+        for k in SERIAL:
+            need(0 <= e['uart_before'][k] <= b['uart_offsets'][k] <= e['uart_after'][k] <= len(raw[k+'.uart.bin'])
+                 and events[0]['uart_after'][k] <= events[1]['uart_before'][k], 'reset UART offsets')
+
+
+def load(name, seal, g, builds_sha, *, memory_prefix=False):
     need(name == Path(name).name and name.startswith('control-') and g in SERIAL, 'campaign identity')
     root = A/name
     lines = pinned(root/'SHA256SUMS', seal).decode().splitlines()
     files = ('campaign.json', 'control-result.json', *(s+'.uart.bin' for s in SERIAL))
+    if memory_prefix:
+        files += tuple(s+'.reset.log' for s in SERIAL)
     raw, pins = {}, {}
     for file in files:
         matches = [a for a, sep, b in (line.partition('  ') for line in lines) if sep and b in (file, './'+file)]
@@ -72,7 +97,10 @@ def load(name, seal, g, builds_sha):
         raw[file] = pinned(root/file, matches[0])
     if name == DUE:
         need(tuple(pins.values()) == PINS[DUE], 'DUE reader pin mismatch')
-    expected = json.loads(raw['campaign.json'], object_pairs_hook=ledger.unique_object)['expected_boards']
+    meta = json.loads(raw['campaign.json'], object_pairs_hook=ledger.unique_object)
+    if memory_prefix:
+        held_prefix(meta,raw)
+    expected = meta['expected_boards']
     need(set(expected) == set(SERIAL), 'require the two fixed participants')
     builds = {}
     for node, s in enumerate((g, next(peer for peer in SERIAL if peer != g)), 1):
@@ -102,7 +130,7 @@ def load(name, seal, g, builds_sha):
         logs[s], sel = ledger.campaign_boot_epoch(root/(s+'.uart.bin'), root/'campaign.json', b['node']-1)
         uart = raw[s+'.uart.bin']
         need(sel == b['selection'] and sel['uart_sha256'] == pins[s+'.uart.bin'] and
-             sel['campaign_sha256'] == pins['campaign.json'] and sel['reset_offset'] == 0 and
+             sel['campaign_sha256'] == pins['campaign.json'] and (sel['reset_offset'] == 0 or memory_prefix is True) and
              not sel['has_failure_or_exception'] and logs[s] == uart[sel['pcm_epoch_offset']:] and
              uart.count(b'[AUDIOPCM] BOOT ') == uart.count(b'[AUDIOCTRL] BOOT ') == 1,
              'not the pinned single boot')
@@ -235,6 +263,12 @@ def admission_irqs(data, b, build, rx):
 
 def board_summary(data, b, build, policy):
     local = ledger.read_board(data, b)
+    local.update(timing_counts(data,b,build,policy,local['stops'][0]['parent'],local['outcomes']['unconfirmed']))
+    return local
+
+
+def timing_counts(data, b, build, policy, parent, unconfirmed):
+    local = {}
     f, t = b['formal'], b['timing']
     expiry = dist.tx_expiry_observation(f, t)
     cutoff = dist.tx_cutoff_observation(data, build, f, t, expiry)
@@ -246,9 +280,9 @@ def board_summary(data, b, build, policy):
     need(credit['pass'] and irq['selected'] and all(x['observation_pass'] for x in
          (expiry, cutoff, irq, f['source_distribution'])), 'incomplete lifetime or first-late evidence')
     native, = credit['ledgers']
-    need(native['generation'] == local['stops'][0]['parent'] and
+    need(native['generation'] == parent and
          native['submitted'] == native['programmed'] == native['returned'] ==
-         native['collected'] == local['outcomes']['unconfirmed'], 'incomplete retirement')
+         native['collected'] == unconfirmed, 'incomplete retirement')
     queue = queue_slack.audit(data, build, f, t, native)
     if queue is not None:
         local['queue_slack'] = queue

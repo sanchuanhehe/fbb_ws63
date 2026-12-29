@@ -41,3 +41,13 @@ python3 -IB "$d/pair_delivery.py" --reference idle --candidate "$closed_name" "$
 后一句使用 control- 目录基名、该轮 SHA256SUMS 文件摘要、G 物理序列号、node1 与 node2 各自构建 manifest.json 摘要。按方向和 START 比较，同板与换向要分开说明。拒绝缺失的终态、错误代次和无法核对的统计。输出 full_acceptance 固定为 false，首包失配保持原判。
 
 预约 v3 另取两行 QUEUE_SLACK，按 slot 与代次核对受理和收集，给出 250、500、1000、2000 µs 五档及极值。第二代另核实留存前四票的原生接受上界和收集截止，其他票没有逐票身份。v2 只有第二代抽样，不反推全程余量。此量不代表 TXPD 发射或跨机延迟。
+
+### 保留严格拒绝后的分项计数
+
+当完整 UART 在记录的复位边界前多出一条已核对的空闲内存行，或第一代周期装配有取消时，可额外运行下列只读复算。依赖同目录的 Python 3.10+ 工具、封存的双板记录和对应构建。控制结果和 UART 取完整文件校验。命令不访问设备，不写入原目录。
+
+```sh
+python3 -IB tools/ws63_audio/relay_radio/pair_counts.py --candidate "$trial" "$seal" "$g" "$node1_manifest_sha" "$node2_manifest_sha"
+```
+
+输入与上节候选五项相同。输出为 JSON，保留原判据、严格读者的拒绝和独立的分代计数。非零前缀必须满足 `held_prefix` 的字节和复位次序约束。派发前取消必须与两次暂停、周期层和整轮保管记录同时相符。未确认的差额不填入空口损失。即使计数完整也不产生通过结论。
