@@ -79,6 +79,27 @@ static void initial_limits(void)
     assert(audio_iob_collect_at(&wire,1,&low,7,13000,&l,3,1000,&v)==AUDIO_OK &&
         !v.opening.earliest_us && v.opening.latest_us==131);
 }
+static void next_receipt_edges(void)
+{
+    /* Cover both cutoff sources, both directions, the 39-bit upper limit
+     * and a receipt crossing the uncertain edge by just one microsecond. */
+    const uint64_t current=(UINT64_C(1)<<39)-4u,origin=current-5u,now=1030000;
+    for(unsigned first=0;first<2;first++)for(unsigned long_ref=0;long_ref<2;long_ref++) {
+        audio_iob_wire w=wire;w.reference_delay_us=long_ref?16001u:6500u;
+        audio_iob_collect_window expected,v,saved;
+        assert(audio_iob_collect_at_origin(&w,first,origin,&sample,7,now,&limits,current+1,1000,&expected)==AUDIO_OK);
+        audio_iob_sdu_receipt r={expected.after_us+1,expected.next_opening.earliest_us};
+        RESET_COUNTS();
+        assert(audio_iob_collect_assign_received_origin(&w,first,origin,&sample,7,now,&limits,current,1000,&r,&v)==AUDIO_OK);
+        CHECK_COUNTS(1,1);same_window(&v,&expected);
+        memcpy(&saved,&v,sizeof(v));++r.after_us;
+        assert(audio_iob_collect_assign_received_origin(&w,first,origin,&sample,7,now,&limits,current,1000,&r,&v)==AUDIO_E_BUSY);
+        assert(!memcmp(&v,&saved,sizeof(v)));
+        r.before_us=r.after_us=expected.next_opening.latest_us+10001u;
+        assert(audio_iob_collect_assign_received_origin(&w,first,origin,&sample,7,now,&limits,current,1000,&r,&v)==AUDIO_E_STALE);
+        assert(!memcmp(&v,&saved,sizeof(v)));
+    }
+}
 static void nominal_limits(void)
 {
     /* Group 6 at +24000 and its next opening at +28000. Verify both
@@ -191,7 +212,7 @@ int main(void)
         assert((edge.after_us>v.through_us)==(i==2));
     }
     /* Actual 30-bit radio wrap is not task time or a native counter wrap. */
-    initial_limits();nominal_limits();
+    initial_limits();nominal_limits();next_receipt_edges();
     nominal(&wire,&sample,0);
     successors(&wire,&sample,0);
     wire.instant=AUDIO_RADIO_MASK-399u;sample.remote.coarse=sample.local_tick=sample.reference.remote_tick=sample.reference.local_tick=AUDIO_RADIO_MASK-111u;

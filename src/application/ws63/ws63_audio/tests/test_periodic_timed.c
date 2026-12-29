@@ -128,9 +128,20 @@ static void capacity_generation_and_wrap(void)
 {
     open_rx(320,327,7);
     for(unsigned i=0;i<AUDIO_RX_SLOTS;i++)push(i,pcm,320,1000+i,2000,AUDIO_OK);
+    uint64_t next=0;
+    assert(audio_periodic_next_delivery(&rx,&next)==AUDIO_OK && next==1000);
     push(12,pcm,320,1000,2000,AUDIO_E_QUEUE_FULL);
     assert(rx.stats.used==12 && rx.stats.high_water==12 && !calls);
     assert(audio_periodic_stop(&rx)==AUDIO_OK && rx.stats.cancelled==12);
+    open_rx(320,327,7);
+    push(0,pcm,320,100,200,AUDIO_OK);push(1,pcm,320,150,200,AUDIO_OK);
+    clock_us=100;assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && calls==1);
+    assert(!rx.slots[0].active && rx.stats.used==1);
+    assert(audio_periodic_next_delivery(&rx,&next)==AUDIO_OK && next==150);
+    clock_us=150;assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && calls==2);
+    assert(audio_periodic_next_delivery(&rx,&next)==AUDIO_E_BUSY && next==150);
+    clock_us=149;assert(audio_periodic_poll_timed(&rx)==AUDIO_E_DATA);
+    assert(rx.timing.clock_backwards==1 && audio_periodic_stop(&rx)==AUDIO_OK);
     open_rx(320,327,7);
     for(unsigned i=0;i<AUDIO_RX_SLOTS;i++)push(i,pcm,320,100,200,AUDIO_OK);
     unsigned reads=clock_reads;clock_us=100;

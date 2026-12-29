@@ -153,12 +153,15 @@ audio_result audio_pcm_measure_layout(const audio_pcm_format *f,audio_pcm_layout
     if(!f->sample_rate_hz || !f->interval_us || f->signed_samples!=1 || f->little_endian!=1 ||
        (f->bits!=16 && f->bits!=24 && f->bits!=32) || (f->channels!=1 && f->channels!=2))
         return AUDIO_E_UNSUPPORTED;
-    uint64_t numerator=(uint64_t)f->sample_rate_hz*f->interval_us;
-    if(numerator%1000000u)return AUDIO_E_UNSUPPORTED;
-    uint64_t samples=numerator/1000000u,bytes=samples*f->channels*(f->bits/8u);
-    if(!samples || samples>UINT32_MAX || bytes>UINT16_MAX || bytes!=f->sdu_bytes)
+    /* A valid frame has an exact integral number of interleaved samples.
+     * Start with the 16-bit frame size so RV32 needs no wide division.
+     * Verify both products, including the full source timebase. */
+    uint32_t width=(uint32_t)f->channels*(f->bits/8u);
+    uint32_t samples=f->sdu_bytes/width;
+    if(!samples || samples*width!=f->sdu_bytes ||
+       (uint64_t)samples*1000000u!=(uint64_t)f->sample_rate_hz*f->interval_us)
         return AUDIO_E_UNSUPPORTED;
-    audio_pcm_layout p={(uint32_t)samples,(uint16_t)bytes,(uint8_t)(f->bits/8u),f->channels};
+    audio_pcm_layout p={samples,f->sdu_bytes,(uint8_t)(f->bits/8u),f->channels};
     *out=p;return AUDIO_OK;
 }
 
@@ -181,12 +184,17 @@ static uint32_t sample_word(audio_pcm_pattern pattern,uint32_t seed,uint64_t sam
     return x;
 }
 
+/* A measured layout is mono or stereo. For stereo the last scalar
+ * index is 2*sample+1, with the same sample limit as 2*sample. */
+static inline uint64_t last_channel_sample(uint8_t channels)
+{ return channels==1?UINT64_MAX:UINT64_MAX/2u; }
+
 static audio_result frame_layout(const audio_pcm_format *f,audio_pcm_pattern pattern,
     uint64_t first,audio_pcm_layout *layout)
 {
     if(pattern<AUDIO_PCM_ZERO || pattern>AUDIO_PCM_SINE)return AUDIO_E_ARGUMENT;
     audio_result r=audio_pcm_measure_layout(f,layout);if(r!=AUDIO_OK)return r;
-    uint64_t maximum=(UINT64_MAX-(layout->channels-1u))/layout->channels;
+    uint64_t maximum=last_channel_sample(layout->channels);
     if(first>maximum || layout->samples_per_channel-1u>maximum-first)return AUDIO_E_ARGUMENT;
     return AUDIO_OK;
 }
@@ -326,7 +334,7 @@ audio_result audio_pcm_ramp_identify(const audio_pcm_format *f,uint64_t base,
 {
     if(!pcm || !out)return AUDIO_E_ARGUMENT;
     ramp_geometry p;audio_result r=ramp_layout(f,&p);if(r!=AUDIO_OK)return r;
-    if(length!=p.layout.frame_bytes || base>UINT64_MAX/p.layout.channels)return AUDIO_E_ARGUMENT;
+    if(length!=p.layout.frame_bytes || base>last_channel_sample(p.layout.channels))return AUDIO_E_ARGUMENT;
     uint32_t first=0;
     for(unsigned b=0;b<p.layout.sample_bytes;b++)first|=(uint32_t)pcm[b]<<(8u*b);
     uint32_t delta=(first-(uint32_t)(base*p.layout.channels))&p.sample_mask;

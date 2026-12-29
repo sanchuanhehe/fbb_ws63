@@ -260,7 +260,11 @@ static audio_result push_ready(audio_periodic_rx *r,uint64_t group,
         else if(r->completed&(UINT64_C(1)<<age)){++r->stats.duplicates;result=AUDIO_E_STALE;}
     }
     audio_periodic_slot *slot=NULL;
-    if(result==AUDIO_OK)for(unsigned n=0;n<AUDIO_RX_SLOTS;n++) {
+    /* The serialized assembler owns both active and used. An empty
+     * assembler has no duplicate in flight. Keep the replay check above
+     * and the real post-copy admission and clock checks below. */
+    if(result==AUDIO_OK && !r->stats.used)slot=&r->slots[0];
+    else if(result==AUDIO_OK)for(unsigned n=0;n<AUDIO_RX_SLOTS;n++) {
         if(r->slots[n].active && r->slots[n].group==group) {
             audio_periodic_slot *held=&r->slots[n];uint64_t observed=0;
             if(held->projection.kind!=AUDIO_DELIVERY_CONDITIONAL_PROJECTION ||
@@ -500,6 +504,11 @@ audio_result audio_periodic_next_delivery(const audio_periodic_rx *r,uint64_t *o
     if(!r || !out)return AUDIO_E_ARGUMENT;
     if(r->busy)return AUDIO_E_CONTEXT;
     if(!r->initialized || !r->timed)return AUDIO_E_STATE;
+    if(!r->stats.used)return AUDIO_E_BUSY;
+    if(r->stats.used==1 && r->slots[0].active) {
+        *out=r->slots[0].delivery;
+        return AUDIO_OK;
+    }
     uint64_t first=UINT64_MAX;int found=0;
     for(unsigned n=0;n<AUDIO_RX_SLOTS;n++)if(r->slots[n].active && (!found || r->slots[n].delivery<first)) {
         first=r->slots[n].delivery;found=1;
@@ -515,6 +524,8 @@ audio_result audio_periodic_poll_timed(audio_periodic_rx *r)
     r->busy=1;audio_result result=AUDIO_OK;
     for(unsigned dispatch=0;dispatch<AUDIO_RX_SLOTS;dispatch++) {
         uint64_t now=0;result=observe(r,&now);if(result!=AUDIO_OK)break;
+        /* Even an empty poll must observe monotonicity. */
+        if(!r->stats.used)break;
         audio_periodic_slot *slot=NULL;
         for(unsigned n=0;n<AUDIO_RX_SLOTS;n++)if(r->slots[n].active && r->slots[n].delivery<=now &&
             (!slot || r->slots[n].delivery<slot->delivery ||

@@ -15,14 +15,17 @@ static audio_radio_instant shift(audio_radio_instant t,int32_t us)
  * in this single synchronous search. Under the offset-only model one group
  * shifts both bounds by its period, with the same fine phase and margin.
  * The previous delta was in [-distance,distance]. For a positive increment
- * only the upper limit and latest endpoint can overflow. */
+ * only the upper limit and latest endpoint can overflow. Validated
+ * distance <= 1000000 and period <= 0xfffff keep the sum in int32_t. */
 static inline int can_advance(const audio_radio_task_window *v,uint32_t period,uint32_t distance)
 {
-    return v->delta_us+(int64_t)period<=distance && v->latest_us<=UINT64_MAX-period;
+    return (int32_t)v->delta_us+(int32_t)period<=(int32_t)distance && v->latest_us<=UINT64_MAX-period;
 }
-static inline void advance_window(audio_radio_task_window *v,uint32_t period)
+static inline void advance_window(audio_radio_task_window *out,const audio_radio_task_window *v,uint32_t period)
 {
-    v->delta_us+=period;v->earliest_us+=period;v->latest_us+=period;
+    out->delta_us=(int32_t)v->delta_us+(int32_t)period;
+    out->earliest_us=v->earliest_us+period;out->latest_us=v->latest_us+period;
+    out->model_margin_us=v->model_margin_us;
 }
 /* A validated nominal group has a signed delta bounded by 1 s. Its
  * 24-bit reference and 20-bit period cannot reach a half radio wrap.
@@ -64,8 +67,8 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result audio_
        can_advance(&out->group,period,limits->max_distance_us) &&
        can_advance(&out->next_opening,period,limits->max_distance_us)) {
         out->opening=*prior_opening;
-        advance_window(&out->group,period);
-        advance_window(&out->next_opening,period);
+        advance_window(&out->group,&out->group,period);
+        advance_window(&out->next_opening,&out->next_opening,period);
     } else {
         /* Each fresh axis needs its own validated group. Any unproven
          * translation uses the original projections in rejection order. */
@@ -155,7 +158,26 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result audio_iob_collect_assign_receive
         r=audio_iob_collect_project_origin(w,first,origin,s,generation,now,l,current+i,setup,
             i?&v.next_opening:NULL,&v);
         if(r!=AUDIO_OK)return r;
-        r=receipt_candidate(receipt,&v);if(r==AUDIO_E_STALE)continue;
+        r=receipt_candidate(receipt,&v);
+        if(r==AUDIO_E_STALE) {
+            /* STALE already proves before > next.latest. Under the
+             * nominal model, one period preserves the complete window,
+             * including min(group.earliest - setup, next.earliest).
+             * Prove the other receipt edge and both full projections
+             * before writing. Otherwise walk the original next candidate. */
+            if(i==2 || l->rate_error_ppm)continue;
+            uint32_t p=first?w->first_period_us:w->second_period_us;
+            if(!can_advance(&v.group,p,l->max_distance_us) ||
+               !can_advance(&v.next_opening,p,l->max_distance_us) ||
+               receipt->after_us>v.next_opening.earliest_us+p)continue;
+            out->counter=v.counter+1u;
+            out->group_start=(audio_radio_instant){(v.group_start.coarse+w->group_interval)&AUDIO_RADIO_MASK,0};
+            out->after_us=v.next_opening.latest_us;out->through_us=v.through_us+p;
+            advance_window(&out->opening,&v.next_opening,0);
+            advance_window(&out->group,&v.group,p);
+            advance_window(&out->next_opening,&v.next_opening,p);
+            return AUDIO_OK;
+        }
         if(r!=AUDIO_OK)return r;
         *out=v;return AUDIO_OK;
     }
@@ -226,16 +248,16 @@ audio_result audio_iob_collect_pair_at(const audio_iob_pair_collect_request *r,a
     *out=v;return AUDIO_OK;
 }
 
-static int shifted_point(uint64_t base,int64_t delta,uint64_t *out)
-{
-    if(delta>=0) { if((uint64_t)delta>UINT64_MAX-base)return 0;*out=base+(uint64_t)delta; }
-    else { uint64_t n=(uint64_t)(-delta);if(n>=base)return 0;*out=base-n; }
-    return 1;
-}
 static int difference_point(uint64_t a,uint64_t b,int64_t *out)
 {
-    uint64_t n=a>=b?a-b:b-a;if(n>INT64_MAX)return 0;
-    *out=a>=b?(int64_t)n:-(int64_t)n;return 1;
+    if(a>=b) {
+        if(a-b>INT64_MAX)return 0;
+        *out=(int64_t)(a-b);
+    } else {
+        if(b-a>INT64_MAX)return 0;
+        *out=-(int64_t)(b-a);
+    }
+    return 1;
 }
 audio_result audio_iob_collect_compare(const audio_iob_collect_point *a,const audio_iob_collect_point *b,
     uint32_t ticks,audio_iob_collect_deviation *out)
@@ -252,13 +274,25 @@ audio_result audio_iob_collect_compare(const audio_iob_collect_point *a,const au
     uint64_t nominal=(b->counter-a->counter)*ticks;
     uint32_t predicted=(uint32_t)((a->start.coarse+nominal)&AUDIO_RADIO_MASK);
     uint32_t raw=(b->start.coarse-predicted)&AUDIO_RADIO_MASK;
-    int64_t phase=raw;if(raw>=UINT32_C(0x20000000))phase-=(INT64_C(1)<<30);
-    if(phase<=-(int64_t)ticks || phase>=(int64_t)ticks)return AUDIO_E_UNSUPPORTED;
-    int64_t delta=((int64_t)nominal+phase)*125;
-    audio_iob_collect_deviation v={.phase_us=phase*125};
-    if(!shifted_point(a->earliest_us,delta,&v.expected_earliest_us) ||
-       !shifted_point(a->latest_us,delta,&v.expected_latest_us) ||
-       !difference_point(b->earliest_us,v.expected_latest_us,&v.lower_us) ||
+    /* The signed 30-bit phase fits int32_t. A phase of either full
+     * period is invalid; accepted phases also fit int32_t after *125. */
+    int32_t phase_us=0;
+    if(raw) {
+        const uint32_t half=(AUDIO_RADIO_MASK+1u)/2u;
+        int32_t phase=(int32_t)(raw^half)-(int32_t)half;
+        if(phase<=-(int32_t)ticks || phase>=(int32_t)ticks)return AUDIO_E_UNSUPPORTED;
+        phase_us=phase*125;
+    }
+    int64_t delta=(int64_t)(nominal*125u)+phase_us;
+    /* The validated interval is ordered. A common translation can
+     * underflow only at the low end or overflow only at the high end.
+     * As before, zero is not a valid translated timestamp. */
+    if(delta<0 ? (uint64_t)(-delta)>=a->earliest_us :
+       (uint64_t)delta>UINT64_MAX-a->latest_us)return AUDIO_E_DATA;
+    audio_iob_collect_deviation v={.phase_us=phase_us,
+        .expected_earliest_us=a->earliest_us+(uint64_t)delta,
+        .expected_latest_us=a->latest_us+(uint64_t)delta};
+    if(!difference_point(b->earliest_us,v.expected_latest_us,&v.lower_us) ||
        !difference_point(b->latest_us,v.expected_earliest_us,&v.upper_us))return AUDIO_E_DATA;
     *out=v;return AUDIO_OK;
 }

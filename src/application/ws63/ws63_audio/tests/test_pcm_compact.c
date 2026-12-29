@@ -81,6 +81,23 @@ int main(void)
     assert(audio_pcm_verify_frame(&f,AUDIO_PCM_RAMP,0,0,whole,1439,&mismatch)==AUDIO_E_ARGUMENT && mismatch==99);
     assert(audio_pcm_verify_frame(&f,AUDIO_PCM_RAMP,0,0,whole,1441,&mismatch)==AUDIO_E_ARGUMENT && mismatch==99);
     assert(audio_pcm_generate_frame(&f,AUDIO_PCM_ZERO,0,0,NULL,1440)==AUDIO_E_ARGUMENT);
+    /* A full-width product is required even when the low word matches. */
+    f=(audio_pcm_format){UINT32_C(2147983648),2,2,16,1,1,1};
+    layout=before;
+    assert(audio_pcm_measure_layout(&f,&layout)==AUDIO_E_UNSUPPORTED && !memcmp(&layout,&before,sizeof(layout)));
+    f=(audio_pcm_format){21845,1000000,UINT16_MAX,24,1,1,1};
+    assert(audio_pcm_measure_layout(&f,&layout)==AUDIO_OK && layout.samples_per_channel==21845);
+    --f.sdu_bytes;layout=before;
+    assert(audio_pcm_measure_layout(&f,&layout)==AUDIO_E_UNSUPPORTED && !memcmp(&layout,&before,sizeof(layout)));
+    f=(audio_pcm_format){1,1000000,3,16,1,1,1}; /* truncated quotient is 1 */
+    assert(audio_pcm_measure_layout(&f,&layout)==AUDIO_E_UNSUPPORTED && !memcmp(&layout,&before,sizeof(layout)));
+    for(unsigned ch=1;ch<=2;ch++) {
+        f=(audio_pcm_format){2,1000000,(uint16_t)(4u*ch),16,(uint8_t)ch,1,1};
+        uint64_t last=UINT64_MAX/ch;
+        assert(audio_pcm_generate_frame(&f,AUDIO_PCM_RAMP,0,last-1u,whole,sizeof(whole))==AUDIO_OK);
+        assert(audio_pcm_verify_frame(&f,AUDIO_PCM_RAMP,0,last-1u,whole,f.sdu_bytes,&mismatch)==AUDIO_OK);
+        assert(audio_pcm_generate_frame(&f,AUDIO_PCM_RAMP,0,last,whole,sizeof(whole))==AUDIO_E_ARGUMENT);
+    }
     assert(audio_pcm_measure_layout(NULL,&layout)==AUDIO_E_ARGUMENT);
     assert(audio_pcm_measure_layout(&f,NULL)==AUDIO_E_ARGUMENT);
     assert(audio_pcm_verify_frame(&f,AUDIO_PCM_ZERO,0,0,whole,1440,NULL)==AUDIO_E_ARGUMENT);
