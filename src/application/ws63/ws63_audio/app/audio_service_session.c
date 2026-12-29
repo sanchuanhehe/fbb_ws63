@@ -2480,6 +2480,11 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             (unsigned long long)d->max_us,osal_in_interrupt());
     }
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
+    const ws63_service_timing *timing=&channel.timing;
+    osal_printk("[AUDIOPCM] TX_TURN version=1 parent=%u considered=%u before=%u after=%u matched=%u expired=%u other=%u different=%u pending=%u irq=%d\r\n",
+        channel.generation,timing->turn.considered,timing->turn.early[0],timing->turn.early[1],
+        timing->turn.matched,timing->turn.expired,timing->turn.stale,timing->turn.different,
+        timing->turn.ticket,osal_in_interrupt());
     for(unsigned i=0;i<2;++i) {
         const ws63_queue_slack *p=&channel.queue_slack[i];
         osal_printk("[AUDIOPCM] QUEUE_SLACK version=1 parent=%u slot=%u stream=%u valid=%u invalid=%u min_us=%u max_us=%u bins=%u,%u,%u,%u,%u overflow=%u irq=%d\r\n",
@@ -3336,6 +3341,23 @@ int audio_service_session_pcm_idle_eligible(uint32_t generation)
     if(parameter_exercise.pending || parameter_exercise.armed || parameter_exercise.fault)return 0;
 #endif
     return 1;
+}
+#endif
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,
+    uint32_t ordinal,uint64_t now)
+{
+    if(channel.generation!=parent || !audio_service_session_pcm_idle_eligible(stream) ||
+       !channel.transmitting || channel.local_receive_closed ||
+       ws63_native_iob_rx_head_matches(channel.native.handle,parent,channel.rx_epoch))return 0;
+    return ws63_service_timing_turn(&channel.timing,parent,stream,origin,ordinal,now);
+}
+/* Same Host owner, no callback or task boundary between returning from
+ * the successful public copy and attaching its ticket to the reservation. */
+void audio_service_session_pcm_turn_bind(uint32_t ticket,unsigned edge)
+{
+    channel.timing.turn.ticket=ticket;
+    ++channel.timing.turn.early[edge-1u];
 }
 #endif
 audio_result audio_service_session_pcm_source_origin(uint32_t generation,uint64_t *origin,uint64_t *producer)

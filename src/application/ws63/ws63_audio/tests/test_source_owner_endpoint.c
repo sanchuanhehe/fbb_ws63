@@ -150,6 +150,10 @@ int main(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
+    if(mode>=46 && mode<=49) {
+        test_turn=mode==47?2u:1u;
+        mode=mode-6; /* reuse success, urgent RX and STOP fixtures */
+    }
     if(mode>=40 && mode<=45) {
         relay_setup(mode==41?2:1);
         if(mode==44)clock_us+=AUDIO_WS63_PERIODIC_RESPONSE_US;

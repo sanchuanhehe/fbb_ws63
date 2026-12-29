@@ -3333,8 +3333,11 @@ static uint64_t source_claim_fence(uint32_t generation,uint32_t index,uint64_t *
     return fence;
 }
 typedef struct { unsigned live,prepared;uint32_t index; } source_claim_probe;
-static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe *probe)
+static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe *probe,unsigned edge)
 {
+#ifndef WS63_AUDIO_PCM_TX_RESERVE
+    (void)edge;
+#endif
     if(!host_due)return AUDIO_E_ARGUMENT;
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
     if(parent!=endpoint.parent_generation)return AUDIO_E_STALE;
@@ -3349,9 +3352,15 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
     uint64_t now,host_deadline;
     uint64_t fence=source_claim_fence(generation,index,&now,&host_deadline);
     if(!fence)return 0;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    if(edge && !audio_service_session_pcm_turn(parent,generation,endpoint.origin,index,now))return 0;
+#endif
     audio_pcm_source_window window;
     if(audio_pcm_source_read_window(&source_owner,&window)!=AUDIO_OK ||
        window.generation!=generation || window.lease!=lease)return 0;
+    /* A speculative pass must not run a completion callback in the
+     * middle of an appointment. Leave credit collection to the normal pass. */
+    if(edge && !window.credits)return 0;
     if(!window.credits && source_relay.credit_index_next<=index) {
         /* May invoke sent callbacks. Collect at most once for this ordinal.
          * Recheck STOP and urgent work using fresh time before copying PCM. */
@@ -3379,6 +3388,9 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
     r=audio_pcm_source_claim_prepared(&source_owner,lease,index,now,record);
     source_relay.claim_before_us=0;
     if(!record->lease)return r==AUDIO_E_BUSY || r==AUDIO_E_STATE || r==AUDIO_E_STALE?0:r;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    if(edge && r==AUDIO_OK && record->ticket)audio_service_session_pcm_turn_bind(record->ticket,edge);
+#endif
 
     source_attempt.parent=parent;source_attempt.generation=generation;source_attempt.owner=source_owner.id;
     source_attempt.generation_enter_us=record->entered_us;source_attempt.admission_us=now;
@@ -3399,15 +3411,22 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
 }
 int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
 {
-    return claim_prepared(parent,host_due,NULL);
+    return claim_prepared(parent,host_due,NULL,0);
 }
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+int audio_pcm_endpoint_claim_turn(uint32_t parent,uint64_t *host_due,unsigned edge)
+{
+    if(edge<1 || edge>2)return AUDIO_E_ARGUMENT;
+    return claim_prepared(parent,host_due,NULL,edge);
+}
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
 int audio_pcm_endpoint_claim_after_auth(uint32_t parent,uint64_t *host_due)
 {
     if(endpoint.phase!=STREAM || !endpoint.tx.generation)return 0;
     const uint32_t generation=endpoint.tx.generation;
     source_claim_probe probe={0};
-    int result=claim_prepared(parent,host_due,&probe);
+    int result=claim_prepared(parent,host_due,&probe,0);
     ws63_native_work_auth_note(parent,generation,probe.live,probe.prepared,probe.index,result);
     return result;
 }

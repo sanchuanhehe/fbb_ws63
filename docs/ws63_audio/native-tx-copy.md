@@ -4091,3 +4091,28 @@ T301 为 253→343。只有正常完整回调路径才作此推导，不证明�
 的首段正常空长相对 P0 从 178 降至 0，正式交付分别为 221、212、56。
 信道图不同，未作单因素因果结论。WS63 先在原 Host 与同一 scratch 上将
 准备、预约服务时限与真实领取分开，再做前述 FIFO 快取，保留旧标准和原始失败。
+
+### TURN，首次提前领取对照 C
+
+保留 WINDOW 的标准协商、FT2、Polar、4 MHz、正常安全、时隙、收集、r1、
+派发、播放、池和原验收器。源一直使用同一绝对网格和 relay scratch。
+仅在已有 TX_RESERVE 构建下，成功选择 START 参考时保存父、流、首次 PDU、
+准备时刻、开闭边界及周期。既有 single-wire 限定每组一个新 PDU、每周期
+一组、一次冲刷周期。因此本次期望 PDU 为首 PDU 加实际源序号，跳过的
+源网格也占序号。序号使用 prepared_index，不用本地 ticket，不改安全计数。
+
+现有通道工作和 PUBLIC 返回各检查一个边界，priority_ran 限同一 Host
+最多一次真实优先领取。仅尝试已准备完成且仍在本格的 scratch。以最初
+投影的最晚收集时间减去 3000 µs 源任务策略、250 µs 时钟余量和 500 µs
+交接余量决定何时值得在当前轮服务。这是条件调度提示，3000 µs 是历史
+源到 Host 退出策略，未证为到 QUEUED 的上界。保留 auth、连接、控制、
+原生 FIFO、held、sink、credit 和最终时钟复核，额外机会不执行 credit
+回调。可用性检查拒绝时仍按原路径。实际领取绑定后不改投其他 PDU。
+TX_TURN 是全父代次已绑定数和结果，different 是失败子集，matched 只到
+原生受理。原时钟路径和首过期判据继续使用真实 receipt 至收集闭点。
+不声称每个既有发送路径都已有逐票预约或闭环漂移控制。
+
+`relay-turn-host-20261229/` 下 ctest-1.log 保留首个夹具失败。再次调用
+owner_context 后唯一结果已从 source_attempt 移交 relay，分别断言两端
+状态。ctest-3.log 26 项通过，full-test.log 2120 项 Clang ASan/UBSan，
+relay-1.log 33 项 Python 测试通过。命令与原 WINDOW 相同。硬件待验。

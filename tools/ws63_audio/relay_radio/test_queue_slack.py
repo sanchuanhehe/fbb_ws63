@@ -58,6 +58,10 @@ class QueueSlack(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError,'unreviewed producer'):read(row)
             with self.assertRaisesRegex(ValueError,'unreviewed producer'):read((b'a',b'b',b'?'))
+            with patch.object(q,'TIMED_PRODUCERS',{(pins[0][0],pins[1][1],pins[0][2]):'c'*64}):
+                self.assertEqual(read((b'a',b'e',b'c')),'c'*64)
+                self.assertNotEqual(read(rows[0]),'c'*64)
+                with self.assertRaisesRegex(ValueError,'unreviewed producer'):read((b'd',b'b',b'f'))
 
     def test_boundaries_and_independent_counts(self):
         r = self.read(self.data)

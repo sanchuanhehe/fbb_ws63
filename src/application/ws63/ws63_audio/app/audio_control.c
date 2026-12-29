@@ -2665,6 +2665,34 @@ static __attribute__((noinline)) int pcm_source_after_auth(unsigned *ran,unsigne
     return *ran?result:AUDIO_E_STATE;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* Channel and public work can span a relay preparation. Both returns
+ * share the original one-pass budget. Recheck the live parent after
+ * callbacks, never clear an IRQ wake here, and leave normal control intact. */
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noinline,noclone))
+#else
+__attribute__((noinline))
+#endif
+static int pcm_source_radio_turn(unsigned *ran,unsigned confirmed,uint16_t conn,unsigned edge)
+{
+    if(*ran || !confirmed || !pcm_attached || stage!=8 || property_connection_error!=AUDIO_OK ||
+       parent_auth.state!=WS63_AUTH_CONFIRMED || parent_auth.generation!=generation ||
+       parent_auth.connection!=conn || parent_auth.fault)return 0;
+    unsigned key=osal_irq_lock();
+    unsigned live=mailbox.connected && !mailbox.down && mailbox.conn_id==conn;
+#ifdef WS63_AUDIO_PCM_RECOVERY
+    live=live && !stop_requested;
+#endif
+    osal_irq_restore(key);
+    if(!live)return 0;
+    uint64_t host_due;
+    int claimed=audio_pcm_endpoint_claim_turn(generation,&host_due,edge);
+    if(claimed<=0)return claimed;
+    int result=pcm_priority_pass(ran,&host_due);
+    return result<0 || *ran?result:AUDIO_E_STATE;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
 static struct { uint32_t parent,checks,attempts,saturated; } channel_tail_rx;
 static __attribute__((noinline)) audio_result pcm_channel_tail_rx(audio_result channel_result)
@@ -2956,7 +2984,16 @@ void ws63_audio_control_poll(void *unused)
     }
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    int turn_source=0;
+#endif
     if(pcm_attached) {
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        if(channel_poll==AUDIO_OK && connected && !down && !priority_ran) {
+            turn_source=pcm_source_radio_turn(&priority_ran,auth_confirmed,conn,1);
+            if(turn_source<0){fail("pcm_pre_public_source",(unsigned)turn_source);return;}
+        }
+#endif
 #ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
         audio_result held=pcm_channel_tail_rx(channel_poll);
         if(held!=AUDIO_OK)fail("pcm_channel_tail_rx",(unsigned)held);
@@ -2967,6 +3004,12 @@ void ws63_audio_control_poll(void *unused)
         if(stage>0 && stage<9 && pcm_poll!=AUDIO_OK && pcm_poll!=AUDIO_E_BUSY &&
            pcm_poll!=AUDIO_E_NO_CREDIT && pcm_poll!=AUDIO_E_QUEUE_FULL)
             fail("pcm_host_poll",(unsigned)pcm_poll);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        if(channel_poll==AUDIO_OK && pcm_poll==AUDIO_OK && connected && !down && !priority_ran) {
+            turn_source=pcm_source_radio_turn(&priority_ran,auth_confirmed,conn,2);
+            if(turn_source<0){fail("pcm_post_public_source",(unsigned)turn_source);return;}
+        }
+#endif
     }
 #endif
 #if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
@@ -3500,6 +3543,9 @@ void ws63_audio_control_poll(void *unused)
         int pcm_result=post_llcp_source;
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
         if(post_auth_source)pcm_result=post_auth_source;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        if(turn_source)pcm_result=turn_source;
+#endif
 #endif
 #else
         int pcm_result=0;

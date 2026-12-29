@@ -51,3 +51,8 @@ python3 -IB tools/ws63_audio/relay_radio/pair_counts.py --candidate "$trial" "$s
 ```
 
 输入与上节候选五项相同。输出为 JSON，保留原判据、严格读者的拒绝和独立的分代计数。非零前缀必须满足 `held_prefix` 的字节和复位次序约束。派发前取消必须与两次暂停、周期层和整轮保管记录同时相符。未确认的差额不填入空口损失。即使计数完整也不产生通过结论。
+
+TURN 继续使用 v3 的 QUEUE_SLACK 口径。queue_slack.timing_digest 将已复核的
+通道、会话和投影三份文件摘要绑定到同版 timing 适配器，旧组合仍只接受旧
+timing。运行 `python3 -IB tools/ws63_audio/relay_radio/test_queue_slack.py`
+核验边界及混版拒绝。TX_TURN 的 matched 不代表空口结果。

@@ -51,6 +51,9 @@ audio_result audio_pcm_endpoint_prepare(uint32_t generation,uint64_t due_us);
  * Positive means a source attempt must be imported by the priority poll.
  * The earliest Host deadline from this claim is valid for that poll only. */
 int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+int audio_pcm_endpoint_claim_turn(uint32_t parent,uint64_t *host_due,unsigned edge);
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
 /* Same claim with the caller site recorded in the current Host post. */
 int audio_pcm_endpoint_claim_after_auth(uint32_t parent,uint64_t *host_due);

@@ -449,6 +449,15 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
                 selection_count(s,&s->selection_late);r=AUDIO_E_TIMEOUT;
             }
         }
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        /* The early Host pass can bind a specific ticket. Use the actual
+         * bracket just measured, never the scheduling projection for TX. */
+        if(ticket && ticket==s->turn.ticket && (generation!=s->turn.parent ||
+           stream!=s->turn.stream || (assigned && s->choice.counter!=s->turn.expected))) {
+            ++s->turn.different;
+            if(r==AUDIO_OK)r=AUDIO_E_STALE;
+        }
+#endif
         if(r==AUDIO_OK)flags|=4u;
     }
     if(r==AUDIO_OK) {
@@ -467,6 +476,14 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
      * resource/credit ownership. Other TIMEOUT sources remain unchanged. */
     if(stage==WS63_REJECT_CLOCK && r==AUDIO_E_TIMEOUT && generated && observed>=generated && observed<deadline)
         r=AUDIO_E_CLOCK_SAMPLE;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    if(ticket && ticket==s->turn.ticket) {
+        if(r==AUDIO_OK)++s->turn.matched;
+        else if(r==AUDIO_E_TIMEOUT)++s->turn.expired;
+        else ++s->turn.stale;
+        s->turn.ticket=0;
+    }
+#endif
     if(r==AUDIO_OK) {
         ++s->tx_accepted;
 #ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
@@ -578,6 +595,29 @@ audio_result ws63_service_timing_submit_cutover(ws63_service_timing *s,uint16_t 
     (void)data;(void)n;(void)generated;(void)deadline;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* Relative to the last START, never the ticket or the parent's event clock.
+ * The single-wire admission below proves exactly one new PDU per source
+ * ordinal. early work is optional: only consider a new claim when another
+ * Host handoff would consume the declared work + clock guard. */
+int ws63_service_timing_turn(ws63_service_timing *s,uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now)
+{
+    if(!s || s->busy || !parent || parent!=s->turn.parent || !stream || stream!=s->turn.stream ||
+       stream!=s->source_generation || !origin || origin!=s->turn.prepare_us || s->turn.ticket ||
+       !s->turn.period_us || now<origin || s->turn.first_pdu>=(UINT64_C(1)<<39)-ordinal)return 0;
+    uint64_t offset=(uint64_t)ordinal*s->turn.period_us;
+    if(offset>now)return 0;
+    uint64_t at=now-offset;
+    if(at<origin || at-origin>=s->turn.period_us || at<=s->turn.after_us)return 0;
+    ++s->turn.considered;
+    const uint32_t budget=WS63_PCM_SOURCE_JOB_US+AUDIO_WS63_PERIODIC_CLOCK_US+AUDIO_WS63_PERIODIC_HANDOFF_US;
+    if(at>s->turn.through_us || s->turn.through_us-at>budget)return 0;
+    s->turn.ordinal=ordinal;
+    s->turn.expected=s->turn.first_pdu+ordinal;
+    return 1;
+}
+#endif
 audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t group_origin,uint64_t *origin,uint64_t *producer)
 {
@@ -614,6 +654,16 @@ audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint
         uint32_t period=first?w->first_period_us:w->second_period_us;
         if(due>s->choice.through_us || due-now>(uint64_t)period*3u/2u)continue;
         *origin=due;*producer=current.producer_us;found=1;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        /* audio_iob_collect_at_origin requires one SDU per group, BN=1,
+         * flush=1. Bind the actual successful return, including a second
+         * start query if the task lost the first edge to preemption. */
+        if(s->turn.ticket)++s->turn.stale;
+        s->turn.ticket=0;s->turn.parent=generation;s->turn.stream=s->source_generation;
+        s->turn.first_pdu=s->choice.counter;s->turn.period_us=period;
+        s->turn.after_us=s->choice.after_us;s->turn.through_us=s->choice.through_us;
+        s->turn.prepare_us=due;
+#endif
         if(!s->origin_valid) {
             s->origin.clock=s->clock;s->origin.choice=s->choice;s->origin.observed_us=now;
             s->origin.current_counter=current.counter;s->origin.ticket=0;

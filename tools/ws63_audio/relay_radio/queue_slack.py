@@ -32,11 +32,24 @@ PRODUCERS = (
      'a7191ed592b9098071436253cf9e7aa7c3318aa35dda2f0b8a4cf6c3ef556a85'))
 
 
+# TURN adds a bound early-claim check in the timing adapter. A compatible
+# report format is not permission to mix a different publisher with it.
+TIMED_PRODUCERS = {
+    ('0582e3b8fed35d10058afddde29c2bcca7cf21c5d2e0ddc5cc238df431e8b34b',
+     'e71eda621b1081827adfcb86933fbd9208408829fde58fa21f8268048029dcca',
+     'a7191ed592b9098071436253cf9e7aa7c3318aa35dda2f0b8a4cf6c3ef556a85'):
+        'acc7b1db60b4f72dd9451d1ce5f774d7abd0abee0cb218417ca69169d09d4bd1'
+}
+
+
 def timing_digest(build, source):
     """Only v3 has the early scratch reservation and the two-slot cold report."""
     if build['pcm_source_slack_version'] == 3:
         names = ('platform/ws63_service_channel.c','app/audio_service_session.c','core/audio_iob_collect.c')
-        check(tuple(sha256(source(name)).hexdigest() for name in names) in PRODUCERS, 'unreviewed producer')
+        producer = tuple(sha256(source(name)).hexdigest() for name in names)
+        if producer in TIMED_PRODUCERS:
+            return TIMED_PRODUCERS[producer]
+        check(producer in PRODUCERS, 'unreviewed producer')
         return '6322c1a17a2972d80020ffb036dbeb75c9eb19acecb07cd1047f9e9f3ba57a30'
     return 'f9eb5e71c11f7473d4305bf340bff2711ec88f0d3a7368317f49467206da460a'
 

@@ -430,6 +430,18 @@ int main(int argc,char **argv)
         uint64_t prior=channel.timing.source_rx.latest_us-10000u;
         assert(source_due>=prior+AUDIO_WS63_PERIODIC_HANDOFF_US &&
                source_due<prior+AUDIO_WS63_PERIODIC_RESPONSE_US);
+        ws63_service_timing *grid=&channel.timing;
+        uint64_t end=grid->choice.through_us;
+        assert(grid->turn.prepare_us==source_due && grid->turn.first_pdu==current_group);
+        assert(!ws63_service_timing_turn(grid,owner.generation,generation,source_due,0,source_due));
+        assert(!ws63_service_timing_turn(grid,owner.generation+1,generation,source_due,0,end-1));
+        assert(!ws63_service_timing_turn(grid,owner.generation,generation+1,source_due,0,end-1));
+        assert(!ws63_service_timing_turn(grid,owner.generation,generation,source_due,0,end+1));
+        assert(!ws63_service_timing_turn(grid,owner.generation,generation,source_due,2,end));
+        assert(ws63_service_timing_turn(grid,owner.generation,generation,source_due,2,end+20000));
+        assert(grid->turn.expected==current_group+2 && grid->turn.ordinal==2);
+        assert(ws63_service_timing_turn(grid,owner.generation,generation,source_due,0,end-1));
+        assert(grid->turn.expected==current_group && !grid->turn.ticket);
 #elif defined(WS63_AUDIO_PCM_SOURCE_SLACK)
         assert(channel.timing.source_budget.source_due_us>=channel.timing.source_rx.latest_us-10000u+AUDIO_WS63_PERIODIC_RESPONSE_US);
 #endif
@@ -439,6 +451,15 @@ int main(int argc,char **argv)
         assert(ws63_service_channel_submit_origin(&channel,generation,900,pcm,320,now,now+100000)==AUDIO_E_BUSY &&
             !tx_inflight && core.stats.credits==2 && ws63_service_tx_quiet(&channel.tx_sdus)==AUDIO_OK);
         rx_task_result=AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        /* The exact same receipt selects the current group. An appointment
+         * for its successor must fail before TXPD publication, never slide. */
+        grid->turn.expected=current_group+1;grid->turn.ticket=902;
+        assert(ws63_service_channel_submit_origin(&channel,generation,902,pcm,320,now,now+100000)==AUDIO_E_STALE);
+        assert(grid->turn.different==cycle+1u && grid->turn.stale==cycle+1u && !grid->turn.ticket &&
+            !tx_inflight && core.stats.credits==2 && ws63_service_tx_quiet(&channel.tx_sdus)==AUDIO_OK);
+        assert(ws63_service_timing_turn(grid,owner.generation,generation,source_due,0,end-1));
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
         unsigned old_latches=rx_task_calls,old_queries=controller_queries;
         rx_task_result=AUDIO_E_STALE;
@@ -446,8 +467,16 @@ int main(int argc,char **argv)
             !tx_inflight && core.stats.credits==2 && ws63_service_tx_quiet(&channel.tx_sdus)==AUDIO_OK);
         rx_task_result=AUDIO_OK;
 #endif
-        uint32_t ticket=0;assert(audio_submit(&core,tx,pcm,320,now,&ticket)==AUDIO_OK && audio_poll(&core)==AUDIO_OK &&
+        uint32_t ticket=0;assert(audio_submit(&core,tx,pcm,320,now,&ticket)==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        grid->turn.ticket=ticket;
+        assert(!ws63_service_timing_turn(grid,owner.generation,generation,source_due,0,end-1));
+#endif
+        assert(audio_poll(&core)==AUDIO_OK &&
             core.stats.credits==1 && tx_inflight && channel.timing.tx_accepted==1 && submitted.target.counter==current_group);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+        assert(!grid->turn.ticket && grid->turn.matched==cycle+1u && grid->turn.different==cycle+1u);
+#endif
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
         assert(rx_task_calls==old_latches && controller_queries>old_queries &&
             channel.timing.tx[0].controller.after_us<now && channel.timing.tx[0].controller_result==AUDIO_OK);

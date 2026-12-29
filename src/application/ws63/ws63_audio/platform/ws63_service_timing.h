@@ -273,6 +273,15 @@ typedef struct {
     audio_iob_collect_window choice;
     ws63_service_timing_sample tx[4];
     ws63_service_timing_sample origin;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    /* One Host, one outstanding early claim. No data or Controller pointer.
+     * A nominal projection can order work but cannot grant a publication. */
+    struct {
+        uint64_t first_pdu,prepare_us,after_us,through_us,expected;
+        uint32_t parent,stream,period_us,ordinal,ticket;
+        uint32_t considered,early[2],matched,expired,different,stale;
+    } turn;
+#endif
     uint32_t tx_attempts,tx_accepted,tx_rejected,rx_mapped,clock_errors,origin_checks;
     uint32_t receipt_assigned,receipt_entry_late,receipt_clock_late;
     uint32_t selection_checked,selection_late,selection_invalid,selection_saturated;
@@ -286,6 +295,10 @@ typedef struct {
     uint32_t source_phase_checks,source_phase_failures;
 #endif
 } ws63_service_timing;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+int ws63_service_timing_turn(ws63_service_timing *,uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now);
+#endif
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
 /* Both callers ask before the timing stage increments its attempt count. */
 static inline int ws63_service_tx_cost_wanted(const ws63_service_timing *s)

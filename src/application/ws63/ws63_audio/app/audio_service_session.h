@@ -124,6 +124,11 @@ audio_result audio_service_session_pcm_bind(uint32_t stream_generation,const aud
 audio_result audio_service_session_pcm_bind_context(uint32_t,const audio_callbacks *,audio_context *);
 audio_result audio_service_session_pcm_source_origin(uint32_t stream_generation,
     uint64_t *origin_us,uint64_t *producer_us);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,
+    uint32_t ordinal,uint64_t now);
+void audio_service_session_pcm_turn_bind(uint32_t ticket,unsigned edge);
+#endif
 audio_result audio_service_session_pcm_collect_tx(uint32_t stream_generation,uint16_t *collected);
 #ifdef WS63_AUDIO_PCM_TX_PRESSURE
 struct ws63_native_tx_pressure;
