@@ -398,14 +398,14 @@ int main(int argc,char **argv)
         task_id=15;
         uint64_t now=0,host_due=UINT64_MAX;
         clock_us=start-1u;
-        assert(!source_claim_fence(endpoint.tx.generation,index,&now,&host_due));
+        assert(!source_claim_fence(endpoint.tx.generation,index,&now,&host_due,NULL));
         assert(!now && host_due==UINT64_MAX);
         clock_us=start;
-        assert(source_claim_fence(endpoint.tx.generation,index,&now,&host_due)==end && now==start && !host_due);
+        assert(source_claim_fence(endpoint.tx.generation,index,&now,&host_due,NULL)==end && now==start && !host_due);
         clock_us=end-1u;
-        assert(source_claim_fence(endpoint.tx.generation,index,&now,&host_due)==end && now==end-1u);
+        assert(source_claim_fence(endpoint.tx.generation,index,&now,&host_due,NULL)==end && now==end-1u);
         clock_us=end;
-        assert(!source_claim_fence(endpoint.tx.generation,index,&now,&host_due) && now==end-1u);
+        assert(!source_claim_fence(endpoint.tx.generation,index,&now,&host_due,NULL) && now==end-1u);
 
         audio_pcm_source_record unchanged={.ticket=99};
         assert(audio_pcm_source_claim_prepared(&source_owner,lease,index,end,&unchanged)==AUDIO_E_BUSY);

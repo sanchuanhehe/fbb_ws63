@@ -119,6 +119,19 @@ static void receive_chain(ws63_service_channel *s,const ws63_native_rx *r,
 #ifdef WS63_AUDIO_PCM_HOST_WALL
         ws63_native_work_rx_entry(&p->rx_chain.wake,&p->rx_chain.entry);
 #endif
+#ifdef WS63_RX_NOTIFY_STAGE
+        /* Never lend a newer stage to an older failure or to a cancelled wake. */
+        if(p->rx_chain.wake.valid && !r->wake.cancelled && r->notify_stage &&
+           r->notify_stage<=WS63_HOST_STAGE_LAST && r->notify_age_us<r->enqueue_after_us &&
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+           p->rx_chain.entry.token==r->wake.notify_token && p->rx_chain.entry.post==r->wake.notify_post &&
+           p->rx_chain.entry.at_us && p->rx_chain.entry.at_us<=r->enqueue_after_us-r->notify_age_us &&
+#endif
+           r->enqueue_after_us-r->notify_age_us<=r->enqueue_before_us) {
+            p->rx_chain.notify_stage=r->notify_stage;
+            p->rx_chain.notify_age_us=r->notify_age_us;
+        }
+#endif
 #endif
     }
 }
@@ -371,6 +384,51 @@ static __attribute__((noinline)) void zero_receive(ws63_service_channel *s,const
     audio_zero_native(s->media_context,&zero);
 }
 #endif
+#ifdef WS63_RX_FIFO_WAIT
+/* Only after the existing owner, handle, epoch and identity checks and
+ * synchronous periodic push. Skips pre-decoder rejects, includes late pushes.
+ * No time reads, locks, dispatches or changes to the borrowed queue record. */
+static void fifo_wait(ws63_service_channel *s,const ws63_native_rx *r,uint64_t observed)
+{
+    unsigned slot=s->rx_totals.epochs;
+    if(slot>=2 || s->rx_resyncs || !s->stream_generation || !s->rx_epoch) {
+        s->fifo_overflow=1;return;
+    }
+    ws63_rx_fifo_wait *p=&s->fifo_wait[slot];
+    uint32_t seen=(uint32_t)p->samples+p->errors;
+    uint64_t attempts=s->rx.causes.push_attempts;
+    if(attempts==seen)return;
+    if(attempts!=seen+1u || seen>=UINT16_MAX ||
+       (seen && (p->stream!=s->stream_generation || p->epoch!=r->stream_epoch))) {
+        s->fifo_overflow=1;return;
+    }
+    if(!seen){p->stream=s->stream_generation;p->epoch=r->stream_epoch;}
+    if(!r->enqueue_before_us || r->enqueue_before_us>r->enqueue_after_us ||
+       r->enqueue_after_us>r->dequeued_us || r->dequeued_us>observed) {++p->errors;return;}
+    uint64_t delta=r->dequeued_us-r->enqueue_after_us;
+    if(delta>UINT32_MAX){++p->errors;s->fifo_overflow=1;return;}
+    uint32_t us=(uint32_t)delta;
+    const ws63_rx_wake_trace *w=&r->wake;
+    if(!p->samples || us>p->max_us) {
+        p->max_us=us;p->event=r->native_event;
+        p->notify_post=w->notify_post;p->take_post=w->take_post;p->route=w->valid?w->route:0;
+    }
+    ++p->samples;
+    ++p->bins[us<250?0:us<500?1:us<1000?2:us<2000?3:us<3000?4:5];
+    /* Only ACTIVE has a running notify owner. A pending producer can still
+     * report the preceding post. Never infer a stage from take_post. */
+    if(!w->valid || w->cancelled || w->route<WS63_RX_WAKE_ACTIVE || w->route>WS63_RX_WAKE_WRITE)
+        ++p->unknown;
+    else if(w->route==WS63_RX_WAKE_ACTIVE) {
+        if((w->state&(WS63_RX_PENDING|WS63_RX_ACTIVE|WS63_RX_PRODUCING))!=(WS63_RX_PENDING|WS63_RX_ACTIVE) ||
+           !w->notify_post || !w->notify_token)++p->unknown;
+        else if(w->notify_post==w->take_post && w->notify_token==w->take_token)++p->same;
+        else if(w->take_post && w->take_token && w->notify_post==w->take_post-1u &&
+                w->notify_token==w->take_token-1u)++p->cross;
+        else ++p->unknown;
+    }
+}
+#endif
 static void rx(const ws63_native_rx *r,void *user)
 {
     ws63_service_channel *s=user;
@@ -445,6 +503,9 @@ static void rx(const ws63_native_rx *r,void *user)
     receive_failures(s);
 #ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
     receive_chain(s,r,&identity,chain_begin,now,projected_us);
+#ifdef WS63_RX_FIFO_WAIT
+    fifo_wait(s,r,now);
+#endif
 #endif
 #endif
 #else
@@ -2126,6 +2187,110 @@ __attribute__((noinline)) audio_result ws63_service_channel_poll_rx_entry(ws63_s
     return r;
 }
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+static inline __attribute__((always_inline)) audio_result ingress_head(ws63_service_channel *s,ws63_rx_checkpoint *counter)
+{
+    rx_entry_count(s,&counter->ready);
+    WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
+
+    /* Only the task advances the FIFO tail. The IRQ may append, but the
+     * original budget-one receiver still owns all live guards and borrowing. */
+    uint32_t runs=s->rx_entry.runs,pushed=s->rx_pushed;
+    audio_result r=ws63_service_channel_poll_rx_entry(s);
+    if(s->rx_entry.runs!=runs)rx_entry_count(s,&counter->runs);
+    if(s->rx_pushed!=pushed)rx_entry_count(s,&counter->accepted);
+    if(r!=AUDIO_OK)rx_entry_count(s,&counter->errors);
+    return r;
+}
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* For the committed BN1 layout only. This is a scheduling hint. The
+ * Controller clock, identity and admission projection still run on every
+ * complete BODY. A changed anchor, earlier counter or missing stamp must
+ * fall back to the protected bounded ingress, never invent a deadline. */
+static uint64_t rx_target_hint(const ws63_service_channel *s,uint64_t counter)
+{
+    const ws63_service_timing *t=&s->timing;
+    if(t->turn.parent!=s->generation || t->turn.stream!=s->stream_generation ||
+       !t->turn.first_rx_us || !t->turn.period_us || t->turn.anchor_group!=s->native.origin_group ||
+       t->turn.anchor_tick!=s->native.wire.instant || s->rx_resyncs ||
+       counter<t->turn.first_pdu || counter>=(UINT64_C(1)<<39))return 0;
+    uint64_t delta=counter-t->turn.first_pdu;
+    if(delta>UINT32_MAX)return 0;
+    uint64_t step=(uint64_t)(uint32_t)delta*t->turn.period_us;
+    if(step>UINT64_MAX-t->turn.first_rx_us)return 0;
+    return t->turn.first_rx_us+step;
+}
+/* A receive IRQ can run after channel_poll drained the FIFO, while this
+ * same Host is collecting completions or dispatching the previous SDU.
+ * Check only after that owner has returned. Never wait for a future head,
+ * acknowledge unrelated wake reasons, recurse into a public poll or drain
+ * more than one record here. */
+audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t parent,unsigned edge)
+{
+    if(!context(s) || s->busy || s->body_task_service.running)return AUDIO_E_CONTEXT;
+    if(!parent || parent!=s->generation)return AUDIO_E_STALE;
+    if(!s->rx_epoch_active || !s->media_context || !s->receiving || s->radio_lost)return AUDIO_OK;
+    if(edge>=3)return AUDIO_E_ARGUMENT;
+    unsigned slot=s->rx_totals.epochs;
+    if(slot>=2u || s->rx_resyncs) {
+        /* An unarchivable epoch still gets service. Never silently certify it. */
+        s->rx_entry.saturated=1;
+        slot=1;
+    }
+    struct ws63_ingress_pass *pass=&s->ingress[slot][edge];
+    ws63_rx_checkpoint *t=&pass->count;
+    rx_entry_count(s,&t->checks);
+    uint64_t counter=UINT64_MAX,sink=0,held=0;
+    int head=ws63_native_iob_rx_head_counter(s->native.handle,parent,s->rx_epoch,&counter);
+    if(!head && (edge || !s->rx.stats.used)) {
+        rx_entry_count(s,&pass->empty);
+        return AUDIO_OK;
+    }
+    audio_result p=audio_backend_next_playout(s->media_context,s->stream_generation,&sink);
+    if((p!=AUDIO_OK && p!=AUDIO_E_BUSY) ||
+       (s->rx.stats.used && audio_periodic_next_delivery(&s->rx,&held)!=AUDIO_OK)) {
+        rx_entry_count(s,&pass->invalid);
+        return AUDIO_OK;
+    }
+    uint64_t at=uapi_tcxo_get_us();
+    if(!at || at>UINT64_MAX-AUDIO_WS63_PERIODIC_HANDOFF_US ||
+       audio_get_state(s->media_context)!=AUDIO_STREAMING) {
+        rx_entry_count(s,&pass->invalid);
+        return AUDIO_OK;
+    }
+    /* A matching ring entry bars a speculative TX until the true owner
+     * retires it. Drain one, then let the pre-PUBLIC claim recheck the new
+     * periodic slot and sink. Never poll a callback from inside ingress. */
+    uint64_t dispatch=audio_ws63_dispatch_start(held);
+    uint64_t play=audio_ws63_latest_start(p==AUDIO_OK?sink:0,AUDIO_WS63_PERIODIC_CONSUME_US);
+    if(held && held<=at && dispatch<=play) {
+        rx_entry_count(s,&pass->held);
+        /* Only the original pre-PUBLIC held owner can dispatch here. The
+         * additional two edges do not execute any application callback. */
+        return edge?AUDIO_OK:ws63_service_channel_body_held_rx(s,s->stream_generation);
+    }
+    if(!head) {rx_entry_count(s,&pass->empty);return AUDIO_OK;}
+    if(p==AUDIO_OK && sink<=at) {rx_entry_count(s,&pass->play);return AUDIO_OK;}
+    if(dispatch<=at+AUDIO_WS63_PERIODIC_HANDOFF_US) {
+        rx_entry_count(s,&pass->held);
+        return AUDIO_OK;
+    }
+    /* An earlier pending consumption cannot be run early. Protect its last
+     * handoff instead and let PUBLIC service it at the real playout edge. */
+    if(play<=at+AUDIO_WS63_PERIODIC_HANDOFF_US) {
+        uint64_t target=rx_target_hint(s,counter);
+        /* A stale or unknown hint cannot displace protected playout. The
+         * normal owner still projects and admits or rejects this exact head. */
+        if(target<=at || play<=audio_ws63_latest_start(target,AUDIO_WS63_PERIODIC_HOST_US)) {
+            rx_entry_count(s,&pass->play);
+            return AUDIO_OK;
+        }
+    }
+    uint64_t late=s->rx.causes.push_late;
+    audio_result result=ingress_head(s,t);
+    if(s->rx.causes.push_late!=late)rx_entry_count(s,&pass->late);
+    return result;
+}
+#endif
 audio_result ws63_service_channel_poll_rx_after_llcp(ws63_service_channel *s)
 {
     if(!context(s) || s->busy || s->body_task_service.running)return AUDIO_E_CONTEXT;
@@ -2151,17 +2316,7 @@ audio_result ws63_service_channel_poll_rx_after_llcp(ws63_service_channel *s)
 #endif
         return AUDIO_OK;
     }
-    rx_entry_count(s,&s->rx_after_llcp.ready);
-    WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
-
-    /* Only the task advances the FIFO tail. The IRQ may append, but the
-     * original budget-one receiver still owns all live guards and borrowing. */
-    uint32_t runs=s->rx_entry.runs,pushed=s->rx_pushed;
-    audio_result r=ws63_service_channel_poll_rx_entry(s);
-    if(s->rx_entry.runs!=runs)rx_entry_count(s,&s->rx_after_llcp.runs);
-    if(s->rx_pushed!=pushed)rx_entry_count(s,&s->rx_after_llcp.accepted);
-    if(r!=AUDIO_OK)rx_entry_count(s,&s->rx_after_llcp.errors);
-    return r;
+    return ingress_head(s,&s->rx_after_llcp);
 }
 #endif
 #endif

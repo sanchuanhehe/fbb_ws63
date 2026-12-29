@@ -952,7 +952,7 @@ static audio_result source_owner_admit(void *unused)
     if(source_relay.claim_before_us) {
         uint64_t now=uapi_tcxo_get_us();
         return now && now<source_relay.claim_before_us && source_relay.lease &&
-            ws63_native_work_host_source_allowed(source_relay.parent,source_relay.generation)?AUDIO_OK:AUDIO_E_BUSY;
+            ws63_native_work_host_source_allowed(source_relay.parent,source_relay.generation,NULL)?AUDIO_OK:AUDIO_E_BUSY;
     }
 #endif
     return ws63_native_work_producer_owned() && source_relay.lease?AUDIO_OK:AUDIO_E_CANCELLED;
@@ -3304,27 +3304,32 @@ audio_result audio_pcm_endpoint_prepare(uint32_t generation,uint64_t due)
 }
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
-static int source_claim_live(uint32_t parent,uint32_t generation,uint32_t lease)
+#include "ws63_turn_trace.h"
+static int source_claim_live(uint32_t parent,uint32_t generation,uint32_t lease,unsigned *dirty)
 {
     return parent==endpoint.parent_generation && generation==endpoint.tx.generation &&
         lease && lease==source_relay.lease && source_relay.generation==generation &&
         endpoint.phase==STREAM && !endpoint.pending && !endpoint.fault && !endpoint.stop_requested &&
         !endpoint.busy && !endpoint.callback_depth && !endpoint.source_alignment_pending &&
         !source_attempt.pending && !endpoint.relay_pending && !source_relay.accounted &&
-        !source_relay.claim_before_us && ws63_native_work_host_source_allowed(parent,generation);
+        !source_relay.claim_before_us && ws63_native_work_host_source_allowed(parent,generation,dirty);
 }
-static uint64_t source_claim_fence(uint32_t generation,uint32_t index,uint64_t *now,uint64_t *host_deadline)
+static uint64_t source_claim_fence(uint32_t generation,uint32_t index,uint64_t *now,uint64_t *host_deadline,
+    ws63_turn_edge *trace)
 {
     uint64_t rx=0,sink=0;
     audio_result r=audio_ws63_host_next_receive(generation,&rx);
     audio_result p=audio_backend_next_playout(endpoint.context,generation,&sink);
-    if((r!=AUDIO_OK && r!=AUDIO_E_BUSY) || (p!=AUDIO_OK && p!=AUDIO_E_BUSY))return 0;
+    if((r!=AUDIO_OK && r!=AUDIO_E_BUSY) || (p!=AUDIO_OK && p!=AUDIO_E_BUSY)) {
+        ws63_turn_note(trace,TURN_OWNER);return 0;
+    }
     uint64_t at=uapi_tcxo_get_us();
     const uint32_t lead=AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US;
-    if(!at || at>UINT64_MAX-lead || (r==AUDIO_OK && rx<=at+lead) ||
-       (p==AUDIO_OK && sink<=at+lead))return 0;
+    if(!at || at>UINT64_MAX-lead){ws63_turn_note(trace,TURN_OWNER);return 0;}
+    if(r==AUDIO_OK && rx<=at+lead){ws63_turn_note(trace,TURN_HELD);return 0;}
+    if(p==AUDIO_OK && sink<=at+lead){ws63_turn_note(trace,TURN_PLAY);return 0;}
     uint32_t remaining=audio_pcm_source_slot_remaining(endpoint.origin,endpoint.format.interval_us,index,at);
-    if(!remaining || at>UINT64_MAX-remaining)return 0;
+    if(!remaining || at>UINT64_MAX-remaining){ws63_turn_note(trace,TURN_OWNER);return 0;}
     uint64_t due=p==AUDIO_OK?sink:0;
     if(r==AUDIO_OK && (!due || rx<due))due=rx;
     uint64_t fence=at+remaining;
@@ -3333,7 +3338,8 @@ static uint64_t source_claim_fence(uint32_t generation,uint32_t index,uint64_t *
     return fence;
 }
 typedef struct { unsigned live,prepared;uint32_t index; } source_claim_probe;
-static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe *probe,unsigned edge)
+static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe *probe,unsigned edge,
+    ws63_turn_edge *trace)
 {
 #ifndef WS63_AUDIO_PCM_TX_RESERVE
     (void)edge;
@@ -3342,25 +3348,27 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
     if(parent!=endpoint.parent_generation)return AUDIO_E_STALE;
     uint32_t generation=endpoint.tx.generation,lease=source_relay.lease;
-    if(!source_claim_live(parent,generation,lease))return 0;
+    unsigned dirty=0;
+    if(!source_claim_live(parent,generation,lease,&dirty))
+        return ws63_turn_note(trace,dirty&8u?TURN_DIRTY_CONTROL:dirty&16u?TURN_DIRTY_RX:TURN_OWNER);
     /* The core and the source scratch use the same IRQ lock. The actual
      * claim rechecks the prepared ordinal and live lease. */
     unsigned key=osal_irq_lock();int prepared=source_owner.prepared_done!=0;
     uint32_t index=source_owner.prepared_index;osal_irq_restore(key);
     if(probe)*probe=(source_claim_probe){1,(unsigned)prepared,index};
-    if(!prepared)return 0;
+    if(!prepared)return ws63_turn_note(trace,TURN_EMPTY);
     uint64_t now,host_deadline;
-    uint64_t fence=source_claim_fence(generation,index,&now,&host_deadline);
+    uint64_t fence=source_claim_fence(generation,index,&now,&host_deadline,trace);
     if(!fence)return 0;
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-    if(edge && !audio_service_session_pcm_turn(parent,generation,endpoint.origin,index,now))return 0;
+    if(edge && !audio_service_session_pcm_turn(parent,generation,endpoint.origin,index,now,trace))return 0;
 #endif
     audio_pcm_source_window window;
     if(audio_pcm_source_read_window(&source_owner,&window)!=AUDIO_OK ||
-       window.generation!=generation || window.lease!=lease)return 0;
+       window.generation!=generation || window.lease!=lease)return ws63_turn_note(trace,TURN_OWNER);
     /* A speculative pass must not run a completion callback in the
      * middle of an appointment. Leave credit collection to the normal pass. */
-    if(edge && !window.credits)return 0;
+    if(edge && !window.credits)return ws63_turn_note(trace,TURN_CREDIT);
     if(!window.credits && source_relay.credit_index_next<=index) {
         /* May invoke sent callbacks. Collect at most once for this ordinal.
          * Recheck STOP and urgent work using fresh time before copying PCM. */
@@ -3377,8 +3385,8 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
         if(r!=AUDIO_OK && r!=AUDIO_E_BUSY) {
             ++endpoint.credit_errors;++endpoint.host_source_credit.errors;return r;
         }
-        if(!source_claim_live(parent,generation,lease))return 0;
-        uint64_t after=source_claim_fence(generation,index,&now,&host_deadline);
+        if(!source_claim_live(parent,generation,lease,NULL))return 0;
+        uint64_t after=source_claim_fence(generation,index,&now,&host_deadline,NULL);
         if(!after || now>=fence || audio_get_state(endpoint.context)!=AUDIO_STREAMING)return 0;
         if(after<fence)fence=after;
     }
@@ -3387,7 +3395,11 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
     *record=(audio_pcm_source_record){0};
     r=audio_pcm_source_claim_prepared(&source_owner,lease,index,now,record);
     source_relay.claim_before_us=0;
-    if(!record->lease)return r==AUDIO_E_BUSY || r==AUDIO_E_STATE || r==AUDIO_E_STALE?0:r;
+    if(!record->lease) {
+        ws63_turn_note(trace,TURN_RACE);
+        return r==AUDIO_E_BUSY || r==AUDIO_E_STATE || r==AUDIO_E_STALE?0:r;
+    }
+    ws63_turn_note(trace,r==AUDIO_OK && record->ticket?TURN_BOUND:TURN_RACE);
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
     if(edge && r==AUDIO_OK && record->ticket)audio_service_session_pcm_turn_bind(record->ticket,edge);
 #endif
@@ -3411,13 +3423,13 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
 }
 int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
 {
-    return claim_prepared(parent,host_due,NULL,0);
+    return claim_prepared(parent,host_due,NULL,0,NULL);
 }
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-int audio_pcm_endpoint_claim_turn(uint32_t parent,uint64_t *host_due,unsigned edge)
+int audio_pcm_endpoint_claim_turn(uint32_t parent,uint64_t *host_due,unsigned edge,ws63_turn_edge *trace)
 {
     if(edge<1 || edge>2)return AUDIO_E_ARGUMENT;
-    return claim_prepared(parent,host_due,NULL,edge);
+    return claim_prepared(parent,host_due,NULL,edge,trace);
 }
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
@@ -3426,7 +3438,7 @@ int audio_pcm_endpoint_claim_after_auth(uint32_t parent,uint64_t *host_due)
     if(endpoint.phase!=STREAM || !endpoint.tx.generation)return 0;
     const uint32_t generation=endpoint.tx.generation;
     source_claim_probe probe={0};
-    int result=claim_prepared(parent,host_due,&probe,0);
+    int result=claim_prepared(parent,host_due,&probe,0,NULL);
     ws63_native_work_auth_note(parent,generation,probe.live,probe.prepared,probe.index,result);
     return result;
 }

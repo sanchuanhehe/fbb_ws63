@@ -1451,6 +1451,11 @@ static __attribute__((noinline)) void r1_failure_report(void)
                 i,p->parent,p->generation,p->epoch,p->ordinal,(unsigned long long)f->group,
                 w->notify_token,w->notify_post,w->dirty,w->state,w->route,w->take_token,w->take_post,
                 (unsigned long long)w->reserve_us,w->coalesced,w->prepare_kicks,w->cancelled,w->valid);
+#ifdef WS63_RX_NOTIFY_STAGE
+            osal_printk("[AUDIOPCM] R1_RX_NOTICE version=1 slot=%u parent=%u generation=%u epoch=%u ordinal=%u group=%llu notify_token=%u notify_post=%u stage_version=%u notify_stage=%u notify_age_us=%u irq=0\r\n",
+                i,p->parent,p->generation,p->epoch,p->ordinal,(unsigned long long)f->group,
+                w->notify_token,w->notify_post,WS63_HOST_STAGE_VERSION,c->notify_stage,c->notify_age_us);
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_WALL
             const ws63_reserve_irq *gap=&p->host.gap;
             /* Cold report only. Keep the extra raw counters in their own bounded line. */
@@ -2481,6 +2486,16 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     }
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
     const ws63_service_timing *timing=&channel.timing;
+    for(unsigned i=0;i<timing->turn.used;i++)for(unsigned j=0;j<2;j++) {
+        const ws63_turn_stream *w=&timing->turn.rows[i];
+        const ws63_turn_edge *r=&w->edge[j];
+        const uint16_t *v=r->reason;
+        osal_printk("[AUDIOPCM] TURN_EDGE version=1 parent=%u slot=%u stream=%u edge=%u checks=%u owner=%u control=%u priority=%u dirty_control=%u dirty_rx=%u empty=%u held=%u sink=%u fifo=%u early=%u late=%u credit=%u race=%u bound=%u published=%u expired=%u other=%u overflow=%u irq=%d\r\n",
+            channel.generation,i,w->stream,j+1u,r->seen,v[TURN_OWNER],v[TURN_CONTROL],v[TURN_PRIORITY],
+            v[TURN_DIRTY_CONTROL],v[TURN_DIRTY_RX],v[TURN_EMPTY],v[TURN_HELD],v[TURN_PLAY],v[TURN_FIFO],
+            v[TURN_EARLY],v[TURN_EXPIRED],v[TURN_CREDIT],v[TURN_RACE],v[TURN_BOUND],
+            r->published,r->expired,r->other,(unsigned)(r->saturated || timing->turn.overflow),osal_in_interrupt());
+    }
     osal_printk("[AUDIOPCM] TX_TURN version=1 parent=%u considered=%u before=%u after=%u matched=%u expired=%u other=%u different=%u pending=%u irq=%d\r\n",
         channel.generation,timing->turn.considered,timing->turn.early[0],timing->turn.early[1],
         timing->turn.matched,timing->turn.expired,timing->turn.stale,timing->turn.different,
@@ -2490,6 +2505,15 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         osal_printk("[AUDIOPCM] QUEUE_SLACK version=1 parent=%u slot=%u stream=%u valid=%u invalid=%u min_us=%u max_us=%u bins=%u,%u,%u,%u,%u overflow=%u irq=%d\r\n",
             channel.generation,i,p->stream,p->valid,p->invalid,p->min_us,p->max_us,
             p->bins[0],p->bins[1],p->bins[2],p->bins[3],p->bins[4],channel.queue_slack_overflow,osal_in_interrupt());
+    }
+#endif
+#ifdef WS63_RX_FIFO_WAIT
+    for(unsigned i=0;i<2;++i) {
+        const ws63_rx_fifo_wait *p=&channel.fifo_wait[i];
+        osal_printk("[AUDIOPCM] RX_FIFO_WAIT version=1 parent=%u slot=%u stream=%u epoch=%u n=%u err=%u ov=%u max_us=%u bins=%u,%u,%u,%u,%u,%u active=%u,%u unknown=%u peak=%u,%u,%u,%u irq=%d\r\n",
+            channel.generation,i,p->stream,p->epoch,p->samples,p->errors,channel.fifo_overflow,p->max_us,
+            p->bins[0],p->bins[1],p->bins[2],p->bins[3],p->bins[4],p->bins[5],p->same,p->cross,p->unknown,
+            p->event,p->route,p->notify_post,p->take_post,osal_in_interrupt());
     }
 #endif
     osal_printk("[AUDIOPCM] TX_STARTUP_SCOPE parent=%u generation=%u count=%u irq=%d\r\n",
@@ -2755,6 +2779,13 @@ static void retired_detail_report(void)
     osal_printk("[AUDIOPCM] RESERVED_RX version=1 parent=%u due=%u advanced=%u late=%u saturated=%u scope=held-passes-after-llcp irq=0\r\n",
         channel.generation,channel.reserved_rx.due,channel.reserved_rx.advanced,
         channel.reserved_rx.late,channel.rx_entry.saturated);
+    for(unsigned i=0;i<2;++i)for(unsigned edge=0;edge<3;++edge) {
+        const struct ws63_ingress_pass *p=&channel.ingress[i][edge];
+        const ws63_rx_checkpoint *c=&p->count;
+        osal_printk("[AUDIOPCM] RX_CHECKPOINT version=1 parent=%u slot=%u edge=%u checks=%u empty=%u held=%u play=%u invalid=%u ready=%u runs=%u accepted=%u late=%u errors=%u saturated=%u budget=1 irq=%d\r\n",
+            channel.generation,i,edge,c->checks,p->empty,p->held,p->play,p->invalid,c->ready,c->runs,c->accepted,
+            p->late,c->errors,channel.rx_entry.saturated,osal_in_interrupt());
+    }
 #endif
 #endif
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
@@ -2804,6 +2835,10 @@ __attribute__((noinline)) audio_result audio_service_session_channel_poll_rx_ent
 __attribute__((noinline)) audio_result audio_service_session_body_task_service(unsigned boundary)
 { return channel.bound?ws63_service_channel_body_task_service(&channel,boundary):AUDIO_OK; }
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+audio_result audio_service_session_rx_checkpoint(uint32_t parent,unsigned edge)
+{ return channel.bound?ws63_service_channel_rx_checkpoint(&channel,parent,edge):AUDIO_OK; }
+#endif
 audio_result audio_service_session_rx_after_llcp(void)
 { return channel.bound?ws63_service_channel_poll_rx_after_llcp(&channel):AUDIO_OK; }
 #endif
@@ -3344,19 +3379,34 @@ int audio_service_session_pcm_idle_eligible(uint32_t generation)
 }
 #endif
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* Only stages in a live source generation have a denominator. A
+ * checkpoint may run repeatedly without a new PCM frame. */
+ws63_turn_edge *audio_service_session_turn_trace(uint32_t parent,unsigned edge)
+{
+    ws63_service_timing *s=&channel.timing;
+    if(!s->turn.used || s->turn.overflow || edge<1 || edge>2 || channel.generation!=parent ||
+       s->turn.parent!=parent || channel.stream_generation!=s->turn.stream ||
+       !channel.transmitting)return NULL;
+    ws63_turn_edge *r=&s->turn.rows[s->turn.used-1u].edge[edge-1u];
+    ws63_turn_count(r,&r->seen);
+    return r;
+}
 int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,
-    uint32_t ordinal,uint64_t now)
+    uint32_t ordinal,uint64_t now,ws63_turn_edge *trace)
 {
     if(channel.generation!=parent || !audio_service_session_pcm_idle_eligible(stream) ||
-       !channel.transmitting || channel.local_receive_closed ||
-       ws63_native_iob_rx_head_matches(channel.native.handle,parent,channel.rx_epoch))return 0;
-    return ws63_service_timing_turn(&channel.timing,parent,stream,origin,ordinal,now);
+       !channel.transmitting || channel.local_receive_closed)return ws63_turn_note(trace,TURN_OWNER);
+    if(ws63_native_iob_rx_head_matches(channel.native.handle,parent,channel.rx_epoch))
+        return ws63_turn_note(trace,TURN_FIFO);
+    if(!ws63_service_timing_turn(&channel.timing,parent,stream,origin,ordinal,now))
+        return ws63_turn_note(trace,channel.timing.turn.decision);
+    return 1;
 }
 /* Same Host owner, no callback or task boundary between returning from
  * the successful public copy and attaching its ticket to the reservation. */
 void audio_service_session_pcm_turn_bind(uint32_t ticket,unsigned edge)
 {
-    channel.timing.turn.ticket=ticket;
+    channel.timing.turn.ticket=ticket;channel.timing.turn.edge=(uint8_t)edge;
     ++channel.timing.turn.early[edge-1u];
 }
 #endif

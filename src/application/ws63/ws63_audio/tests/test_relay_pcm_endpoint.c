@@ -20,8 +20,9 @@ static audio_result expected_source_error;
 static uint32_t next_parent=30;
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 static unsigned test_turn,bound_turn;
-int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,uint32_t ordinal,uint64_t now)
+int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,uint32_t ordinal,uint64_t now,ws63_turn_edge *trace)
 {
+    (void)trace;
     assert(test_turn && parent==endpoint.parent_generation && stream==endpoint.tx.generation &&
         origin==endpoint.origin && ordinal==source_owner.prepared_index && now==clock_us);
     return 1; /* service timing and the real publish are exercised separately */
@@ -239,8 +240,10 @@ static void relay_host(void *unused)
         }
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
         if(test_turn) {
-            assert(audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,3)==AUDIO_E_ARGUMENT);
-            took=audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,test_turn);
+            assert(audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,3,NULL)==AUDIO_E_ARGUMENT);
+            ws63_turn_edge trace={0};
+            took=audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,test_turn,&trace);
+            if(bound_turn)assert(trace.reason[TURN_BOUND]==1);
             assert(bound_turn==(took?test_turn:0));
         } else
 #endif
@@ -256,7 +259,7 @@ static void relay_host(void *unused)
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
         if(test_turn) {
             /* A second Host entry imports the one existing relay note. */
-            assert(audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,1)==0);
+            assert(audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,1,NULL)==0);
             assert(!took || (core.stats.tx_used==1 && !source_attempt.pending &&
                 endpoint.relay_pending && bound_turn==test_turn));
         }

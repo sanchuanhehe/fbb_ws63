@@ -311,6 +311,19 @@ static __attribute__((noinline)) WS63_SUBMIT_TEXT audio_result publish_periodic(
         .received_before_us=receipt->before_us,.received_after_us=receipt->after_us};
     return s->borrowed_publish(s->borrowed_publish_user,&window);
 }
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+static void turn_finish(ws63_service_timing *s,audio_result result)
+{
+    if(s->turn.used && s->turn.edge && s->turn.edge<=2 && !s->turn.overflow) {
+        ws63_turn_stream *w=&s->turn.rows[s->turn.used-1u];
+        ws63_turn_edge *e=&w->edge[s->turn.edge-1u];
+        if(w->stream!=s->turn.stream)s->turn.overflow=1;
+        else ws63_turn_count(e,result==AUDIO_OK?&e->published:
+            result==AUDIO_E_TIMEOUT?&e->expired:&e->other);
+    } else s->turn.overflow=1;
+    s->turn.edge=0;
+}
+#endif
 WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t group_origin,uint32_t stream,uint32_t ticket,
     const uint8_t *data,uint16_t n,uint64_t generated,uint64_t deadline)
@@ -478,6 +491,7 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
         r=AUDIO_E_CLOCK_SAMPLE;
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
     if(ticket && ticket==s->turn.ticket) {
+        turn_finish(s,r);
         if(r==AUDIO_OK)++s->turn.matched;
         else if(r==AUDIO_E_TIMEOUT)++s->turn.expired;
         else ++s->turn.stale;
@@ -603,16 +617,23 @@ audio_result ws63_service_timing_submit_cutover(ws63_service_timing *s,uint16_t 
 int ws63_service_timing_turn(ws63_service_timing *s,uint32_t parent,uint32_t stream,
     uint64_t origin,uint32_t ordinal,uint64_t now)
 {
+    if(s)s->turn.decision=TURN_OWNER;
     if(!s || s->busy || !parent || parent!=s->turn.parent || !stream || stream!=s->turn.stream ||
        stream!=s->source_generation || !origin || origin!=s->turn.prepare_us || s->turn.ticket ||
        !s->turn.period_us || now<origin || s->turn.first_pdu>=(UINT64_C(1)<<39)-ordinal)return 0;
     uint64_t offset=(uint64_t)ordinal*s->turn.period_us;
     if(offset>now)return 0;
     uint64_t at=now-offset;
-    if(at<origin || at-origin>=s->turn.period_us || at<=s->turn.after_us)return 0;
+    if(at<origin || at-origin>=s->turn.period_us || at<=s->turn.after_us) {
+        s->turn.decision=at<origin || at<=s->turn.after_us?TURN_EARLY:TURN_EXPIRED;
+        return 0;
+    }
     ++s->turn.considered;
     const uint32_t budget=WS63_PCM_SOURCE_JOB_US+AUDIO_WS63_PERIODIC_CLOCK_US+AUDIO_WS63_PERIODIC_HANDOFF_US;
-    if(at>s->turn.through_us || s->turn.through_us-at>budget)return 0;
+    if(at>s->turn.through_us || s->turn.through_us-at>budget) {
+        s->turn.decision=at>s->turn.through_us?TURN_EXPIRED:TURN_EARLY;
+        return 0;
+    }
     s->turn.ordinal=ordinal;
     s->turn.expected=s->turn.first_pdu+ordinal;
     return 1;
@@ -658,11 +679,18 @@ audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint
         /* audio_iob_collect_at_origin requires one SDU per group, BN=1,
          * flush=1. Bind the actual successful return, including a second
          * start query if the task lost the first edge to preemption. */
-        if(s->turn.ticket)++s->turn.stale;
+        if(s->turn.ticket){++s->turn.stale;turn_finish(s,AUDIO_E_STALE);}
+        if(s->turn.used>=2)s->turn.overflow=1;
+        else s->turn.rows[s->turn.used++].stream=s->source_generation;
         s->turn.ticket=0;s->turn.parent=generation;s->turn.stream=s->source_generation;
         s->turn.first_pdu=s->choice.counter;s->turn.period_us=period;
         s->turn.after_us=s->choice.after_us;s->turn.through_us=s->choice.through_us;
         s->turn.prepare_us=due;
+        /* Single-SDU BN1 / flush 1 only. Use the same group's delivery,
+         * not next-receive phase modulo the period. Never authorize RX. */
+        s->turn.anchor_group=group_origin;s->turn.anchor_tick=w->instant;
+        s->turn.first_rx_us=s->choice.group.latest_us>UINT64_MAX-w->anchor_delay_us?
+            0:s->choice.group.latest_us+w->anchor_delay_us;
 #endif
         if(!s->origin_valid) {
             s->origin.clock=s->clock;s->origin.choice=s->choice;s->origin.observed_us=now;

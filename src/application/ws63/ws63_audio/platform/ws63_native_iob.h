@@ -32,6 +32,10 @@ typedef struct {
     uint16_t handle, length, status, fine;
     uint16_t native_event,group_counter,air_control;
     uint8_t metadata_valid;
+#ifdef WS63_RX_NOTIFY_STAGE
+    uint8_t notify_stage;
+    uint32_t notify_age_us;
+#endif
 #if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) || defined(WS63_AUDIO_PCM_ZERO_TRACE)
     /* Private diagnostic ABI. Local TCXO interval bracketing publication of
      * this owned queue entry, after checked copy/layout capture; not RF time.
@@ -49,6 +53,9 @@ typedef struct {
     ws63_rx_wake_trace wake;
 #endif
 } ws63_native_rx;
+#ifdef WS63_RX_NOTIFY_STAGE
+_Static_assert(offsetof(ws63_native_rx,enqueue_before_us)==40,"RX stage must fit existing padding");
+#endif
 typedef void (*ws63_native_rx_callback)(const ws63_native_rx *, void *user);
 typedef struct {
     uint32_t queued, delivered, overflow, invalid, released, quarantined;
@@ -286,6 +293,10 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum);
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
 /* Task-only FIFO hint. Does not borrow storage, admit RX or clear a wake. */
 int ws63_native_iob_rx_head_matches(uint16_t handle,uint32_t parent,uint32_t epoch);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* Only the matching owner gets a counter. UINT64_MAX means no timing hint. */
+int ws63_native_iob_rx_head_counter(uint16_t,uint32_t,uint32_t,uint64_t *);
+#endif
 #endif
 void ws63_native_iob_stats(ws63_native_stats *out);
 /* Private per-binding terminal evidence, available until unbind: bit0 actual

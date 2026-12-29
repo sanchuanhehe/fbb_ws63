@@ -35,6 +35,10 @@ PRODUCERS = (
 # TURN adds a bound early-claim check in the timing adapter. A compatible
 # report format is not permission to mix a different publisher with it.
 TIMED_PRODUCERS = {
+    ('532394db35368959c0f3e74424906eda10ce8e6605862d442d86ea0d33cabda2',
+     'f6cdd0b9c9698ccbb02f37bc3dc24693b30014225e6101a686569893b2f71045',
+     'a7191ed592b9098071436253cf9e7aa7c3318aa35dda2f0b8a4cf6c3ef556a85'):
+        '9fdc000c91d84e647573b55f6326e7d02ea592a818b1a5766d4b94ef66800d65',
     ('0582e3b8fed35d10058afddde29c2bcca7cf21c5d2e0ddc5cc238df431e8b34b',
      'e71eda621b1081827adfcb86933fbd9208408829fde58fa21f8268048029dcca',
      'a7191ed592b9098071436253cf9e7aa7c3318aa35dda2f0b8a4cf6c3ef556a85'):

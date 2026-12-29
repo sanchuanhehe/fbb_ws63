@@ -226,6 +226,12 @@ typedef struct {
 _Static_assert(sizeof(ws63_rx_wake_trace)==40,"bounded RX wake receipt");
 /* Native FIFO only, under its existing publication or borrow lock. */
 uint32_t ws63_native_work_rx_notice_locked(ws63_rx_wake_trace *);
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_HOST_STAGES)
+#define WS63_RX_NOTIFY_STAGE 1
+/* Immediately after notice, inside the same FIFO exclusion. Stage zero
+ * means unavailable. The age ends at enqueue_after_us, not IRQ exit. */
+uint8_t ws63_native_work_rx_stage_locked(const ws63_rx_wake_trace *,uint64_t,uint32_t *);
+#endif
 uint8_t ws63_native_work_rx_route_locked(uint32_t before);
 void ws63_native_work_rx_take_locked(ws63_rx_wake_trace *);
 #endif
@@ -499,7 +505,7 @@ audio_result ws63_native_work_source_external(const ws63_source_job_sample *);
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
 /* A live Host callback with no source job and no waiting urgent RX/control. */
-int ws63_native_work_host_source_allowed(uint32_t parent,uint32_t generation);
+int ws63_native_work_host_source_allowed(uint32_t parent,uint32_t generation,unsigned *dirty);
 void ws63_native_work_note_host_prepared_source(void);
 #endif
 audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *,ws63_source_job_sample *);

@@ -2676,37 +2676,58 @@ __attribute__((noinline))
 #endif
 static int pcm_source_radio_turn(unsigned *ran,unsigned confirmed,uint16_t conn,unsigned edge)
 {
-    if(*ran || !confirmed || !pcm_attached || stage!=8 || property_connection_error!=AUDIO_OK ||
+    ws63_turn_edge *trace=audio_service_session_turn_trace(generation,edge);
+    if(*ran)return ws63_turn_note(trace,TURN_PRIORITY);
+    if(!confirmed || !pcm_attached || stage!=8 || property_connection_error!=AUDIO_OK ||
        parent_auth.state!=WS63_AUTH_CONFIRMED || parent_auth.generation!=generation ||
-       parent_auth.connection!=conn || parent_auth.fault)return 0;
+       parent_auth.connection!=conn || parent_auth.fault)return ws63_turn_note(trace,TURN_CONTROL);
     unsigned key=osal_irq_lock();
     unsigned live=mailbox.connected && !mailbox.down && mailbox.conn_id==conn;
 #ifdef WS63_AUDIO_PCM_RECOVERY
     live=live && !stop_requested;
 #endif
     osal_irq_restore(key);
-    if(!live)return 0;
+    if(!live)return ws63_turn_note(trace,TURN_CONTROL);
     uint64_t host_due;
-    int claimed=audio_pcm_endpoint_claim_turn(generation,&host_due,edge);
+    int claimed=audio_pcm_endpoint_claim_turn(generation,&host_due,edge,trace);
     if(claimed<=0)return claimed;
     int result=pcm_priority_pass(ran,&host_due);
     return result<0 || *ran?result:AUDIO_E_STATE;
 }
 #endif
+#if defined(WS63_AUDIO_PCM_CHANNEL_TAIL_RX) || \
+    (defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP))
 #ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
 static struct { uint32_t parent,checks,attempts,saturated; } channel_tail_rx;
+#endif
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+static __attribute__((noinline)) audio_result pcm_ingress_edge(audio_result channel_result,
+    unsigned confirmed,uint16_t conn,unsigned edge)
+{
+    if(!confirmed || property_connection_error!=AUDIO_OK || parent_auth.state!=WS63_AUTH_CONFIRMED ||
+       parent_auth.connection!=conn || parent_auth.generation!=generation || parent_auth.fault)return AUDIO_OK;
+#else
 static __attribute__((noinline)) audio_result pcm_channel_tail_rx(audio_result channel_result)
 {
+#endif
     if(channel_result!=AUDIO_OK || !pcm_attached || stage!=8)return AUDIO_OK;
     /* Channel work may have run callbacks. Take a fresh STOP/disconnect
      * snapshot and have the receive worker revalidate the actual owner. */
     unsigned key=osal_irq_lock();
     unsigned live=mailbox.connected && !mailbox.down;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    live=live && mailbox.conn_id==parent_auth.connection;
+#endif
 #ifdef WS63_AUDIO_PCM_RECOVERY
     live=live && !stop_requested;
 #endif
     osal_irq_restore(key);
     if(!live)return AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    /* RX_AFTER_LLCP + TX_RESERVE can only coexist with the ingress mode,
+     * never the old held-only experiment. Both share the same live fence. */
+    return audio_service_session_rx_checkpoint(generation,edge);
+#else
     if(channel_tail_rx.parent!=generation) {
         memset(&channel_tail_rx,0,sizeof(channel_tail_rx));channel_tail_rx.parent=generation;
     }
@@ -2719,6 +2740,7 @@ static __attribute__((noinline)) audio_result pcm_channel_tail_rx(audio_result c
         else ++channel_tail_rx.attempts;
     }
     return r;
+#endif
 }
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
@@ -2988,15 +3010,18 @@ void ws63_audio_control_poll(void *unused)
     int turn_source=0;
 #endif
     if(pcm_attached) {
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+        audio_result before=pcm_ingress_edge(channel_poll,auth_confirmed,conn,0);
+        if(before!=AUDIO_OK){fail("pcm_rx_before_public",(unsigned)before);return;}
+#elif defined(WS63_AUDIO_PCM_CHANNEL_TAIL_RX)
+        audio_result tail_rx=pcm_channel_tail_rx(channel_poll);
+        if(tail_rx!=AUDIO_OK)fail("pcm_channel_tail_rx",(unsigned)tail_rx);
+#endif
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-        if(channel_poll==AUDIO_OK && connected && !down && !priority_ran) {
+        if(channel_poll==AUDIO_OK && connected && !down) {
             turn_source=pcm_source_radio_turn(&priority_ran,auth_confirmed,conn,1);
             if(turn_source<0){fail("pcm_pre_public_source",(unsigned)turn_source);return;}
         }
-#endif
-#ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
-        audio_result held=pcm_channel_tail_rx(channel_poll);
-        if(held!=AUDIO_OK)fail("pcm_channel_tail_rx",(unsigned)held);
 #endif
         WS63_HOST_STAGE(WS63_STAGE_PUBLIC);
         audio_result pcm_poll=audio_ws63_host_poll();
@@ -3005,7 +3030,11 @@ void ws63_audio_control_poll(void *unused)
            pcm_poll!=AUDIO_E_NO_CREDIT && pcm_poll!=AUDIO_E_QUEUE_FULL)
             fail("pcm_host_poll",(unsigned)pcm_poll);
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-        if(channel_poll==AUDIO_OK && pcm_poll==AUDIO_OK && connected && !down && !priority_ran) {
+        if(channel_poll==AUDIO_OK && pcm_poll==AUDIO_OK && connected && !down) {
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+            audio_result after_public=pcm_ingress_edge(channel_poll,auth_confirmed,conn,1);
+            if(after_public!=AUDIO_OK){fail("pcm_rx_after_public",(unsigned)after_public);return;}
+#endif
             turn_source=pcm_source_radio_turn(&priority_ran,auth_confirmed,conn,2);
             if(turn_source<0){fail("pcm_post_public_source",(unsigned)turn_source);return;}
         }
@@ -3585,6 +3614,12 @@ void ws63_audio_control_poll(void *unused)
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
         } /* exactly one source poll/flush pair in a Host callback */
+#endif
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+        /* Cover an IRQ arriving in control or the single TX pass. No
+         * second source claim, callback or wait for a predicted RX. */
+        audio_result tail=pcm_ingress_edge(channel_poll,auth_confirmed,conn,2);
+        if(tail!=AUDIO_OK){fail("pcm_rx_after_source",(unsigned)tail);return;}
 #endif
 #if defined(WS63_AUDIO_PCM_DUE_SERVICE) && !WS63_AUDIO_PCM_DUE_ENTRY
         WS63_HOST_STAGE(WS63_STAGE_DUE_TAIL);

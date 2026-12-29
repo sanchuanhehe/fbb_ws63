@@ -9,12 +9,24 @@
 #endif
 #include "ws63_service_tx.h"
 #include "ws63_radio_planner.h"
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+typedef struct { uint32_t checks,ready,runs,accepted,errors; } ws63_rx_checkpoint;
+#endif
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 /* Task-owned, one per observed START. Uses the upper QUEUED time bracket,
  * never a TXPD timestamp or a statement about RF transmission. */
 typedef struct {
     uint32_t stream,valid,invalid,min_us,max_us,bins[5];
 } ws63_queue_slack;
+#if defined(WS63_RX_WAKE_TRACE) && defined(WS63_AUDIO_PCM_READY_PROJECT) && defined(WS63_AUDIO_PCM_TX_RESERVE)
+#define WS63_RX_FIFO_WAIT 1
+/* Task-only, two normal receive epochs. No pointers or FIFO ABI changes. */
+typedef struct {
+    uint32_t stream,epoch,max_us,notify_post,take_post;
+    uint16_t samples,errors,bins[6],same,cross,unknown,event;
+    uint8_t route;
+} ws63_rx_fifo_wait;
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
 #if (defined(WS63_AUDIO_PCM_SERVICE_TIMING) && !defined(WS63_AUDIO_PCM_BODY_PERIODIC)) || (defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && !defined(WS63_AUDIO_PCM_BODY_MEDIA_UPDATE)) || defined(WS63_AUDIO_PCM_1440_SESSION) || (defined(WS63_AUDIO_PCM_PSK4M) && !defined(WS63_AUDIO_PCM_BODY_PSK4M))
@@ -153,6 +165,10 @@ typedef struct {
     uint32_t native_parent,native_rx_epoch;
     uint16_t handle,event,sed_group,air_control;
     uint8_t present,time_valid;
+#ifdef WS63_RX_NOTIFY_STAGE
+    uint8_t notify_stage;
+    uint32_t notify_age_us;
+#endif
 #ifdef WS63_RX_WAKE_TRACE
     ws63_rx_wake_trace wake;
 #ifdef WS63_AUDIO_PCM_HOST_WALL
@@ -160,6 +176,12 @@ typedef struct {
 #endif
 #endif
 } ws63_rx_admission_sample;
+#ifdef WS63_RX_NOTIFY_STAGE
+_Static_assert(offsetof(ws63_rx_admission_sample,wake)==72,"fixed RX admission ABI");
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+_Static_assert(sizeof(ws63_rx_admission_sample)==152,"fixed RX admission and entry ABI");
+#endif
+#endif
 #endif
 typedef struct {
     audio_periodic_failure failure;
@@ -298,9 +320,15 @@ typedef struct ws63_service_channel {
     /* Parent-lifetime execution counts, not SDUs or successful reception. */
     struct { uint32_t checks,runs,gated,errors,saturated; } rx_entry;
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
-    struct { uint32_t checks,ready,runs,accepted,errors; } rx_after_llcp;
+    ws63_rx_checkpoint rx_after_llcp;
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
     struct { uint32_t due,advanced,late; } reserved_rx;
+    /* One decision per live checkpoint. Arm zero is before PUBLIC, one
+     * follows PUBLIC, two follows the single source/flush pair. */
+    struct ws63_ingress_pass {
+        ws63_rx_checkpoint count;
+        uint32_t empty,held,play,invalid,late;
+    } ingress[2][3];
 #endif
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
@@ -315,6 +343,10 @@ typedef struct ws63_service_channel {
 #endif
     /* Retired assembler epochs only; no payload/reference ownership. */
     ws63_service_rx_totals rx_totals;
+#ifdef WS63_RX_FIFO_WAIT
+    ws63_rx_fifo_wait fifo_wait[2];
+    uint32_t fifo_overflow;
+#endif
     ws63_rx_identity_observation rx_identity;
     ws63_radio_planner radio_planner;
     ws63_radio_review_input radio_input;
@@ -437,6 +469,9 @@ audio_result ws63_service_channel_poll(ws63_service_channel *);
 audio_result ws63_service_channel_poll_rx_entry(ws63_service_channel *);
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
 audio_result ws63_service_channel_poll_rx_after_llcp(ws63_service_channel *);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *,uint32_t parent,unsigned edge);
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
 audio_result ws63_service_channel_poll_rx_pre_tx(ws63_service_channel *,uint32_t generation);

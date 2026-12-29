@@ -7,6 +7,7 @@ import sys
 import argparse
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+import ingress
 import pair_counts as pc
 from pair_counts import pair,ledger,need,SERIAL
 
@@ -19,9 +20,57 @@ EXTRA = {'app/audio_control.c':'3d8add9b3d0dadaa72e29f866963c907dbc059d4ace090ac
          'app/audio_pcm_endpoint.c':'cf3050a5dcf198caa65e3aeaec0ba21b2977377378e3889ad5ea0ddc881992e4',
          'platform/ws63_service_timing.h':'9d1eaf6797778aab357d350cde4779760cde635916cd31521202d190a344f76d',
          'platform/ws63_service_timing.c':'acc7b1db60b4f72dd9451d1ce5f774d7abd0abee0cb218417ca69169d09d4bd1'}
+DUPLEX = {'app/audio_control.c':'a32b8fbbf44f87212038a97b7ac0d1fe0ea9d31c7441fef11396361fd7ff44ea',
+          'app/audio_pcm_endpoint.c':'525a46c5fb8545ab9489442129280592495e70998a7d840a8f1c35ebee55fcbc',
+          'platform/ws63_service_timing.h':'77dd9b0ec8aaebceec3f429dc0b1207326ff6810b3f6ce8f1b243183d1eb803b',
+          'platform/ws63_service_timing.c':'9fdc000c91d84e647573b55f6326e7d02ea592a818b1a5766d4b94ef66800d65',
+          'platform/ws63_turn_trace.h':'74eed1407f0c4d87793266c1fb0de40ef4ca46a3a2546b5f122577439070b322',
+          'platform/ws63_native_work.c':'610d919033d2151aa89eb7c7a1d77fbfa04620f19c03abda8d45f58e0f77a296',
+          'platform/ws63_native_iob.c':'3a3492419261a7c3cba3c5d85f817132c073a503669bad7b0987b5334597a647'}
 
 
-def turn(raw, parent, windows):
+REASONS = ('owner control priority dirty_control dirty_rx empty held sink fifo early late '
+           'credit race bound').split()
+EDGE_COUNTS = ['checks',*REASONS,'published','expired','other']
+
+
+def edges(raw,t,windows):
+    """D1 only. Each checked edge has one first decision. Only bound tickets can publish."""
+    fields=b'parent slot stream edge '+b' '.join(k.encode() for k in EDGE_COUNTS)
+    rows=ingress.rows(raw,b'TURN_EDGE',fields,4,b' overflow=0')
+    need(raw.find(b'[AUDIOPCM] TX_LEDGER ')<raw.find(b'TURN_EDGE') and raw.rfind(b'TURN_EDGE')<raw.find(MARK),
+         'misplaced TURN_EDGE')
+    def total(items):
+        return {k:sum(r[k] for r in items) for k in EDGE_COUNTS}
+    starts=[]
+    for i,w in enumerate(windows):
+        part=rows[2*i:2*i+2]
+        for j,r in enumerate(part,1):
+            need((r['parent'],r['slot'],r['stream'],r['edge'])==(t['parent'],i,w['tx_generation'],j),
+                 'crossed TURN_EDGE')
+            need(max(r[k] for k in EDGE_COUNTS)<2**16 and r['checks']==sum(r[k] for k in REASONS),
+                 'TURN_EDGE decision partition')
+            # A subsequent origin retires the preceding ticket as other before switching rows.
+            pending=r['bound']-r['published']-r['expired']-r['other']
+            need(0<=pending<=int(i==1 and bool(t['pending'])),'TURN_EDGE outcome partition')
+        local=total(part)
+        need(local['published']<=w['accepted'] and local['expired']<=w['tx_expired'] and
+             local['bound']<=w['generated'],'TURN_EDGE exceeds START')
+        starts.append(dict(index=i,generation=w['tx_generation'],before=part[0],after=part[1],totals=local))
+    x=total(rows)
+    need(all(sum(r['bound'] for r in rows[i::2])==t[k] for i,k in enumerate(('before','after'))) and
+         (x['published'],x['expired'],x['other'])==(t['matched'],t['expired'],t['other']) and
+         t['different']<=sum(min(w['select'],a['totals']['expired']+a['totals']['other'])
+                             for w,a in zip(windows,starts,strict=True)),'TURN_EDGE parent totals')
+    # Timing increments considered between two early/late gates. A lease check
+    # can report owner after timing, so this marginal has no exact edge split.
+    low=x['bound']+x['credit']+x['race']
+    need(low<=t['considered']<=low+x['early']+x['late']+x['owner'],'TURN_EDGE considered limits')
+    return dict(by_START=starts,totals=x,
+                scope='First decision per checkpoint. Late precedes binding. Expired follows binding. Published is local.')
+
+
+def turn(raw, parent, windows, *, require_edges=False):
     """One parent row, two real START populations. Edge is independent of generation."""
     rows=TURN.findall(raw)
     need(raw.count(b'TX_TURN')==len(rows)==1 and
@@ -34,7 +83,8 @@ def turn(raw, parent, windows):
          t['different']<=t['expired']+t['other'],'TX_TURN partition')
     out=dict(parent_totals=t,bound=bound,by_START=None,
              scope='Parent marginals. Edges are channel/public. Different overlaps failed claims. Other includes re-anchoring.')
-    if t['pending']:
+    detailed=require_edges or b'TURN_EDGE' in raw
+    if t['pending'] and not detailed:
         return dict(out,unresolved='pending ticket at report')
     need([w['index'] for w in windows]==[0,1] and 0<windows[0]['tx_generation']<windows[1]['tx_generation'],
          'wrong START ordinals')
@@ -44,6 +94,9 @@ def turn(raw, parent, windows):
              w['stale']<=w['tx_other'] and w['select']<=w['tx_expired']+w['tx_other'] and
              w['generated']==w['accepted']+w['tx_expired']+w['tx_other']+w['cancel_before_transport'],
              'unreconciled START')
+    if detailed:
+        out['edges']=edges(raw,t,windows)
+        if t['pending']:return dict(out,unresolved='pending ticket at report')
     def limits(n,cap):
         need(0<=n<=sum(cap) and min(cap)>=0, 'infeasible TX_TURN marginal')
         return [(max(0,n-cap[1-i]),min(n,cap[i])) for i in (0,1)]
@@ -128,10 +181,9 @@ def local(raw,b,build):
 
 def supplement(name,seal,g,pin_g,pin_t,board_seal,*,source='928d2c879a2477ad0777efd71358471ee72b0295'):
     need(re.fullmatch('[0-9a-f]{40}',source),'full source commit required')
-    profile=re.fullmatch(r'control-relay-(turn)-g(301|305)-([0-9]{8})-r1',name)
+    profile=re.fullmatch(r'control-relay-(turn|duplex)-g(301|305)-([0-9]{8})-r1',name)
     need(profile and g[-3:]==profile[2], 'wrong role or trace')
     family=profile[1]
-    need(source=='928d2c879a2477ad0777efd71358471ee72b0295','unreviewed TURN source')
     base=name[8:-3]
     need(g in SERIAL and name=='control-'+base+'-r1','wrong TURN campaign')
     read=sealed(pair.A/name,seal);board=sealed(pair.A/base,board_seal)
@@ -176,12 +228,16 @@ def supplement(name,seal,g,pin_g,pin_t,board_seal,*,source='928d2c879a2477ad0777
         need(parse(term)[s]=={k:v for k,v in sel.items() if k!='has_failure_or_exception'} and
              final['snapshots'][s]==sha256(board('board/exit/'+s+'/snapshot.json')).hexdigest() and
              resources['boards'][s]['quiet'] and resources['boards'][s]['resumed'],'crossed snapshot')
-        for path,h in EXTRA.items():pair.pinned(root/'source'/path,h)
+        for path,h in (EXTRA if family=='turn' else DUPLEX).items():pair.pinned(root/'source'/path,h)
         verify=parse(board('board/new/'+s+'/verify.json'))
         need(verify['app']==expected[s]['image_sha256'] and verify['signed'] and verify['all_bytes'] and
              verify['actual']==verify['expected'] and verify['boot_sha']==sha256(board('board/new/'+s+'/solo.uart.bin')).hexdigest(),
              'unbound installed image or solo UART')
         info[s]=local(logs[s],b,m)
+        ingress_report=ingress.audit(logs[s],b,m)
+        if family=='duplex':
+            need(ingress_report is not None,'missing FIFO counters')
+            info[s]['ingress']=ingress_report
     for s,t in (SERIAL,SERIAL[::-1]):
         direction=directions[s+'-to-'+t]=pc.direction(s,t,logs,r,expected,info)
         for w,tx,rx in zip(direction['windows'],r['boards'][s]['formal']['stopped_tx_reject_archive']['records'],
@@ -191,7 +247,8 @@ def supplement(name,seal,g,pin_g,pin_t,board_seal,*,source='928d2c879a2477ad0777
                      dispatches=w['formal']+w['dispatch_late'],native_minus_push=w['accepted']-w['pushes'])
         for key in ('stale','returned','return_over_target','dispatches','native_minus_push'):
             direction['totals'][key]=sum(w[key] for w in direction['windows'])
-        info[s]['turn']=turn(logs[s],info[s]['native']['generation'],direction['windows'])
+        info[s]['turn']=turn(logs[s],info[s]['native']['generation'],direction['windows'],
+                             require_edges=family=='duplex')
     missing=[s for s,b in info.items() if b['turn']['by_START'] is None]
     return dict(result,status='pending TURN ticket' if missing else 'supplement only',turn_unresolved=missing,
                 boards=info,directions=directions,

@@ -8,6 +8,7 @@ P = Path.cwd()/'tools/ws63_audio'
 sys.path[:0] = [str(P), str(P/'relay_radio')]
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import queue_slack
+import ingress
 import body_direction_ledger as ledger
 import source_distribution_evidence as dist
 from pcm_session_evidence import tx_credit_checks
@@ -259,6 +260,7 @@ def admission_irqs(data, b, build, rx):
             s['irq_observation'] = dict(scope='publication_to_'+{
                 'reservation_to_entry':'entry','previous_entry_to_exit':'previous_exit'}[e['scope']],
                 **{k:window[k] for k in ('covered_us','tracked_irq_us','marginal_us')})
+    return wake
 
 
 def board_summary(data, b, build, policy):
@@ -274,8 +276,7 @@ def timing_counts(data, b, build, policy, parent, unconfirmed):
     cutoff = dist.tx_cutoff_observation(data, build, f, t, expiry)
     irq = dist.irq_custody(data, build)
     rx = dist.rx_expiry_observation(data, f, t)
-    if rx['observation_pass']:
-        admission_irqs(data, b, build, rx)
+    wake = admission_irqs(data, b, build, rx) if rx['observation_pass'] else None
     credit = tx_credit_checks(data)
     need(credit['pass'] and irq['selected'] and all(x['observation_pass'] for x in
          (expiry, cutoff, irq, f['source_distribution'])), 'incomplete lifetime or first-late evidence')
@@ -286,6 +287,9 @@ def timing_counts(data, b, build, policy, parent, unconfirmed):
     queue = queue_slack.audit(data, build, f, t, native)
     if queue is not None:
         local['queue_slack'] = queue
+    observation = ingress.audit(data, b, build, wake=wake)
+    if observation is not None:
+        local['ingress'] = observation
     frontiers = [ledger.first_late_sample(s, n, x['selection_freshness_late'], split_clock=True)
                  for s,n,x in zip(f['stopped_tx_reject_archive']['records'],
                                   cutoff['cycles'], expiry['cycles'], strict=True)]

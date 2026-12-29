@@ -1172,13 +1172,16 @@ audio_result ws63_native_work_source_mark(uint32_t parent,uint32_t generation,ui
 }
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
-int ws63_native_work_host_source_allowed(uint32_t parent,uint32_t generation)
+int ws63_native_work_host_source_allowed(uint32_t parent,uint32_t generation,unsigned *dirty)
 {
     unsigned key=osal_irq_lock();
-    int allowed=source_context() && work.enabled && work.pending && !work.producing &&
-        !source_jobs.marked && !(work.dirty&24u) && source_jobs.stats.budget_us &&
+    int eligible=source_context() && work.enabled && work.pending && !work.producing && !source_jobs.marked;
+    unsigned reasons=eligible?(work.dirty&24u):0;
+    int allowed=eligible && !reasons && source_jobs.stats.budget_us &&
         parent==source_jobs.stats.parent && generation==source_jobs.stats.generation;
-    osal_irq_restore(key);return allowed;
+    osal_irq_restore(key);
+    if(dirty)*dirty=reasons;
+    return allowed;
 }
 #endif
 audio_result ws63_native_work_source_external(const ws63_source_job_sample *p)
@@ -1571,6 +1574,21 @@ uint32_t ws63_native_work_rx_notice_locked(ws63_rx_wake_trace *r)
     r->cancelled=work.stats.cancelled;r->valid=(uint8_t)(work.dirty<=UINT8_MAX);
     return work.rx_serial;
 }
+#ifdef WS63_RX_NOTIFY_STAGE
+uint8_t ws63_native_work_rx_stage_locked(const ws63_rx_wake_trace *r,uint64_t enqueued,uint32_t *age)
+{
+    *age=0; /* the same FIFO slot may last have carried another post */
+    if(!r->valid || !r->notify_token || r->notify_token!=work.publication ||
+       !r->notify_post || r->notify_post!=work.stats.posted ||
+       (r->state&(WS63_RX_PENDING|WS63_RX_ACTIVE|WS63_RX_PRODUCING))!=(WS63_RX_PENDING|WS63_RX_ACTIVE) ||
+       !source_jobs.running || source_jobs.post!=r->notify_post || host_stage.post!=r->notify_post ||
+       !source_jobs.entered_us || host_stage.begin_us<source_jobs.entered_us ||
+       host_stage.stage<WS63_STAGE_ENTRY || host_stage.stage>WS63_HOST_STAGE_LAST ||
+       enqueued<host_stage.begin_us || enqueued-host_stage.begin_us>UINT32_MAX)return 0;
+    *age=(uint32_t)(enqueued-host_stage.begin_us);
+    return (uint8_t)host_stage.stage; /* last marker, not an interrupted PC */
+}
+#endif
 uint8_t ws63_native_work_rx_route_locked(uint32_t before)
 {
     /* Consume synchronously under the outer FIFO lock. Never borrow the

@@ -27,6 +27,20 @@ def packet(**kwargs):
             b' irq=0\r\n[AUDIOPCM] QUEUE_SLACK ...\r\n')
 
 
+def detailed(change=None,**parent):
+    # C order, independent of the decoder. Edge 1 in START 0 expires after binding.
+    records=[]
+    for n in range(4):
+        group=n//2
+        r=dict(parent=7,slot=group,stream=5+group,edge=n%2+1,checks=24,owner=1,
+               control=1,priority=1,dirty_control=1,dirty_rx=1,empty=1,held=1,sink=1,fifo=1,
+               early=11,late=1,credit=1,race=1,bound=1,published=int(n!=0),expired=int(n==0),other=0,overflow=0)
+        r.update((change or {}).get(n,{}))
+        records.append(b'[AUDIOPCM] TURN_EDGE version=1 '+b' '.join(
+            k.encode()+b'='+str(v).encode() for k,v in r.items())+b' irq=0\r\n')
+    return packet(**parent).replace(x.MARK,b''.join(records)+x.MARK)
+
+
 class Tests(unittest.TestCase):
     w=[dict(index=i,tx_generation=5+i,accepted=i+1,tx_expired=1-i,tx_other=0,stale=0,
             cancel_before_transport=0,select=1-i,generated=2) for i in (0,1)]
@@ -47,6 +61,35 @@ class Tests(unittest.TestCase):
                     packet(matched=2,expired=2),packet(matched=1),packet().replace(b'irq=0',b'irq=1')):
             with self.assertRaises(ValueError):x.turn(raw,7,self.w)
         with self.assertRaises(ValueError):x.turn(packet(),7,self.w[::-1])
+
+    def test_decision_trace(self):
+        t=x.turn(detailed(),7,self.w,require_edges=True)['edges']
+        a,b=t['by_START']
+        self.assertEqual((a['before']['expired'],a['after']['published'],b['totals']['published']),(1,1,2))
+        self.assertEqual((t['totals']['checks'],t['totals']['late'],t['totals']['expired']),(96,4,1))
+        self.assertEqual((a['totals']['dirty_control'],b['totals']['dirty_rx']),(2,2))
+        # Maximal uint16 without a subsequent lost increment is representable.
+        x.turn(detailed({2:dict(checks=65535,empty=65512)}),7,self.w)
+        for considered in (12,64):x.turn(detailed(considered=considered),7,self.w)
+        p=x.turn(detailed({3:dict(published=0)},matched=2,pending=405),7,self.w)
+        self.assertIsNone(p['by_START'])
+        self.assertIn('unresolved',p)
+        x.turn(detailed({0:dict(expired=0,other=1)},expired=0,other=1,different=0),7,self.w)
+        self.assertNotIn('edges',x.turn(packet(),7,self.w))
+
+    def test_decision_reject(self):
+        raw=detailed()
+        a,b,c,d,e,f,g=raw.splitlines(keepends=True)
+        for bad in (packet(),a+b+c+d+f+g,a+b+c+d+e+e+f+g,a+c+b+d+e+f+g,a+b+c+d+f+e+g,
+                    raw.replace(b'version=1',b'version=2',1),raw.replace(b'irq=0',b'irq=1',1),
+                    raw.replace(b'dirty_control=1',b'dirty_control=01',1),
+                    detailed(considered=11),detailed(considered=65),detailed(before=1,after=3),
+                    detailed(matched=2,other=1),detailed({1:dict(published=0)},matched=2,pending=405),
+                    detailed({0:dict(expired=0,published=1),3:dict(published=0,expired=1)})):
+            with self.assertRaises(ValueError):x.turn(bad,7,self.w,require_edges=True)
+        for edit in (dict(parent=8),dict(slot=1),dict(stream=6),dict(edge=2),dict(overflow=1),
+                     dict(checks=65536,owner=65513),dict(checks=23),dict(expired=0),dict(published=1)):
+            with self.assertRaises(ValueError):x.turn(detailed({0:edit}),7,self.w)
 
     def test_no_media(self):
         def bad(name):

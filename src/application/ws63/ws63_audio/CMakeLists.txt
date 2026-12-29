@@ -4357,6 +4357,12 @@ foreach(body_periodic_mode plain secure host2000 ready controller psk4m psk4m_re
         if(body_periodic_kind STREQUAL "channel")
             add_executable(${body_periodic_target} tests/test_body_periodic_channel.c platform/ws63_service_channel.c
                 platform/ws63_service_timing.c platform/ws63_service_timed_sdu.c platform/ws63_service_sdu.c platform/ws63_radio_planner.c)
+            if(body_periodic_mode STREQUAL "psk4m_reserve")
+                target_compile_definitions(${body_periodic_target} PRIVATE WS63_AUDIO_PCM_RX_ADMISSION_TRACE=1
+                    WS63_AUDIO_PCM_R1_FAILURES=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_POST_PHASES=1
+                    WS63_AUDIO_PCM_RELAY_SOURCE=1 WS63_AUDIO_PCM_SOURCE_PREPARE=1 WS63_AUDIO_PCM_RX_WAKE_DRAIN=1
+                    WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1)
+            endif()
         elseif(body_periodic_kind STREQUAL "native_rx")
             add_executable(${body_periodic_target} tests/test_body_native_channel.c platform/ws63_service_channel.c
                 platform/ws63_service_timing.c platform/ws63_service_timed_sdu.c platform/ws63_service_sdu.c
@@ -4449,6 +4455,16 @@ foreach(body_task_mode plain secure pretx control held rxwake reservewake)
             endif()
         endforeach()
         if(body_task_mode STREQUAL "reservewake")
+            foreach(stop_mode 0 1)
+                add_test(NAME actual_BODY_before_public_${body_task_role}_${stop_mode}
+                    COMMAND ${body_task_target} ${body_task_role} ${stop_mode} before-public)
+                add_test(NAME actual_BODY_dispatch_public_${body_task_role}_${stop_mode}
+                    COMMAND ${body_task_target} ${body_task_role} ${stop_mode} dispatch-public)
+                add_test(NAME actual_BODY_after_public_${body_task_role}_${stop_mode}
+                    COMMAND ${body_task_target} ${body_task_role} ${stop_mode} after-public)
+                add_test(NAME actual_BODY_after_source_${body_task_role}_${stop_mode}
+                    COMMAND ${body_task_target} ${body_task_role} ${stop_mode} after-source)
+            endforeach()
             foreach(edge on-time cutoff)
                 add_test(NAME actual_BODY_reserve_held_${body_task_role}_${edge}
                     COMMAND ${body_task_target} ${body_task_role} 0 ${edge})
@@ -5217,7 +5233,7 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME checked_native_RX_during_source_and_Host_handoff COMMAND test_rx_handoff_composition)
 
-foreach(target IN ITEMS test_rx_wake_drain test_rx_queued_wake_defer test_host_deadline_defer test_rx_wake_receipt test_rx_reserve_irq)
+foreach(target IN ITEMS test_rx_wake_drain test_rx_queued_wake_defer test_host_deadline_defer test_rx_wake_receipt test_rx_reserve_irq test_rx_notify_stage)
     add_executable(${target} tests/test_rx_wake_drain.c
         platform/ws63_native_iob.c platform/ws63_native_work.c)
     target_include_directories(${target} PRIVATE include core platform tests/native_stubs)
@@ -5234,12 +5250,16 @@ foreach(target IN ITEMS test_rx_wake_drain test_rx_queued_wake_defer test_host_d
 endforeach()
 target_compile_definitions(test_rx_queued_wake_defer PRIVATE WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1)
 target_compile_definitions(test_host_deadline_defer PRIVATE WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1 WS63_AUDIO_PCM_HOST_DEADLINE_DEFER=1)
-foreach(target IN ITEMS test_rx_wake_receipt test_rx_reserve_irq)
+foreach(target IN ITEMS test_rx_wake_receipt test_rx_reserve_irq test_rx_notify_stage)
     target_compile_definitions(${target} PRIVATE WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1 WS63_AUDIO_PCM_HOST_DEADLINE_DEFER=1
         WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_RX_ADMISSION_TRACE=1)
 endforeach()
-target_compile_definitions(test_rx_reserve_irq PRIVATE WS63_AUDIO_PCM_HOST_WALL=1 WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS=1
-    WS63_AUDIO_PCM_HOST_STAGES=1 WS63_AUDIO_PCM_HOST_HISTORY=1 WS63_AUDIO_PCM_TX_IRQ_COST=1)
+foreach(target IN ITEMS test_rx_reserve_irq test_rx_notify_stage)
+    target_compile_definitions(${target} PRIVATE WS63_AUDIO_PCM_HOST_WALL=1 WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS=1
+        WS63_AUDIO_PCM_HOST_STAGES=1 WS63_AUDIO_PCM_HOST_HISTORY=1 WS63_AUDIO_PCM_TX_IRQ_COST=1)
+endforeach()
+target_compile_definitions(test_rx_notify_stage PRIVATE WS63_AUDIO_PCM_TX_RESERVE=1)
+add_test(NAME periodic_rx_notification_retains_its_own_host_marker COMMAND test_rx_notify_stage)
 add_test(NAME RX_wake_ack_actual_native_FIFO_and_work_lease COMMAND test_rx_wake_drain)
 add_test(NAME RX_queued_wake_defers_until_execution_or_cancellation COMMAND test_rx_queued_wake_defer)
 add_test(NAME host_deadline_defers_only_when_owned_and_rearms_on_exit_or_cancel COMMAND test_host_deadline_defer)

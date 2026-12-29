@@ -6,6 +6,15 @@
 #include "audio_ws63_profile.h"
 #include "ws63_radio_review_pcm.h"
 #include <stdlib.h>
+#ifdef WS63_RX_FIFO_WAIT
+static unsigned fixture_irq_lock;
+unsigned osal_irq_lock(void){assert(!fixture_irq_lock);fixture_irq_lock=1;return 0;}
+void osal_irq_restore(unsigned key){assert(!key && fixture_irq_lock);fixture_irq_lock=0;}
+audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *out)
+{(void)out;return AUDIO_E_BUSY;}
+audio_result ws63_native_work_snapshot(ws63_host_snapshot *out)
+{(void)out;return AUDIO_E_BUSY;}
+#endif
 static audio_context core;
 static ws63_service_channel channel;
 static audio_as_owner owner;
@@ -488,6 +497,11 @@ int main(int argc,char **argv)
         ws63_native_rx input={.generation=owner.generation,.handle=3,.stream_epoch=rx_epoch,.metadata_valid=1,
             .status=0x8000,.length=323,.native_base=current_group,.native_event=sequence,.group_counter=sequence};
         memcpy(input.payload,owned_body,323);
+#ifdef WS63_RX_FIFO_WAIT
+        input.enqueue_before_us=now-4029u;input.enqueue_after_us=now-4028u;input.dequeued_us=now;
+        input.wake=(ws63_rx_wake_trace){.notify_token=215,.notify_post=215,.take_token=216,
+            .take_post=216,.valid=1,.state=WS63_RX_PENDING|WS63_RX_ACTIVE,.route=WS63_RX_WAKE_ACTIVE};
+#endif
         for(unsigned bad=0;bad<2;bad++) {
             ws63_native_rx malformed=input;
             if(bad)malformed.payload[0]|=2;else malformed.payload[2]=1;
@@ -495,7 +509,18 @@ int main(int argc,char **argv)
             assert(received==cycle && !channel.rx.stats.used && !core.stats.rx_used && !channel.fault);
         }
         native_rx(&input,native_user);old=input;old_stream=tx;
+#ifdef WS63_RX_FIFO_WAIT
+        input.enqueue_after_us=now-250u;input.wake.notify_post=216;input.wake.notify_token=216;
+#endif
         native_rx(&input,native_user); /* same standard identity: never double-deliver */
+#ifdef WS63_RX_FIFO_WAIT
+        const ws63_rx_fifo_wait *fifo=&channel.fifo_wait[cycle];
+        assert(!channel.fifo_overflow && fifo->stream==generation && fifo->epoch==rx_epoch &&
+               fifo->samples==2 && fifo->samples==channel.rx.causes.push_attempts && !fifo->errors &&
+               fifo->bins[1]==1 && fifo->bins[5]==1 && fifo->max_us==4028 && fifo->event==sequence &&
+               fifo->notify_post==215 && fifo->take_post==216 && fifo->route==WS63_RX_WAKE_ACTIVE &&
+               fifo->same==1 && fifo->cross==1 && !fifo->unknown);
+#endif
         assert(channel.rx.stats.accepted==1 && !channel.rx.stats.delivered && received==cycle);
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE
         assert(rx_task_calls==old_latches && controller_queries>old_queries &&
@@ -508,6 +533,9 @@ int main(int argc,char **argv)
         operation(AUDIO_STOP);assert(core.state==AUDIO_STOPPING && stop_token);
         assert(ws63_service_channel_poll(&channel)==AUDIO_E_BUSY && channel.ready && tx_live && tx_inflight);
         uint32_t stopped=channel.rx_stopped;native_rx(&old,native_user);assert(channel.rx_stopped==stopped+1u);
+#ifdef WS63_RX_FIFO_WAIT
+        assert(fifo->samples==2 && !fifo->errors);
+#endif
         now=play_us;assert(audio_poll(&core)==AUDIO_OK && consumed==cycle+1u && core.state==AUDIO_STOPPING);
         test_returns[0]=(ws63_native_tx_result){.generation=owner.generation,.source_generation=generation,
             .ticket=ticket,.length=323,.result=AUDIO_E_TX_UNCONFIRMED,.wire_counter=current_group,.targeted=1,

@@ -101,6 +101,9 @@ audio_result audio_service_session_fault_reports_flush(uint32_t parent_generatio
 audio_result audio_service_session_body_task_service(unsigned boundary);
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
 audio_result audio_service_session_rx_after_llcp(void);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+audio_result audio_service_session_rx_checkpoint(uint32_t parent,unsigned edge);
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
 audio_result audio_service_session_body_held_rx(uint32_t generation);
@@ -125,8 +128,10 @@ audio_result audio_service_session_pcm_bind_context(uint32_t,const audio_callbac
 audio_result audio_service_session_pcm_source_origin(uint32_t stream_generation,
     uint64_t *origin_us,uint64_t *producer_us);
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
+#include "ws63_turn_trace.h"
+ws63_turn_edge *audio_service_session_turn_trace(uint32_t parent,unsigned edge);
 int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,
-    uint32_t ordinal,uint64_t now);
+    uint32_t ordinal,uint64_t now,ws63_turn_edge *trace);
 void audio_service_session_pcm_turn_bind(uint32_t ticket,unsigned edge);
 #endif
 audio_result audio_service_session_pcm_collect_tx(uint32_t stream_generation,uint16_t *collected);

@@ -85,3 +85,18 @@ python3 -IB "$p/test_turn_counts.py"
 各自的边际范围。considered 可重复，different 和失败分类会重叠，未结票
 不产生范围。范围端点不可相加推断实际分段命中。历史夹具测试需要封存的
 WINDOW 证据，正式统计只读原串口。
+
+### DUPLEX 快速取队和两处 TX 检查
+
+复用上面的 turn_counts.py 命令，输入改用 control-relay-duplex-g{305,301}-日期-r1
+和对应两个封存目录的摘要、构建清单摘要，末尾位置参数指定本轮完整提交号。
+仅在固定的 D 固件身份下要求两段各两行 TURN_EDGE、三行 RX_CHECKPOINT、
+一行 RX_FIFO_WAIT 和已留样的 R1_RX_NOTICE。核验程序只读，不访问设备。
+在仓库根执行 python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio。
+
+TURN_EDGE 的每次检查只记录实际遇到的第一条条件。expired 是接管后提交超时，
+过早、接管前已过期、已有工作、未准备和 RX 避让另计。RX_CHECKPOINT 的
+0/1/2 对应 PUBLIC 前、PUBLIC 后和 source/flush 后，ready 至多取一条。
+等待区间从入队结束算到取队，按 250、500、1000、2000、3000 µs 划分，
+等号进后一档。active 只指当时通知与取队可对应的同一或紧邻 post，未知另记。
+不把 IRQ 最近阶段当作 CPU 耗时或完整因果。分项不得覆盖原封存与正式判据。

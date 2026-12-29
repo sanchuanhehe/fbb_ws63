@@ -84,6 +84,24 @@ enum { AUDIO_WS63_PERIODIC_POLICY_VERSION=AUDIO_WS63_BODY_TIMING_REVISION, AUDIO
     AUDIO_WS63_PERIODIC_READY_PHASE_US=(AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US+AUDIO_WS63_PERIODIC_SOURCE_PHASE_US+AUDIO_WS63_PERIODIC_SOURCE_WORK_US)/2,
     AUDIO_WS63_PERIODIC_READY_JITTER_US=(AUDIO_WS63_PERIODIC_SOURCE_PHASE_US+AUDIO_WS63_PERIODIC_SOURCE_WORK_US-AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US+1)/2 };
 
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* Rank conditional task-local hints by latest service start. Subtracting
+ * the same sample of now would not change this order. A released job
+ * remains subject to all real-time and ownership gates. Zero means absent
+ * on input only. Saturate instead of giving a very early target low urgency. */
+static inline uint64_t audio_ws63_latest_start(uint64_t due,uint32_t work)
+{
+    if(!due)return UINT64_MAX;
+    return due>work?due-work:0;
+}
+static inline uint64_t audio_ws63_dispatch_start(uint64_t target)
+{
+    _Static_assert(AUDIO_WS63_PERIODIC_DISPATCH_WINDOW_US==AUDIO_WS63_PERIODIC_RESPONSE_US,
+        "recalculate release + dispatch window - response budget");
+    return target?target:UINT64_MAX;
+}
+#endif
+
 /* Versioned adapter policy, NOT the complete standard/chip capability.
  * See docs/ws63_audio/fixed-radio-profile-audit.txt for source evidence.
  * Changing this profile requires airtime, native ABI and two-board validation;

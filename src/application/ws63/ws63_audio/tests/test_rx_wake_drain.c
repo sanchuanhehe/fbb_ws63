@@ -15,6 +15,33 @@ static unsigned offer_prepare,prepared;
 #ifdef WS63_RX_WAKE_TRACE
 static unsigned producer_feed,tail_feed;
 static ws63_rx_wake_trace previous_wake,last_wake;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+#ifndef WS63_RX_NOTIFY_STAGE
+#error "TX reserve fixture must exercise the RX notification stage"
+#endif
+_Static_assert(sizeof(ws63_native_rx)==752,"fixed reserve ABI");
+static uint8_t next_marker,last_marker,previous_marker;
+static uint64_t marked_at[2];
+static void stamp_marker(void)
+{
+    assert(ws63_native_work_stage(next_marker)==AUDIO_OK);
+    marked_at[posts&1u]=work_clock;
+    unsigned key=osal_irq_lock();
+    ws63_rx_wake_trace current={0};uint32_t age=77;
+    (void)ws63_native_work_rx_notice_locked(&current);
+    uint64_t t=work_clock;
+    assert(ws63_native_work_rx_stage_locked(&current,t,&age)==next_marker && age==0);
+    assert(ws63_native_work_rx_stage_locked(&current,t+UINT32_MAX,&age)==next_marker && age==UINT32_MAX);
+    assert(!ws63_native_work_rx_stage_locked(&current,t+UINT32_MAX+1,&age) && !age);
+    assert(!ws63_native_work_rx_stage_locked(&current,t-1,&age) && !age);
+    ++current.notify_post;
+    assert(!ws63_native_work_rx_stage_locked(&current,t+1,&age) && !age);
+    --current.notify_post;++current.notify_token;
+    assert(!ws63_native_work_rx_stage_locked(&current,t+1,&age) && !age);
+    assert(work_clock==t && nesting==1);
+    osal_irq_restore(key);next_marker=0;
+}
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_WALL
 static ws63_host_snapshot gap_observed;
@@ -49,6 +76,13 @@ static void received_for_drain(const ws63_native_rx *r,void *unused)
     ++native_callbacks;
 #ifdef WS63_RX_WAKE_TRACE
     previous_wake=last_wake;last_wake=r->wake;
+#ifdef WS63_RX_NOTIFY_STAGE
+    previous_marker=last_marker;last_marker=r->notify_stage;
+    if(last_marker) {
+        assert(last_wake.state&WS63_RX_ACTIVE);
+        assert(r->notify_age_us && r->enqueue_after_us-r->notify_age_us==marked_at[last_wake.notify_post&1u]);
+    } else assert(!r->notify_age_us);
+#endif
     assert(last_wake.valid && last_wake.take_post==posts && last_wake.take_token &&
            last_wake.reserve_us && last_wake.reserve_us<=r->dequeued_us);
 #ifdef WS63_AUDIO_PCM_HOST_WALL
@@ -91,6 +125,9 @@ static audio_result prepare_in_producer(uint32_t generation,uint64_t due)
 static void host_for_drain(void *unused)
 {
     (void)unused;assert(rx_tid==15 && !nesting && !in_irq);
+#ifdef WS63_RX_NOTIFY_STAGE
+    if(next_marker)stamp_marker();
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_WALL
     assert(ws63_native_work_source_scope(gap_parent,gap_generation,10000)==AUDIO_OK);
     if(sample_gap)assert(ws63_native_work_snapshot(&gap_observed)==AUDIO_OK);
@@ -230,7 +267,13 @@ int main(void)
     sample_gap=0;
 #endif
     for(unsigned mask=0;mask<16;mask++) {
+#ifdef WS63_RX_NOTIFY_STAGE
+        if(!mask)next_marker=WS63_STAGE_TX_COMPLETION;
+#endif
         other=mask;host_feed=1;turn();rx_tid=15;
+#ifdef WS63_RX_NOTIFY_STAGE
+        assert(last_marker==(mask?0:WS63_STAGE_TX_COMPLETION)); /* includes reuse of the marked slot */
+#endif
         ws63_receive_drain_stats s=drain_stats();assert(s.source_mask==mask && s.cleared);
         rx_tid=14;other=0;
         if(mask)notified_turn();
@@ -327,7 +370,17 @@ int main(void)
     /* The previous callback has finished polling. A second publication
      * inside the next callback shares the consuming post but not the token
      * at notification. A single per-post receipt would lose the first. */
-    tail_feed=1;turn();host_feed=1;notified_turn();
+#ifdef WS63_RX_NOTIFY_STAGE
+    next_marker=WS63_STAGE_PERIODIC;
+#endif
+    tail_feed=1;turn();
+#ifdef WS63_RX_NOTIFY_STAGE
+    next_marker=WS63_STAGE_PUBLIC;
+#endif
+    host_feed=1;notified_turn();
+#ifdef WS63_RX_NOTIFY_STAGE
+    assert(previous_marker==WS63_STAGE_PERIODIC && last_marker==WS63_STAGE_PUBLIC);
+#endif
     assert(previous_wake.route==WS63_RX_WAKE_ACTIVE && (previous_wake.state&WS63_RX_ACTIVE) &&
            previous_wake.notify_token!=previous_wake.take_token && !(previous_wake.dirty&16u));
     assert(last_wake.route==WS63_RX_WAKE_ACTIVE && last_wake.state==(WS63_RX_PENDING|WS63_RX_ACTIVE) &&

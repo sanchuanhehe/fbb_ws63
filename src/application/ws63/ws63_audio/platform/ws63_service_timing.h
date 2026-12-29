@@ -1,6 +1,9 @@
 #ifndef WS63_SERVICE_TIMING_H
 #define WS63_SERVICE_TIMING_H
 #include "audio_iob_collect.h"
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+#include "ws63_turn_trace.h"
+#endif
 #include "ws63_native_tx.h"
 #include "ws63_service_tx.h"
 #include "ws63_controller_clock.h"
@@ -277,7 +280,11 @@ typedef struct {
     /* One Host, one outstanding early claim. No data or Controller pointer.
      * A nominal projection can order work but cannot grant a publication. */
     struct {
-        uint64_t first_pdu,prepare_us,after_us,through_us,expected;
+        uint64_t first_pdu,prepare_us,after_us,through_us,expected,first_rx_us,anchor_group;
+        uint32_t anchor_tick;
+        ws63_turn_stream rows[2];
+        ws63_turn_reason decision;
+        uint8_t used,edge,overflow;
         uint32_t parent,stream,period_us,ordinal,ticket;
         uint32_t considered,early[2],matched,expired,different,stale;
     } turn;
