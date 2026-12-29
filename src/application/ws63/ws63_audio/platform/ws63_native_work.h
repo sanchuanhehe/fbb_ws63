@@ -507,6 +507,9 @@ audio_result ws63_native_work_source_external(const ws63_source_job_sample *);
 /* A live Host callback with no source job and no waiting urgent RX/control. */
 int ws63_native_work_host_source_allowed(uint32_t parent,uint32_t generation,unsigned *dirty);
 void ws63_native_work_note_host_prepared_source(void);
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+int ws63_native_work_host_tail_allowed(uint32_t parent,uint32_t generation);
+#endif
 #endif
 audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *,ws63_source_job_sample *);
 #ifdef WS63_AUDIO_PCM_POST_PHASES

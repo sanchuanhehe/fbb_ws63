@@ -1172,6 +1172,19 @@ audio_result ws63_native_work_source_mark(uint32_t parent,uint32_t generation,ui
 }
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+/* Caller has finished the ordinary source pass. A real RX indication is
+ * expected; it remains pending. Never authorize TX from this predicate. */
+int ws63_native_work_host_tail_allowed(uint32_t parent,uint32_t generation)
+{
+    unsigned key=osal_irq_lock();
+    int ok=source_context() && work.enabled && work.pending && !work.producing &&
+        !source_jobs.marked && !(work.dirty&8u) && source_jobs.stats.budget_us &&
+        parent==source_jobs.stats.parent && generation==source_jobs.stats.generation;
+    osal_irq_restore(key);
+    return ok;
+}
+#endif
 int ws63_native_work_host_source_allowed(uint32_t parent,uint32_t generation,unsigned *dirty)
 {
     unsigned key=osal_irq_lock();

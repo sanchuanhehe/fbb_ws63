@@ -2504,6 +2504,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
 #if defined(WS63_AUDIO_PCM_RX_AFTER_LLCP) && defined(WS63_AUDIO_PCM_RX_ENTRY)
         const ws63_turn_stream *w=&timing->turn.rows[i];
         const struct ws63_ingress_pass *a=channel.ingress[i];
+        osal_printk("[AUDIOPCM] TAIL_PLAY version=1 parent=%u slot=%u stream=%u checked=%u consumed=%u open=%u irq=%d\r\n",
+            channel.generation,i,w->stream,channel.tail_play[i].checked,channel.tail_play[i].consumed,
+            channel.tail_play[i].open,osal_in_interrupt());
         osal_printk("[AUDIOPCM] AUTH_PLAY version=1 parent=%u slot=%u stream=%u checked=%u consumed=%u open=%u irq=%d\r\n",
             channel.generation,i,w->stream,channel.auth_play[i].checked,channel.auth_play[i].consumed,
             channel.auth_play[i].open,osal_in_interrupt());
@@ -2867,6 +2870,17 @@ audio_result audio_service_session_play_due(uint32_t parent,uint32_t stream,unsi
        !channel.transmitting || channel.rx.stats.used || !channel.receiving ||
        ws63_native_iob_rx_head_matches(channel.native.handle,parent,channel.rx_epoch)))return AUDIO_E_BUSY;
     return r;
+}
+audio_result audio_service_session_play_before_rearm(uint32_t parent)
+{
+    /* Cheap negative test. A real head is only a reason to look again
+     * under the live play guard; it grants no FIFO or timer ownership. */
+    uint32_t stream=channel.stream_generation;
+    if(!channel.bound || channel.generation!=parent || !channel.rx_epoch_active ||
+       channel.rx.stats.used || !ws63_native_iob_rx_head_matches(channel.native.handle,parent,channel.rx_epoch) ||
+       !audio_service_session_pcm_idle_eligible(stream) || peer.pending || peer.issuing ||
+       owner.dispatching || !ws63_native_work_host_tail_allowed(parent,stream))return AUDIO_E_BUSY;
+    return ws63_service_channel_play_before_rearm(&channel,parent,stream);
 }
 audio_result audio_service_session_rx_checkpoint(uint32_t parent,unsigned edge)
 {

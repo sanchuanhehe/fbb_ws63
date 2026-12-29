@@ -2375,11 +2375,12 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
     if(s->rx.causes.push_late!=late)rx_entry_count(s,&pass->late);
     return result;
 }
-/* Called only by the Host before PUBLIC, outside FIFO custody and before
- * acquiring the prepared slot. A stale hint cannot run the application.
- * The same core lock checks the current generation, callback/STOP state,
- * deadline and next sequence. Preserve the original PUBLIC fall-through. */
-audio_result ws63_service_channel_play_due(ws63_service_channel *s,uint32_t parent,uint32_t stream,unsigned after_auth)
+/* Called by the serialized Host, never with a borrowed descriptor. The
+ * two TX claim sites cannot play through an outstanding native head. The
+ * ordinary tail is different: no more TX decisions this turn. If a due
+ * sink would block the last FIFO check, serve exactly that sink first. */
+enum play_site { PLAY_PUBLIC, PLAY_AUTH, PLAY_REARM };
+static audio_result play_owned(ws63_service_channel *s,uint32_t parent,uint32_t stream,enum play_site site)
 {
     if(!context(s) || s->busy || s->body_task_service.running)return AUDIO_E_CONTEXT;
     if(!parent || !stream || parent!=s->generation || stream!=s->stream_generation)
@@ -2389,26 +2390,55 @@ audio_result ws63_service_channel_play_due(ws63_service_channel *s,uint32_t pare
        s->fault || s->radio_lost || s->closing || s->local_receive_closed || s->parent_update_pending ||
        !s->rx_epoch_active || s->rx_totals.epochs>=2 || s->rx_resyncs || s->rx.stats.used ||
        s->native.state!=WS63_CHANNEL_LINK_READY || s->native.stop_requested || s->native.native_retired ||
-       !ws63_native_llcp_parent_alive(s->acb,parent) ||
-       ws63_native_iob_rx_head_matches(s->native.handle,parent,s->rx_epoch))return AUDIO_E_BUSY;
+       !ws63_native_llcp_parent_alive(s->acb,parent))return AUDIO_E_BUSY;
+    const uint32_t epoch=s->rx_epoch;
+    const uint16_t handle=s->native.handle;
+    uint64_t head=UINT64_MAX;
+    if(site==PLAY_REARM) {
+        if(!s->transmitting || !s->tx_open || !s->native.owned || s->native.fault ||
+           s->native.needs_parent_close || s->owner->streaming!=3 || s->owner->associated!=3 ||
+           !ws63_native_iob_rx_head_counter(handle,parent,epoch,&head) || head==UINT64_MAX)
+            return AUDIO_E_BUSY;
+        uint64_t due;
+        if(audio_backend_next_playout(s->media_context,stream,&due)!=AUDIO_OK ||
+           !due || uapi_tcxo_get_us()<due)return AUDIO_E_BUSY;
+    } else if(ws63_native_iob_rx_head_matches(handle,parent,epoch))return AUDIO_E_BUSY;
 #ifdef WS63_AUDIO_PCM_SECURE
     audio_result live=ws63_native_iob_secure(s->native.handle,parent);
     if(live!=AUDIO_OK)return live;
 #endif
     const unsigned slot=s->rx_totals.epochs;
-    if(after_auth)rx_entry_count(s,&s->auth_play[slot].checked);
+    struct ws63_play_counts *counts=site==PLAY_REARM?&s->tail_play[slot]:
+        site==PLAY_AUTH?&s->auth_play[slot]:NULL;
+    if(counts)rx_entry_count(s,&counts->checked);
     s->busy=1;
     audio_result r=audio_backend_consume_due(s->media_context,stream);
     if(r==AUDIO_OK) {
         /* Count consumption even if its callback immediately requests STOP.
          * open is a local post-callback check, never a TX admission. */
-        rx_entry_count(s,after_auth?&s->auth_play[slot].consumed:&s->early_play[slot]);
+        rx_entry_count(s,counts?&counts->consumed:&s->early_play[slot]);
         r=receive_admission(s);
         if(r==AUDIO_OK && s->local_receive_closed)r=AUDIO_E_BUSY;
-        if(after_auth && r==AUDIO_OK)rx_entry_count(s,&s->auth_play[slot].open);
+        if(site==PLAY_REARM && r==AUDIO_OK) {
+            /* An IRQ can append, not replace the borrowed-by-nobody head.
+             * No comparison across epochs or after cancellation. */
+            uint64_t current=UINT64_MAX;
+            if(parent!=s->generation || stream!=s->stream_generation || handle!=s->native.handle ||
+               !s->rx_epoch_active || epoch!=s->rx_epoch || s->closing || !s->receiving ||
+               !ws63_native_iob_rx_head_counter(handle,parent,epoch,&current) || current!=head)
+                r=AUDIO_E_BUSY;
+        }
+        if(counts && r==AUDIO_OK)rx_entry_count(s,&counts->open);
     }
     s->busy=0;return r;
 }
+
+audio_result ws63_service_channel_play_due(ws63_service_channel *s,uint32_t parent,uint32_t stream,unsigned after_auth)
+{ return play_owned(s,parent,stream,after_auth?PLAY_AUTH:PLAY_PUBLIC); }
+
+audio_result ws63_service_channel_play_before_rearm(ws63_service_channel *s,uint32_t parent,uint32_t stream)
+{ return play_owned(s,parent,stream,PLAY_REARM); }
+
 /* The caller has returned from PUBLIC and the optional one-record
  * ingress. A held delivery may now be due even with a totally empty
  * native FIFO. Re-enter only the protected task dispatch, never ingress. */

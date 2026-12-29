@@ -342,7 +342,7 @@ typedef struct ws63_service_channel {
         uint32_t parent,stream,epoch,native_epoch,instant,period_us;
     } rx_order;
     uint32_t early_play[2];
-    struct { uint32_t checked,consumed,open; } auth_play[2];
+    struct ws63_play_counts { uint32_t checked,consumed,open; } auth_play[2],tail_play[2];
     struct { uint32_t due,delivered,late; } after_public[2];
 #endif
 #endif
@@ -488,6 +488,8 @@ audio_result ws63_service_channel_poll_rx_after_llcp(ws63_service_channel *);
 audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *,uint32_t parent,unsigned edge);
 audio_result ws63_service_channel_after_public(ws63_service_channel *,uint32_t parent);
 audio_result ws63_service_channel_play_due(ws63_service_channel *,uint32_t parent,uint32_t stream,unsigned after_auth);
+/* Normal Host tail only. Does not pop the observed native head or arm a timer. */
+audio_result ws63_service_channel_play_before_rearm(ws63_service_channel *,uint32_t parent,uint32_t stream);
 #endif
 #endif
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS

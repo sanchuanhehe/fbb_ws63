@@ -4455,6 +4455,8 @@ foreach(body_task_mode plain secure pretx control held rxwake reservewake)
             endif()
         endforeach()
         if(body_task_mode STREQUAL "reservewake")
+            add_test(NAME actual_BODY_reserved_tail_play_${body_task_role}
+                COMMAND ${body_task_target} ${body_task_role} 0 tail)
             foreach(stop_mode 0 1)
                 add_test(NAME actual_BODY_before_public_${body_task_role}_${stop_mode}
                     COMMAND ${body_task_target} ${body_task_role} ${stop_mode} before-public)

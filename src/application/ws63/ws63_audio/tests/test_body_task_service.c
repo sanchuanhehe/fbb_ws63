@@ -15,7 +15,7 @@ static void urgent_callback(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uin
     check(p);++urgent_count;
     assert(audio_request(c,AUDIO_STOP,NULL)==AUDIO_OK);
 }
-static void verify_playout_order(void)
+static void verify_playout_order(unsigned tail)
 {
     /* Clone a fully dispatched, authenticated fixture; no synthetic slot
      * can grant the late pass permission to play or to fill silence. */
@@ -44,10 +44,17 @@ static void verify_playout_order(void)
     c=core;c.callbacks.consume=urgent_callback;c.callbacks.user=&c;
     ws63_service_channel clone=channel;
     clone.media_context=&c;
-    assert(ws63_service_channel_play_due(&clone,clone.generation,generation,1)==AUDIO_E_BUSY);
+    if(tail) {
+        assert(ws63_service_channel_play_due(&clone,clone.generation,generation,1)==AUDIO_E_BUSY);
+        assert(!clone.auth_play[0].checked && urgent_count==1);
+        assert(ws63_service_channel_play_before_rearm(&clone,clone.generation,generation)==AUDIO_E_BUSY);
+        assert(clone.tail_play[0].checked==1 && clone.tail_play[0].consumed==1 && !clone.tail_play[0].open);
+    } else {
+        assert(ws63_service_channel_play_due(&clone,clone.generation,generation,1)==AUDIO_E_BUSY);
+        assert(clone.auth_play[0].checked==1 && clone.auth_play[0].consumed==1 && !clone.auth_play[0].open);
+    }
     assert(c.state==AUDIO_STOPPING && !c.polling && !c.sink_borrowed && urgent_count==2);
     assert(clone.local_receive_closed && !clone.busy && !clone.early_play[0]);
-    assert(clone.auth_play[0].checked==1 && clone.auth_play[0].consumed==1 && !clone.auth_play[0].open);
     assert(!c.stats.zero_filled && !c.stats.rx_used && c.next_playout==play_us+10000u);
     now=saved;
 }
@@ -505,8 +512,35 @@ int main(int argc,char **argv)
 #endif
         play_us=complete_us+60000u;assert(core.next_playout==play_us && consumed==cycle && core.stats.credits==2);
 #if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
-        if(!cycle && !callback_stop) {
-            verify_playout_order();
+        if(!cycle && !callback_stop && tail) {
+            /* A real unborrowed FIFO head survives both the callback STOP
+             * on the clone and the on-time consumption on the live owner. */
+            verify_playout_order(1);
+            const uint32_t p=channel.generation;
+            now=play_us-1;
+            assert(ws63_service_channel_play_before_rearm(&channel,p,generation)==AUDIO_E_BUSY);
+            now=play_us;
+            irq=1;assert(ws63_service_channel_play_before_rearm(&channel,p,generation)==AUDIO_E_CONTEXT);irq=0;
+            assert(ws63_service_channel_play_before_rearm(&channel,p+1,generation)==AUDIO_E_STALE);
+            assert(ws63_service_channel_play_before_rearm(&channel,p,generation+1)==AUDIO_E_STALE);
+            ++channel.rx_epoch;
+            assert(ws63_service_channel_play_before_rearm(&channel,p,generation)==AUDIO_E_BUSY);
+            --channel.rx_epoch;
+            channel.rx.stats.used=1;
+            assert(ws63_service_channel_play_before_rearm(&channel,p,generation)==AUDIO_E_BUSY);
+            channel.rx.stats.used=0;
+            assert(ws63_service_channel_play_due(&channel,p,generation,role)==AUDIO_E_BUSY);
+            assert(!consumed && !channel.tail_play[0].checked && !channel.auth_play[0].checked);
+            assert(ws63_service_channel_play_before_rearm(&channel,p,generation)==AUDIO_OK);
+            assert(channel.tail_play[0].checked==1 && channel.tail_play[0].consumed==1 && channel.tail_play[0].open==1);
+            assert(consumed==1 && core.next_playout==now+10000u && !core.stats.zero_filled);
+            assert(ws63_service_channel_play_before_rearm(&channel,p,generation)==AUDIO_E_BUSY);
+            assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1 && !q.borrowed);
+        } else if(!cycle && !callback_stop) {
+            verify_playout_order(0);
+            now=play_us;
+            assert(ws63_service_channel_play_before_rearm(&channel,channel.generation,generation)==AUDIO_E_BUSY);
+            assert(!channel.tail_play[0].checked);
             const uint32_t parent_id=channel.generation;
             now=play_us-1;
             assert(ws63_service_channel_play_due(&channel,parent_id,generation,role)==AUDIO_E_BUSY);

@@ -3656,6 +3656,18 @@ void ws63_audio_control_poll(void *unused)
             fail("pcm_source_dispatch",(unsigned)dispatch);return;
         }
 #ifdef WS63_AUDIO_PCM_POST_FLUSH_REARM
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+        /* Ordinary (non-priority) pass only. Last opportunity to discharge
+         * a due valid sink before choosing the next timer. The Host has
+         * no more TX work this turn. Keep the one real tail FIFO check below. */
+        if(!pcm_result && dispatch==AUDIO_OK && channel_poll==AUDIO_OK && auth_confirmed &&
+           !pass->tried && pcm_play_live(generation,conn)) {
+            audio_result played=audio_service_session_play_before_rearm(generation);
+            if(played!=AUDIO_OK && played!=AUDIO_E_BUSY) {
+                fail("pcm_before_rearm",(unsigned)played);return;
+            }
+        }
+#endif
         audio_result rearmed=audio_pcm_endpoint_rearm_after_flush(generation);
         if(rearmed!=AUDIO_OK){fail("pcm_post_flush_rearm",(unsigned)rearmed);return;}
 #endif
