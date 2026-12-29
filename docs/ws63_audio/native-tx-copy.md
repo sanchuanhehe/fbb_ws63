@@ -4038,3 +4038,56 @@ preproject_us 在进入投影前，observed_us 已在投影后，三者不能替
 检查及独立派发。后续按可用预算协调 RX、发送和绝对播放。借鉴 PH01/RS02
 把预约、实际入队、选中和退休拆开（见 hi3372-interop.md，peer_local_audio.c
 与 sdu/pcm_sdu.c）。原厂成员边沿和 Host 适配分列，不套用 PSN、时钟或私有布局。
+
+### 2026-12-29 WINDOW 换向完成，先做无线预约下的提前供给
+
+**实板**。沿用 fcda56d7f 和 d78bbe600。两端签名应用的整区读回在
+`artifacts/ws63-audio/relay-window-g301-20261229/board/new/{23121301,23121305}/`
+的 verify.json，长度 1798144 B。审核清单 SHA-256 为
+`29e3a9e9d3dc2cd2de040ba64360d75fc201e0a30d1dd3ca7fbc718eac682014`。
+原始双 UART 和 control-result 在 `control-relay-window-g301-20261229-r1/`，
+清单 `f24c2f8e54146fcd2e4ef02ec4fe4ef49e4f095e5b261b730b517127f85954a2`。
+本次两段都已进媒体，不能抹去 RESERVE 的反向连接失败。控制工具退出 1。
+两个应用在各自 STOP 后再次 START，最终 RELEASE。总计 963 次原生退休
+均 UNCONFIRMED，退出快照 quiet 且 CPU resumed，两端 worker_pending、
+frozen_credits、retired_used/dropped 均 0。冻结端点报告不可用，未拿空快照
+代替 UART 的正式交付及信用对账。无 RF、同包时延或长期结论。
+
+|方向|源首末跨度 µs|生成/跳过|TX 过期|准入迟/尝试|迟派发/派发|正式有效且消费|补零|
+|---|---|---|---|---|---|---|---|
+|G301→T305|2989936、2990535|600/0|119|34/481|9/445|216+220|84+79|
+|T305→G301|3009969、3029959|599/7|117|68/474|13/406|162+231|133+68|
+
+G→T 另有 2 次投影拒绝，T→G 原生提供后 blocked 6、stopped 2。
+G305 那轮的 G→T 差额也有 2 次时钟拒绝。均不计入空口丢包。
+本次 829 帧中有 68 次正式回调时已达到或超过条件目标后 2 ms，
+不从有效内容回调再次扣除，也不冒充按期。保留旧 FAIL。
+301 串口在第一块板复位前已经有单行 77 B SYS INFO，两板各一对 PCM、
+CTRL BOOT。严格读者分别拒绝单一启动偏移及首次复位前非零记录。
+补充重放单列，未裁剪原始 UART 或改放行条件。从仓库根在本版执行
+`python3 -IB artifacts/ws63-audio/relay-window-20261229/supplement/301/counts.py`
+及同级 `305/read.py`。对照两份存档输出均逐字一致，汇总根清单为
+`82233557a15f6799b3edaa182296ae2f4c79b8de0a21975ca75ec1d27675470b`。
+
+**预约依据**。T301 的两份原始 UART（RESERVE / WINDOW，均 G305）
+中 CYCLE_TX_REJECT 的 entry、clock、选择剩余、发布分别为 9/10/10/40
+和 49/30/34/46。新增 84 次选组过期有 60 次先于选择计算。SOURCE_DUE_SCOPE
+deferred 9→70，CYCLE_AUTH_CLAIM deferred 22→146。8 条 SOURCE_SKIP_ID
+首次原因均含 RX 位。按唯一入口数复算，尾部领取为 SOURCE_PRIORITY.checks
+减 PREPARED_TX_ORDER.checks、SOURCE_AFTER_LLCP.runs 及两段 auth taken，
+T301 为 253→343。只有正常完整回调路径才作此推导，不证明早先必能接管。
+
+票 303/305 的 selected 到 cutoff 只剩 349/408 µs，同票 IRQ47 均跨越截止。
+311 的 receipt.after 到 observed 为 2016 µs，317 的 observed 到 selected
+为 997 µs。均为墙钟。424 的首参考到当前粗时钟相差 10720 ticks，按
+125 µs 得 1340000 µs，TCXO 括号差 1343864..1343902 µs。差值在读取
+输入中已经存在。按原投影重算组 462 为 [11026689,11026839]，收集截至
+11025689，实际 receipt.after 为 11027870。源时间对应 ordinal 134，
+名义预约组 463 与实际选择 462 不同，不能拿 ticket 差重定向或移动截止。
+
+**静态与选择**。签名 bmic 79ff4ed4… 的 controller-mapped.asm
+在 0x4e7ce、0x4e564 分别调用首次定锚和目标映射，START 0x3cd5a
+先检查等待项，再于 0x3cd68 选队，END 0x3d98a 再查。PH01 与 RS02
+的首段正常空长相对 P0 从 178 降至 0，正式交付分别为 221、212、56。
+信道图不同，未作单因素因果结论。WS63 先在原 Host 与同一 scratch 上将
+准备、预约服务时限与真实领取分开，再做前述 FIFO 快取，保留旧标准和原始失败。
