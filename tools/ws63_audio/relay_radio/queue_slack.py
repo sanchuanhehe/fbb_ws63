@@ -1,0 +1,111 @@
+"""Audit fb6678ec5 QUEUED-to-collection slack on a selected two-START boot.
+
+Input dictionaries are from the existing periodic, STOP and native credit readers.
+No reconstruction of unsaved tickets, admission threshold or radio verdict.
+"""
+from bisect import bisect_right
+from hashlib import sha256
+import re
+
+
+LIMITS = (250, 500, 1000, 2000)
+UINT32_MAX = (1 << 32) - 1
+FIELDS = b'parent slot stream valid invalid min_us max_us'.split()
+UINT = rb'(0|[1-9][0-9]{0,9})'
+ROW = re.compile(rb'^\[AUDIOPCM\] QUEUE_SLACK version=1 ' +
+                 b' '.join(k+b'='+UINT for k in FIELDS) +
+                 rb' bins=' + b','.join([UINT]*5) + rb' overflow=0 irq=0\r?\n', re.M)
+
+
+def check(ok, reason):
+    if not ok:
+        raise ValueError('QUEUE_SLACK '+reason)
+
+
+def timing_digest(build, source):
+    """Only v3 has the early scratch reservation and the two-slot cold report."""
+    if build['pcm_source_slack_version'] == 3:
+        for name, digest in (
+            ('platform/ws63_service_channel.c','7c19e15612fbdacb7e73421c8fb8fe3660bda9e1d1a9d1cd82982bb9a492751d'),
+            ('app/audio_service_session.c','3a40f16f0823a8e49f0bc0919573da8d36ecf9cc79dacd79ff7b4e5014ba10f4')):
+            check(sha256(source(name)).hexdigest() == digest, 'unreviewed producer')
+        return '6322c1a17a2972d80020ffb036dbeb75c9eb19acecb07cd1047f9e9f3ba57a30'
+    return 'f9eb5e71c11f7473d4305bf340bff2711ec88f0d3a7368317f49467206da460a'
+
+
+def prefix(timing, parent, stream):
+    """Reconcile independently saved take and successful publication boundaries."""
+    accepted = timing['accepted_tx_prefix']
+    collect = timing['records']['TX_COLLECT']
+    check(accepted['observation_pass'] and len(accepted['records']) == len(collect) == 4 and
+          timing['checks']['exact_collection_windows'] and timing['checks']['target_bound_publication'],
+          'missing accepted ticket witnesses')
+    seen = {}
+    for i,(a,c) in enumerate(zip(accepted['records'],collect,strict=True)):
+        n, r, w, k = a['native'], a['receipt'], a['copy'], a['ticket']
+        check(type(k) is int and 0 < k <= UINT32_MAX and k not in seen and
+              all((q['slot'],q['generation'],q['source_generation'],q['ticket'],q['valid'],q['irq']) ==
+                  (i,parent,stream,k,1,0) for q in (n,c,w)) and
+              (r['slot'],r['parent'],r['stream'],r['ticket'],r['kind'],r['assigned'],r['result'],r['irq']) ==
+              (i,parent,stream,k,0,1,0,0), 'crossed accepted ticket')
+        accepted_us = w['after_us']
+        check(c['targeted'] == 1 and c['target'] == c['wire'] == r['target'] and
+              c['after_us'] == r['opening_us'] and c['through_us'] == r['cutoff_us'] and
+              0 < c['after_us'] < w['before_us'] <= accepted_us <= c['through_us'] < 2**64 and
+              (w['before_us'],accepted_us) == (n['copied_us'],n['published_us']) and
+              w['bytes'] == 323 and c['through_us']-accepted_us <= UINT32_MAX, 'collection interval')
+        seen[k] = c['through_us']-accepted_us
+    return [dict(ticket=k,slack_us=v) for k,v in seen.items()]
+
+
+def distribution(valid, lo, hi, bins, witness):
+    check(valid > 0 and sum(bins) == valid and 0 <= lo <= hi <= UINT32_MAX, 'totals or extrema')
+    bucket = lambda n: bisect_right(LIMITS,n)
+    populated = [i for i,count in enumerate(bins) if count]
+    check((populated[0],populated[-1]) == (bucket(lo),bucket(hi)), 'extrema outside populated bins')
+    # Extrema not already present among retained returns each require a distinct ticket.
+    saved = [p['slack_us'] for p in witness]
+    check(all(lo <= n <= hi for n in saved), 'prefix outside extrema')
+    available = list(bins)
+    for n in saved + sorted({lo,hi}-set(saved)):
+        available[bucket(n)] -= 1
+    check(min(available) >= 0, 'insufficient bin capacity for witnesses and extrema')
+
+
+def audit(data, build, formal, timing, native):
+    """None only for a reviewed v2 boot without this record. Otherwise fail closed."""
+    phase = build['pcm_source_slack_version']
+    check(type(phase) is int and phase in (2,3), 'unknown phase')
+    markers = data.count(b'QUEUE_SLACK')
+    if phase == 2:
+        check(not markers, 'unexpected v2 report')
+        return None
+    rows = ROW.findall(data)
+    stops = formal['stopped_tx_reject_archive']
+    periods = formal['native']['records']['CYCLE_TRANSPORT']
+    check(markers == len(rows) == len(stops['records']) == len(periods) == 2 and
+          stops['observation_pass'] and formal['native']['observation_pass'] and
+          timing['checks']['source_phase_objective'] and timing['source_phase_budget']['observation_pass'], 'missing, malformed or overflowed checkpoint')
+    parent = native['generation']
+    check(0 < parent <= UINT32_MAX, 'invalid parent')
+    previous = 0
+    out = []
+    for i,(row,stop,transport) in enumerate(zip(rows,stops['records'],periods,strict=True)):
+        owner,slot,stream,valid,invalid,lo,hi,*bins = map(int,row)
+        check(owner == parent == stop['parent'] > 0 and stream == stop['generation'] ==
+              transport['generation'] and previous < stream <= UINT32_MAX and
+              i == slot == stop['index'] == transport['index'], 'mixed stream or parent')
+        check(not invalid and valid == stop['accepted'] == transport['tx_accepted'] < UINT32_MAX,
+              'missing eligible retirement or invalid sample')
+        previous = stream
+        evidence = prefix(timing,parent,stream) if i == 1 else []
+        distribution(valid,lo,hi,bins,evidence)
+        out.append(dict(slot=slot,stream=stream,valid=valid,invalid=invalid,min_us=lo,max_us=hi,
+                        bins=bins, witnesses=evidence,without_ticket_witness=valid-len(evidence)))
+    total = sum(r['valid'] for r in out)
+    check(total == native['collected'] == native['returned'] == native['programmed'] ==
+          native['submitted'], 'lifetime retirement mismatch')
+    return dict(version=1,parent=parent,limits_us=list(LIMITS),streams=out,total=total,
+                bins=[a+b for a,b in zip(out[0]['bins'],out[1]['bins'],strict=True)],
+                scope='Per-START collected tickets only. Lower bounds inclusive. Last stream prefix only.',
+                full_acceptance=False)

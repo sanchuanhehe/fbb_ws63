@@ -25,3 +25,19 @@ python3 -IB "$d/link_review.py"
 `test_p0_channels.py` 复核事件轴、票据和归还。两条命令均离线，不接入设备。
 每一行按 T 事件分列 RXPD、编程票、实际归还票列表，保留无归还与多票归还。
 projected_mhz 是按子链 SED 的条件推演，不能当作已实测的收发信道。
+
+### 两段源、发布余量和正式交付
+
+从仓库根用系统 Python 3.10+，只读本机已封存的双端控制采集和对应构建，不接触设备。依赖相邻 ws63_audio 证据模块、原始 UART、清单和 control-result.json。标准输出是 JSON，统计不改变原判定。先执行旧对照和测试。
+
+```sh
+d=tools/ws63_audio/relay_radio
+python3 -IB "$d/test_pair_delivery.py"
+python3 -IB "$d/test_queue_slack.py"
+python3 -IB "$d/pair_delivery.py" --idle control-relay-idle-g305-20261229-r1 d8f4ceeea813c978b7bd9862acba46fae0fdc86558e260f42722db19d193f18b
+python3 -IB "$d/pair_delivery.py" --reference idle --candidate "$closed_name" "$seal_sha256" "$G_serial" "$G_manifest_sha256" "$T_manifest_sha256"
+```
+
+后一句使用 control- 目录基名、该轮 SHA256SUMS 文件摘要、G 物理序列号、node1 与 node2 各自构建 manifest.json 摘要。按方向和 START 比较，同板与换向要分开说明。拒绝缺失的终态、错误代次和无法核对的统计。输出 full_acceptance 固定为 false，首包失配保持原判。
+
+预约 v3 另取两行 QUEUE_SLACK，按 slot 与代次核对受理和收集，给出 250、500、1000、2000 µs 五档及极值。第二代另核实留存前四票的原生接受上界和收集截止，其他票没有逐票身份。v2 只有第二代抽样，不反推全程余量。此量不代表 TXPD 发射或跨机延迟。
