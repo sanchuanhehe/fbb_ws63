@@ -7,9 +7,30 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import maintenance_g as g
+import receipt_window
 import test_maintenance_site as site_tests
 
 m,s,q,G,T=g.m,g.s,g.q,g.G,g.T
+
+
+class Window(unittest.TestCase):
+    def test_each_import_keeps_old_backup_but_reads_new_solo(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            a=Path(tmp).resolve()
+            old=a/'relay-idle-window-20261228'
+            new=a/'relay-idle-window-20261229'
+            driver=SimpleNamespace(q=SimpleNamespace(A=a,PREVIOUS=old,R=new,S=new/'board',
+                                                      solo=SimpleNamespace(WINDOW=old.name)))
+            with self.assertRaises(ValueError):receipt_window.bind(driver)
+            (new/'board').mkdir(parents=True)
+            driver.q.S=old/'board'
+            with self.assertRaises(ValueError):receipt_window.bind(driver)
+            driver.q.S=new/'board'
+            current=receipt_window.bind(driver).q
+            self.assertEqual(current.PREVIOUS,old)
+            self.assertEqual(a/current.solo.WINDOW/'board',current.S)
+            with self.assertRaises(ValueError):receipt_window.bind(driver)
 
 
 class Operator(unittest.TestCase):

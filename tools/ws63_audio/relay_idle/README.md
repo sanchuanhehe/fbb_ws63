@@ -214,3 +214,17 @@ PY
 - `c.review()` 离线复核身份及原判据并返回字典。退场通过和媒体通过分别记录。
   观察工具变更可能影响回放，应在变更前保留当次工具。主机验证用
   `test_campaign`，不操作真实设备。
+
+### 续期后的单板回执
+
+2026-12-29 的新窗口在单独进程导入 maintenance_g、maintenance_ready、
+maintenance_t 或 campaign 后，调用一次 `receipt_window.bind(模块)` 再按上文
+调用其方法。只绑定该模块私有的单板回执路径，不执行任何设备操作。例如
+
+```python
+import maintenance_g, receipt_window
+print(receipt_window.bind(maintenance_g).review())
+```
+
+旧双读仍在 28 日目录。新回读和 UART 从 29 日目录复核。若仅最后的
+`solo.evidence` 查错目录，保留原错误并使用离线 review，禁止为此重复烧录。
