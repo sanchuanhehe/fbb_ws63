@@ -191,7 +191,11 @@ def supplement(name,seal,g,pin_g,pin_t,board_seal,*,source='928d2c879a2477ad0777
         need(family==selected and profile[3]==arms[family][1], 'wrong '+family.upper()+' identity')
     base=name[8:-3]
     need(g in SERIAL and name=='control-'+base+'-r1','wrong TURN campaign')
-    read=sealed(pair.A/name,seal);board=sealed(pair.A/base,board_seal)
+    board_dir=pair.A/base
+    alt_dir=pair.A/(base[:-9]+'-application-'+base[-8:])
+    if board_seal and (alt_dir/'SHA256SUMS').is_file() and sha256((alt_dir/'SHA256SUMS').read_bytes()).hexdigest()==board_seal:
+        board_dir=alt_dir
+    read=sealed(pair.A/name,seal);board=sealed(board_dir,board_seal)
     parse=lambda x:json.loads(x,object_pairs_hook=ledger.unique_object)
     capture=read('control-result.json');r=parse(capture);c=parse(read('campaign.json'))
     result=dict(name=name,seal=seal,board_seal=board_seal,control_sha256=sha256(capture).hexdigest(),

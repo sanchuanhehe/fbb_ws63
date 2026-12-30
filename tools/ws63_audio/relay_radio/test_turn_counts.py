@@ -102,6 +102,28 @@ class Tests(unittest.TestCase):
             self.assertEqual(r['recorded_offsets'][A],77)
             with self.assertRaises(ValueError):x.supplement('control-relay-turn-g301-20261229-r1','',B,'','','')
 
+    def test_application_window_lookup(self):
+        import tempfile
+        def bad(name):
+            return {'campaign.json':b'{"reset_offsets": {"23121305":0}}',
+                    'control-result.json':b'{"pass":false,"boards":{}}'}[name]
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            alt=root/'relay-turn-g305-application-20261229'
+            alt.mkdir()
+            raw=b'0'*64+b'  ./board/final.json\n'
+            (alt/'SHA256SUMS').write_bytes(raw)
+            seal=x.sha256(raw).hexdigest()
+            seen=[]
+            def track(path,s):
+                seen.append((path,s))
+                return bad
+            with patch.object(x.pair,'A',root), patch.object(x,'sealed',side_effect=track), patch.object(x.pair,'load',side_effect=AssertionError):
+                x.supplement('control-relay-turn-g305-20261229-r1','',B,'','',seal)
+                x.supplement('control-relay-turn-g305-20261229-r1','',B,'','','wrong')
+            self.assertEqual(seen[1],(alt,seal))
+            self.assertEqual(seen[3],(root/'relay-turn-g305-20261229','wrong'))
+
     def test_prefix(self):
         m,_,u,board=fixture(A)
         self.assertEqual(x.prefix(m,u,A,board)[A]['offset'],77)

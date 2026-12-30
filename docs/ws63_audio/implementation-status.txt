@@ -1,3 +1,26 @@
+2026-12-30 D2l ROLELOCK 1cea7ea57，冻结 1d9dd46ba，已装首板过期窗 AP1 重读续期
+    5ce42e4c4。基于 PHASELOCK 双板揭示的 G/T 安静窗拓扑非对称，将事件后安静窗源唤醒
+    锁相（open_after+250 µs，上限收敛至 2000 µs 以落在 Relay 2500 µs 仅准备窗内）
+    与 open_after+62 µs 开窗护栏严格限定于 G（role==0），撤回 already_prepared，
+    并将 s->turn 实时刷新约束为 matched_turn 同票提交。主机 ASan/UBSan 2180/2180、
+    relay_radio 87 项、handoff 18 项与双 SDK 静态审计通过（静态 SRAM 零增长，最大路径
+    2992 B）。首臂初始只读准备窗未写即过期原样封存，切换 application 窗口完成 G305
+    实装后经运行态双板 1818624 B AP1 重读续期完成 T301 实装与采集；换向臂单窗连续完成
+    双板 1810432 B 实装回读、尾扇区校验与单轮 60 s 采集，两臂零重试均正常静止退场且
+    换向臂三项严格读者全部直接通过。G 端锁相收益在双板全面创历史新高：G 总 TX 过期由
+    REANCHOR 的 90 锐减 46.7% 至 48（G305 23、G301 25，总装载 1142/1190=95.97%），
+    G 第二段稳态装载达 592/600=98.67%（G305 294/300 且最大唤醒仅 870 µs，G301 达
+    298/300=99.33% 且发布/读钟/选组余项全 0），G→T 正式交付升至 1111/1190（93.36%，
+    较 REANCHOR +28 帧）刷新双 WS63 纪录；全网 TX 过期降至 176（after_copy 与
+    publication 全 0），回调越 2 ms 线降至 204（低于 REANCHOR 的 212）。但 TX_ORIGIN
+    证实 T（role==1）未锁相 nominal 在第二段 START 初相落于 open_after+2266～2331 µs
+    时被钉死在中窗死区撞入到期播放与 close_through-970 µs 父链 ACB IRQ47，使双臂合并
+    正式回调为 2148/2379（90.29%，消费 2146，T301 第二段播放过期 2），门禁仍 FAIL。
+    全网合并基线保留 D2i REANCHOR（4c3089f83，91.64%），下一步保持 G 事件后锁相不变，
+    为 T 单独接入子链事件前安静窗锁相（open_after-1500 µs）以消除 START/UPDATE 初相
+    敏感性并双向合并 99%+ 稳态上界。见 native-tx-copy.md 与
+    artifacts/ws63-audio/relay-rolelock-20261230。M0～M5 未完成。
+
 2026-12-30 D2k PHASELOCK e59e4a404，冻结 90daa6230。在 QUIETLOCK 基础上将
     PRE_TX_INGRESS 紧迫让行收敛至 G（!s->role）、恢复 ws63_service_update_quiet
     被动更新门禁、增加 Relay already_prepared 护栏并将 wake_due 跟相上限放宽至
