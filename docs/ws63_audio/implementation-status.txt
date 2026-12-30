@@ -1,3 +1,18 @@
+2026-12-30 D2i REANCHOR 4c3089f83，冻结 6316cc63。参考 Hi3372 PH01/RS02
+    剥离默认诊断膨胀、将 SOURCE_HANDOFF 后移至 pcm_source_after_auth 之后并接通
+    (open_after, close_through] 开窗提前装填、在 update_finished 提交后即时重锚
+    turn 相位轴、在 sink<=at 余量充裕时放行紧迫单条 RX FIFO 快取。主机 ASan/UBSan
+    2179/2179、relay_radio 83 项、handoff 17 项与双 SDK 静态审计通过（SRAM 较
+    REJOIN 缩减 1788 B）。两臂写后应用区与保留尾扇区逐字节一致，单轮 60 s 零重试
+    均正常退场，pair_delivery、pair_counts、turn_counts 在两臂全部直接通过。
+    G305/T301 正式并消费 1109/1204（92.11%），G301/T305 正式并消费 1093/1199
+    （91.16%），合计 2202/2403（91.64%，线内回调 1990/2403，T 第二段稳态达
+    298/304 与 295/304），刷新双 WS63 加密 4 MHz 最高基线；TX 过期降至 153、
+    clock_sample 1、无目标提示 0、准入迟降至 24/2231、派发迟 5、播放过期 0、
+    补零 194，2249 笔退休均 UNCONFIRMED。距 99.9% 门禁仍 FAIL，P1 基线升级至
+    REANCHOR（4c3089f83），下一步推进源唤醒网格对齐无线事件后安静窗。见
+    native-tx-copy.md 与 artifacts/ws63-audio/relay-reanchor-20261230。M0～M5 未完成。
+
 2026-12-30 D2h REJOIN 181ba0291，冻结 a5218430b，过期 ready 续期 931595d0。
     主机 2178 项、relay_radio 82 项、handoff 17 项与双 SDK 通过。换向臂跨过
     1 小时时限后先封存原 ready 清单，再经运行态 AP1 全区 1818624 B、分区与启动计数
