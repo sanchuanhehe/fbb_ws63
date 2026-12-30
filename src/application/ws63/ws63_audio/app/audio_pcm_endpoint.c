@@ -3327,7 +3327,9 @@ audio_result audio_pcm_endpoint_prepare(uint32_t generation,uint64_t due)
     if(window.generation!=generation || due<window.origin_us)return AUDIO_E_STALE;
     uint64_t phase=(due-window.origin_us)%window.period_us;
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-    if(phase>AUDIO_WS63_PERIODIC_SOURCE_PHASE_US)return AUDIO_E_STALE;
+    const uint64_t max_phase=window.period_us>AUDIO_WS63_PERIODIC_SOURCE_WORK_US?
+        window.period_us-AUDIO_WS63_PERIODIC_SOURCE_WORK_US:AUDIO_WS63_PERIODIC_SOURCE_PHASE_US;
+    if(phase>max_phase)return AUDIO_E_STALE;
 #else
     if(phase)return AUDIO_E_STALE;
 #endif
@@ -3594,7 +3596,10 @@ void audio_pcm_endpoint_produce(void *unused)
      * the one authorized submission. A jump uses its own absolute slot. */
     uint64_t age=elapsed-advance;
     if(age>=window.period_us)age%=window.period_us;
-    if(age<AUDIO_WS63_PERIODIC_RESPONSE_US) {
+    unsigned key=osal_irq_lock();
+    int already_prepared=source_owner.prepared_done!=0 && source_owner.prepared_index==window.next;
+    osal_irq_restore(key);
+    if(age<AUDIO_WS63_PERIODIC_RESPONSE_US || already_prepared) {
         audio_result ready=audio_pcm_source_prepare(&source_owner,window.lease,now);
         ws63_native_work_note_source_preparation(ready);
         return;

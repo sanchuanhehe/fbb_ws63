@@ -2413,9 +2413,9 @@ static uint64_t rx_target_hint(ws63_service_channel *s,uint64_t counter,uint64_t
            !a->observed_us || now<a->observed_us || a->due_us<=a->observed_us ||
            now<a->due_us || a->due_us>UINT64_MAX-a->period_us || now>=a->due_us+a->period_us)return 0;
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
-        if(!ws63_service_update_media_live(s)
+        if(!ws63_service_update_quiet(s) || s->update.fault
 #ifdef WS63_TURN_OLD_AXIS
-           || !ws63_service_update_quiet(s) || s->update.request_pending ||
+           || s->update.request_pending ||
            s->update.label_pending || s->update.radio_wait
 #endif
           )return 0;
@@ -2779,7 +2779,7 @@ __attribute__((noinline)) audio_result ws63_service_channel_poll_rx_pre_tx(ws63_
     }
     if(generation!=s->stream_generation) {pre_tx_count(s,&s->pre_tx_ingress.errors);return AUDIO_E_STALE;}
 #if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
-    if(tx_queued) {
+    if(!s->role && tx_queued) {
         uint64_t now=uapi_tcxo_get_us();
         if(now && ws63_service_timing_tx_urgent(&s->timing,s->generation,generation,now,
            AUDIO_WS63_PERIODIC_SOURCE_WORK_US+AUDIO_WS63_PERIODIC_CLOCK_US)) {

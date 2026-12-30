@@ -65,12 +65,10 @@ audio_result ws63_service_update_event(struct ws63_service_channel *,uint32_t,ws
     uint16_t,const audio_iob_wire *,audio_result);
 audio_result ws63_service_update_report(struct ws63_service_channel *);
 int ws63_service_update_quiet(const struct ws63_service_channel *);
-int ws63_service_update_media_live(const struct ws63_service_channel *);
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
 audio_result ws63_service_update_submit(struct ws63_service_channel *,uint32_t,uint32_t,
     const uint8_t *,uint16_t,uint64_t,uint64_t);
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-int ws63_service_update_turn_ready(struct ws63_service_channel *,uint64_t);
 #ifdef WS63_AUDIO_TURN_RX_GAP
 int ws63_service_update_rejoined(struct ws63_service_channel *,uint64_t,uint64_t);
 #endif

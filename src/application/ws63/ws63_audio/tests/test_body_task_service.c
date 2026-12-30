@@ -328,7 +328,7 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
             channel.parent_update_pending=0;
             assert(ws63_native_iob_rx_head_matches(channel.native.handle,active_parent,channel.rx_epoch));
 #if defined(WS63_AUDIO_PCM_PRE_TX_INGRESS) && !defined(WS63_TURN_OLD_AXIS)
-            if(checkpoint==4) {
+            if(checkpoint==4 && !channel.role) {
                 ws63_service_timing saved_timing=channel.timing;
                 channel.timing.source_generation=generation;
                 channel.timing.turn.used=1;

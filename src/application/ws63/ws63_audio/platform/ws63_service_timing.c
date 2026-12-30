@@ -791,12 +791,12 @@ uint64_t ws63_service_timing_wake_due(const ws63_service_timing *s,uint32_t pare
        open_after>UINT64_MAX-AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US)return nominal;
     uint64_t quiet_due=open_after+AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US;
     if(quiet_due<=nominal)return nominal;
-    const uint32_t max_shift=AUDIO_WS63_PERIODIC_RESPONSE_US-AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US;
+    const uint32_t max_shift=period_us>AUDIO_WS63_PERIODIC_SOURCE_WORK_US?
+        period_us-AUDIO_WS63_PERIODIC_SOURCE_WORK_US:0u;
     uint64_t cap=nominal>UINT64_MAX-max_shift?UINT64_MAX:nominal+max_shift;
     uint64_t latest=audio_ws63_tx_start(close_through);
     if(latest<cap)cap=latest;
-    if(cap<=nominal)return nominal;
-    return quiet_due>cap?cap:quiet_due;
+    return quiet_due<=cap?quiet_due:nominal;
 }
 audio_result ws63_service_timing_reanchor_turn(ws63_service_timing *s,uint16_t acb,
     uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t group_origin)

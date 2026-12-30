@@ -159,12 +159,12 @@ int main(int argc,char **argv)
     if(mode==63) {
         relay_setup(1);
         uint64_t origin=endpoint.origin;
-        clock_us=origin+600u;
-        assert(audio_pcm_endpoint_prepare(endpoint.tx.generation,origin+2001u)==AUDIO_E_STALE);
+        clock_us=origin+2600u;
+        assert(audio_pcm_endpoint_prepare(endpoint.tx.generation,origin+7001u)==AUDIO_E_STALE);
         clock_us=origin+10100u;
-        assert(audio_pcm_endpoint_prepare(endpoint.tx.generation,origin+500u)==AUDIO_E_TIMEOUT);
-        clock_us=origin+600u;
-        assert(audio_pcm_endpoint_prepare(endpoint.tx.generation,origin+500u)==AUDIO_OK);
+        assert(audio_pcm_endpoint_prepare(endpoint.tx.generation,origin+2500u)==AUDIO_E_TIMEOUT);
+        clock_us=origin+2600u;
+        assert(audio_pcm_endpoint_prepare(endpoint.tx.generation,origin+2500u)==AUDIO_OK);
         assert(source_owner.prepared_done && source_owner.prepared_index==0u);
         test_wake_shift_us=400u;
         endpoint.next=1u;
@@ -180,7 +180,7 @@ int main(int argc,char **argv)
         relay_run(0);
         assert(!transmissions && !endpoint.submitted && !core.stats.tx_used &&
             source_owner.prepared_done && !source_attempt.pending);
-        clock_us=origin+1500u;
+        clock_us=origin+2900u;
         test_window_state=1;
         assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
         try_host_claim=1;

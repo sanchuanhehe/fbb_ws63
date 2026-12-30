@@ -386,8 +386,12 @@ static void active_phase_return(unsigned side)
         assert(ws63_service_timing_wake_due(t,9,21,t->turn.prepare_us,ordinal,10000u)==open_us+250u);
         assert(open_us+250u==shifted_nominal+350u);
         t->turn.prepare_us=open_us-2500u-(uint64_t)ordinal*10000u;
-        const uint64_t capped_nominal=t->turn.prepare_us+(uint64_t)ordinal*10000u;
-        assert(ws63_service_timing_wake_due(t,9,21,t->turn.prepare_us,ordinal,10000u)==capped_nominal+1750u);
+        const uint64_t shifted_post_update=t->turn.prepare_us+(uint64_t)ordinal*10000u;
+        assert(ws63_service_timing_wake_due(t,9,21,t->turn.prepare_us,ordinal,10000u)==open_us+250u);
+        assert(open_us+250u==shifted_post_update+2750u);
+        t->turn.prepare_us=open_us-7500u-(uint64_t)ordinal*10000u;
+        const uint64_t over_nominal=t->turn.prepare_us+(uint64_t)ordinal*10000u;
+        assert(ws63_service_timing_wake_due(t,9,21,t->turn.prepare_us,ordinal,10000u)==over_nominal);
         t->turn.prepare_us=nominal_due-(uint64_t)ordinal*10000u;
     }
 }
@@ -413,21 +417,7 @@ int main(void)
         }
     }
     assert(m.core.armed && !rx_held && !tx_held && epoch==1);
-#if defined(WS63_AUDIO_PCM_TX_RESERVE) && !defined(WS63_TURN_OLD_AXIS)
-    assert(!ws63_service_update_quiet(&service) && ws63_service_update_media_live(&service));
-    assert(m.prepared.last_old_group>=2u);
-    assert(ws63_service_update_turn_ready(&service,m.prepared.last_old_group-1u));
-    assert(!ws63_service_update_turn_ready(&service,m.prepared.last_old_group));
-    assert(!ws63_service_update_turn_ready(&service,m.prepared.last_old_group+1u));
-    m.rx_held=1;
-    assert(!ws63_service_update_media_live(&service) &&
-        !ws63_service_update_turn_ready(&service,m.prepared.last_old_group-1u));
-    m.rx_held=0;
-    service.update.fault=AUDIO_E_DATA;
-    assert(!ws63_service_update_media_live(&service) &&
-        !ws63_service_update_turn_ready(&service,m.prepared.last_old_group-1u));
-    service.update.fault=AUDIO_OK;
-#endif
+    assert(!ws63_service_update_quiet(&service));
     uint8_t pcm[320]={0};
     assert(ws63_service_update_submit(&service,21,5,pcm,320,now-10,now+1000)==AUDIO_E_NO_CREDIT && submit_views==1);
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
