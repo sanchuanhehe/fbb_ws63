@@ -188,7 +188,9 @@ def _snapshot(c,sn,pin,folder,receipt,*,record=False):
 RESERVE_OPERATOR='51fca2328f1eec1a2fa49dbb942e8073e954cac1a24eb33ae45f0b45000bc263'
 TURN_OPERATOR='b84cb580d16cb5250f35784da2c6254a3392883e10eb07e4daa6ea7471af7d07'
 DYNAMIC_OPERATOR='1e037ec517d407f505561789aa42c0b2e89117f234ddce4b6481962c7136434d'
-RENEW_OPERATORS=()
+RENEW_READY_OPERATOR='34ca1f6d04fc0c5eea25a2b3fb6e446f771becc8295026a7bde311e9b92de7c2'
+RENEW_OPERATORS=(RENEW_READY_OPERATOR,)
+POST_G_ROOT=('SHA256SUMS','t-peer-before.json','t-peer-after.json','t-ready-intent.json','t-ready-return.json')
 POST_READY_BOARD=('renew','paired-intent.json','admit','admit-history','used','campaign.log',
                   'campaign-pid.json','campaign-process.json','terminal.json','exit','post',
                   'final.json','review.json')
@@ -289,6 +291,22 @@ def _prior(p):
          final['complete'] is final['quiet'] is True and final['exit']==event['exit'] in (0,1) and
          final['terminal']==c.digest(terminal) and
          final['result']==sha(_get(q,trace,q.TRIAL/'control-result.json')),'prior receipt')
+    has_renew_g='renew_g' in request
+    need(has_renew_g==(q.S/'renew_g/verified.json' in index),'prior renew_g mismatch')
+    if has_renew_g:
+        for name in ('expired-g.SHA256SUMS','origin.json','verified.json'):
+            _get(q,index,q.S/'renew_g'/name)
+        for sn in c.PAIR:
+            _get(q,index,q.S/'old'/sn/'partition.bin')
+            for name in ('readback.cfg','before.json','during.json','after.json','process.json','openocd.log',
+                         'history.bin','partition.bin','application.bin','tail.bin','history_end.bin'):
+                _get(q,index,q.S/'renew_g/old'/sn/name)
+        for name in ('application.bin','tail.bin','history.bin'):
+            _get(q,index,q.S/'old'/c.T/name)
+        g_done=q.decode(_get(q,index,q.S/'handoff'/(c.G+'-done.json')))
+        rg=_renew_g(c,request['plan'],g_done)
+        need(request['renew_g']==rg and request['ready']['origin']==rg['origin'] and
+             request['ready']['after']>rg['after'],'prior renew_g drift')
     has_renew='renew' in request
     need(has_renew==(q.S/'renew/verified.json' in index),'prior renew mismatch')
     if has_renew:
@@ -578,7 +596,7 @@ def _stage(c,spec,prior,sn,fd=None):
         out.mkdir(mode=0o700,parents=True)
         def check():
             if sn==c.T:
-                need(_stage(c,spec,_pre(c,spec),c.G)==prior,'G changed')
+                need(_stage_g(c,spec,_pre(c,spec))==prior,'G changed')
                 _span(q,spec['ends'][sn])
                 c.save(c.t._marker('before'),dict(owner=state(c.G),peer=digest(prior)))
             m._drivers()
@@ -619,21 +637,148 @@ def _stage(c,spec,prior,sn,fd=None):
     need(q.load(q.M/(sn+'-done.json'))==proof,'changed handoff')
     return proof
 
+def _g_seal_bytes(q,root,t_sn):
+    rows=[]
+    for p in root.rglob('*'):
+        need(not p.is_symlink(),'symlink in window')
+        if not p.is_file():continue
+        rel=p.relative_to(root)
+        if rel.parts in tuple((k,) for k in POST_G_ROOT):continue
+        if len(rel.parts)>=2 and rel.parts[0]=='board':
+            if rel.parts[1] in POST_READY_BOARD+('renew_g',):continue
+            if len(rel.parts)>=3 and rel.parts[1]=='handoff' and rel.parts[2] in (t_sn+'.json',t_sn+'-done.json'):
+                continue
+            if len(rel.parts)>=3 and rel.parts[1] in ('flash','new','ready') and rel.parts[2]==t_sn:
+                continue
+            if len(rel.parts)>=4 and rel.parts[:3]==('board','unchanged','old') and rel.parts[3]==t_sn:
+                continue
+        rows.append((rel.as_posix(),p))
+    rows.sort(key=lambda item:'./'+item[0])
+    need(bool(rows),'empty G-installed window')
+    return ''.join(f'{sha(q.read(p))}  ./{rel}\n' for rel,p in rows).encode('ascii')
+
+def _renew_g(c,spec,g_proof,g_seal=None,fd=None):
+    """Revalidate an expired G-installed window via fresh AP1 reads on G (new) and T (old)."""
+    q,m=c.q,c.m
+    state=m._state(fd) if fd is not None else None
+    root=q.S/'renew_g'
+    if state:
+        need(type(g_seal) is str and re.fullmatch('[a-f0-9]{64}',g_seal) and
+             not os.path.lexists(root) and not os.path.lexists(q.R/'SHA256SUMS') and
+             not any(os.path.lexists(v) for v in (q.M/(c.T+'.json'),q.M/(c.T+'-done.json'),
+                 c.g._out(c.T),q.S/'ready'/c.T,c.g._flash(c.T),c.r._intent(c.T),
+                 c.r._mark(c.T,'return'),c.t._marker('before'),c.t._marker('after'))),
+             'renew_g state or T already attempted')
+        manifest=_g_seal_bytes(q,q.R,c.T)
+        need(sha(manifest)==g_seal,'expired G seal mismatch')
+        first=state(c.G)
+        need(type(first['stamp']) is int and first['stamp']>=g_proof['origin']+c.TTL and
+             first['stamp']>g_proof['after'],'G window not expired')
+        root.mkdir(mode=0o700)
+        (root/'old').mkdir(mode=0o700)
+        m._write(root/'expired-g.SHA256SUMS',manifest)
+        c.save(root/'origin.json',first)
+    sealed_manifest=q.read(root/'expired-g.SHA256SUMS')
+    if g_seal is not None:need(sha(sealed_manifest)==g_seal,'G seal drift')
+    need(_g_seal_bytes(q,q.R,c.T)==sealed_manifest,'pre-renew_g files changed')
+    origin_rec=q.load(root/'origin.json')
+    q.w.d.helpers()[0].compare(origin_rec['live'],origin_rec['topology'],origin_rec['bridge'])
+    first_ns=origin_rec['stamp']
+    need(type(first_ns) is int and first_ns>=g_proof['origin']+c.TTL and
+         first_ns>g_proof['after'],'renew_g chronology')
+    last=first_ns
+    observer=_operator(spec)
+    oq=observer.q
+    oq.S=root
+    rec={}
+    for sn in c.PAIR:
+        if sn==c.G:
+            pin=spec['boards'][sn]
+            end=pin['end']
+            _span(oq,end)
+            app_bytes=q.read(q.S/'new'/sn/'application.bin',pin['full'])
+            hist_bytes=q.read(q.S/'new'/sn/'history.bin')
+            part_bytes=q.read(q.S/'old'/sn/'partition.bin',spec['origin_images'][sn]['partition.bin'])
+            tail_bytes=app_bytes[-4096:]
+            need(len(app_bytes)==end-BASE and len(hist_bytes)==4 and len(part_bytes)==256,'installed G baseline')
+            full_sha=pin['full']
+        else:
+            _pre_span(oq,spec['ends'][sn],spec['prior_rows'][sn]['end'],spec['spans'][sn])
+            app_bytes=q.read(q.S/'old'/sn/'application.bin',spec['origin_images'][sn]['application.bin'])
+            tail_bytes=q.read(q.S/'old'/sn/'tail.bin',spec['origin_images'][sn]['tail.bin'])
+            hist_bytes=q.read(q.S/'old'/sn/'history.bin',spec['origin_images'][sn]['history.bin'])
+            part_bytes=q.read(q.S/'old'/sn/'partition.bin',spec['origin_images'][sn]['partition.bin'])
+            need(len(app_bytes)==oq.SIZE and len(tail_bytes)==oq.PRE['tail'][1] and
+                 len(hist_bytes)==4 and len(part_bytes)==256,'uninstalled T baseline')
+            full_sha=spec['origin_images'][sn]['application.bin']
+        expected={'history.bin':hist_bytes,'partition.bin':part_bytes,'application.bin':app_bytes,
+                  'tail.bin':tail_bytes,'history_end.bin':hist_bytes}
+        def _expect(serial,name,sn=sn,expected=expected):
+            need(serial==sn,'renew_g serial')
+            return expected[name]
+        oq.history=_expect
+        folder=oq.S/'old'/sn
+        argv,cfg=oq._batch(sn,folder,oq.PRE)
+        batch=dict(serial=sn,argv=argv,config=sha(cfg))
+        if state:
+            c._live(first_ns+c.TTL,last,state(sn)['stamp'])
+            observer.m._observe(sn,folder,oq.PRE,last,batch,state)
+        ap=oq._ap1(sn,folder,last)
+        last=ap['end_ns']
+        rec[sn]=dict(ap1=ap,full=full_sha,history=int.from_bytes(hist_bytes,'little'))
+    need(last-first_ns<c.TTL,'renew_g readback exceeded TTL')
+    saved_op=SOURCE if state else q.load(root/'verified.json')['operator']
+    need(saved_op==SOURCE or saved_op in RENEW_OPERATORS,'unsupported renew_g operator')
+    proof=dict(operator=saved_op,plan=digest(spec),g_seal=sha(sealed_manifest),
+               prior_origin=g_proof['origin'],prior_after=g_proof['after'],
+               origin=first_ns,after=last,boards=rec)
+    if state:
+        state(c.T)
+        c.save(root/'verified.json',proof)
+    need(q.load(root/'verified.json')==proof,'changed renew_g evidence')
+    return proof
+
+def _stage_g(c,spec,pre_proof):
+    g_proof=_stage(c,spec,pre_proof,c.G)
+    if not os.path.lexists(c.q.S/'renew_g'):return g_proof
+    rg=_renew_g(c,spec,g_proof)
+    return dict(g_proof,renew_g=rg,origin=rg['origin'],after=rg['after'])
+
+def renew_install_g(profile,reviewed,g_seal,*,isolated):
+    """Fresh AP1 revalidation of an expired G-installed window before installing T."""
+    need(SELF==F/'relay_idle/handoff.py' and SELF.resolve()==SELF and isolated is True and
+         sha(SELF.read_bytes())==SOURCE,'live entries require reviewed installation and continuous physical isolation')
+    c,spec=_prior_spec(profile)
+    need(reviewed==digest(spec),'wrong plan')
+    with c.m._lock() as fd:
+        c._unused()
+        g_proof=_stage(c,spec,_pre(c,spec),c.G)
+        return _renew_g(c,spec,g_proof,g_seal,fd)
+
 def install(profile,reviewed,sn,*,isolated):
     """One named board. No fall-through to the next board or the paired reset."""
-    c,spec=_arm(profile,reviewed,isolated)
+    if os.path.lexists(_dir(profile['window'])/'board/renew_g'):
+        need(SELF==F/'relay_idle/handoff.py' and SELF.resolve()==SELF and isolated is True and
+             sha(SELF.read_bytes())==SOURCE,'live entries require reviewed installation and continuous physical isolation')
+        c,spec=_prior_spec(profile)
+        need(sn==c.T and reviewed==digest(spec),'wrong plan or board')
+    else:
+        c,spec=_arm(profile,reviewed,isolated)
     need(sn in c.PAIR,'board')
     with c.m._lock() as fd:
         c._unused()
         proof=_pre(c,spec)
-        if sn==c.T:proof=_stage(c,spec,proof,c.G)
+        if sn==c.T:
+            proof=_stage_g(c,spec,proof)
+            if 'renew_g' in proof:need(proof['renew_g']['operator']==SOURCE,'stale renew_g operator')
         else:need(not os.path.lexists(c.q.S/'new'),'not first')
         return _stage(c,spec,proof,sn,fd)
 
 def _handoff(c,spec):
-    proof=_pre(c,spec)
-    for sn in c.PAIR:proof=_stage(c,spec,proof,sn)
-    return dict(plan=spec,ready=proof,binding=c._binding(),origin=proof['origin'],after=proof['after'])
+    proof=_stage_g(c,spec,_pre(c,spec))
+    extra={'renew_g':proof['renew_g']} if 'renew_g' in proof else {}
+    proof=_stage(c,spec,proof,c.T)
+    return dict(plan=spec,ready=proof,binding=c._binding(),origin=proof['origin'],after=proof['after'],**extra)
 
 def _ready_seal_bytes(q,root):
     rows=[]
@@ -733,7 +878,7 @@ def renew_ready(profile,reviewed,ready_seal,*,isolated):
 
 def pair(profile,reviewed,*,isolated):
     """Single control_campaign with complete 60s window, zero retry."""
-    if os.path.lexists(_dir(profile['window'])/'board/renew'):
+    if any(os.path.lexists(_dir(profile['window'])/('board/'+k)) for k in ('renew','renew_g')):
         need(SELF==F/'relay_idle/handoff.py' and SELF.resolve()==SELF and isolated is True and
              sha(SELF.read_bytes())==SOURCE,'live entries require reviewed installation and continuous physical isolation')
         c,spec=_prior_spec(profile)
@@ -745,6 +890,7 @@ def pair(profile,reviewed,*,isolated):
         c._unused()
         request=_active_handoff(c,spec)
         if 'renew' in request:need(request['renew']['operator']==SOURCE,'stale renew operator')
+        elif 'renew_g' in request:need(request['renew_g']['operator']==SOURCE,'stale renew_g operator')
         state=c.m._state(fd)
         first=state(c.G)
         c._live(request['origin']+c.TTL,request['after'],first['stamp'])
@@ -806,7 +952,7 @@ def _prior_spec(profile):
     """Reconstruct already consumed operations only. Never passed to an installer."""
     c,spec=_prepare_inputs(profile)
     saved=c.q.load(c.q.M/'plan.json')
-    if saved['operator'] not in (SOURCE,DYNAMIC_OPERATOR):
+    if saved['operator'] not in (SOURCE,DYNAMIC_OPERATOR,RENEW_READY_OPERATOR):
         need(saved['operator'] in (RESERVE_OPERATOR,TURN_OPERATOR) and
              all(spec[k][sn] in (OLD,UP) for sn in PAIR for k in ('ends','spans')),
              'unsupported prior operator or geometry')

@@ -254,6 +254,7 @@ profile 中 `prior` 为上轮 window、trial、g、tools、expected 和两个 SH
 3. `h.pair(p,proof,isolated=True)` 复核两端静止和启动历史，先 T 后 G 各 nRESET 一次。留取双板 60 秒记录。完整终态后短暂停核采样资源并恢复 CPU。每轮各阶段一次，沿用前像起一小时有效期。异常原地保留，不能清空标志重试。
 4. `h.review(p)` 仅离线回放。window/board 留恢复包、烧录、AP1 和静止回执，trial 留 UART 和原判据。分别封存 SHA256SUMS。清退完整和媒体失败可以同时成立。
 5. 若两板已完成 `h.install` 与 `ready` 静止核验，但尚未执行 `h.pair` 且超过前像起算的一小时时限：先离线生成并核对当前窗口的 `ready` 封存清单摘要 `ready_seal`，再调用 `h.renew_ready(p,proof,ready_seal,isolated=True)`。该入口不重新烧录或复位，仅校验原 `ready` 清单未变、原时限确已过期，并在新的一小时时基下对两板顺序做运行态 AP1 全区、分区、尾页与启动计数重读比对（写入 `board/renew/`），确认隔夜无复位且镜像逐字节未变后，在新的 1 小时有效期内调用 `h.pair(p,proof,isolated=True)` 完成单次双板采集。
+6. 若首板 `G` 已完成 `h.install` 与 `ready` 静止核验、`T` 尚未执行 `h.install` 且超过前像起算的一小时时限：先离线生成并核对当前窗口的 `G` 封存清单摘要 `g_seal`，再调用 `h.renew_install_g(p,proof,g_seal,isolated=True)`，在不重刷、不复位的前提下于新时基下顺序重读 `G`（新装镜像）与 `T`（原装镜像）运行态 AP1 全区、分区、尾页与启动计数（写入 `board/renew_g/`），确认无复位且镜像逐字节未变后，在新的 1 小时有效期内继续 `h.install(p,proof,T,isolated=True)` 与 `h.pair(p,proof,isolated=True)`。
 
 ### PREHOST 故障后的资源读回
 

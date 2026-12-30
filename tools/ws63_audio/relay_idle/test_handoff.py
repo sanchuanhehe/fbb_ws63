@@ -341,6 +341,79 @@ class Host(unittest.TestCase):
                 (root/'extra.txt').unlink()
                 (c.q.S/'renew/old'/c.G/'history.bin').write_bytes((99).to_bytes(4,'little'))
                 self.assertRaises(ValueError,h._renew,c,spec,ready_proof)
+    def test_renew_install_g_requires_expiry_seal_and_matching_g_t_ap1(self):
+        p=fixture()
+        c=h._operator(p)
+        end=h.UP+4096
+        span=end+4096
+        part=bytes(range(256))
+        g_app=b'\x11'*(end-h.BASE-4096)+b'\xff'*4096
+        t_old=b'\x22'*(span-h.BASE-8192)+b'\xff'*8192
+        g_hist=(41).to_bytes(4,'little')
+        t_hist=(27).to_bytes(4,'little')
+        spec={**p,'ends':{s:end for s in c.PAIR},'spans':{c.G:span,c.T:span},
+              'prior_rows':{c.G:dict(end=span),c.T:dict(end=span)},
+              'boards':{c.G:dict(end=end,full=h.sha(g_app)),c.T:dict(end=end,full='b'*64)},
+              'origin_images':{c.G:{'partition.bin':h.sha(part)},
+                               c.T:{'partition.bin':h.sha(part),'application.bin':h.sha(t_old),
+                                    'tail.bin':h.sha(t_old[-(span-end):]),'history.bin':h.sha(t_hist)}}}
+        g_proof=dict(origin=1000,after=2000)
+        owner_sample=c.q.load(h.A/'relay-rejoin-g301-20261229/board/handoff/origin.json')
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/p['window']
+            c.q.R=root;c.q.S=root/'board';c.q.M=c.q.S/'handoff'
+            new_g=c.q.S/'new'/c.G;old_g=c.q.S/'old'/c.G;old_t=c.q.S/'old'/c.T
+            for folder in (new_g,old_g,old_t,c.q.M):folder.mkdir(parents=True)
+            (new_g/'application.bin').write_bytes(g_app)
+            (new_g/'history.bin').write_bytes(g_hist)
+            (old_g/'partition.bin').write_bytes(part)
+            (old_t/'partition.bin').write_bytes(part)
+            (old_t/'application.bin').write_bytes(t_old)
+            (old_t/'tail.bin').write_bytes(t_old[-(span-end):])
+            (old_t/'history.bin').write_bytes(t_hist)
+            seal=h.sha(h._g_seal_bytes(c.q,root,c.T))
+            orig_op=h._operator
+            def make_obs(profile_arg):
+                obs=orig_op(p)
+                obs.q.R=root
+                def fake_observe(sn,folder,ranges,previous,expected,state):
+                    folder.mkdir(parents=True)
+                    app=g_app if sn==c.G else t_old
+                    hist=g_hist if sn==c.G else t_hist
+                    tail=g_app[-4096:] if sn==c.G else t_old[-(span-end):]
+                    (folder/'application.bin').write_bytes(app)
+                    (folder/'tail.bin').write_bytes(tail)
+                    (folder/'partition.bin').write_bytes(part)
+                    (folder/'history.bin').write_bytes(hist)
+                    (folder/'history_end.bin').write_bytes(hist)
+                    (folder/'readback.cfg').write_bytes(b'cfg')
+                def fake_ap1(sn,folder,last):
+                    for k,(_,sz) in obs.q.PRE.items():
+                        b=(folder/(k+'.bin')).read_bytes()
+                        h.need(len(b)==sz and b==obs.q.history(sn,k+'.bin'),'AP1 '+k)
+                    return dict(end_ns=last+100,stamps=[last+10,last+50,last+100],sha256='a'*64)
+                obs.m._observe=fake_observe
+                obs.q._ap1=fake_ap1
+                return obs
+            def state_at(base_ns):
+                stamps=iter([base_ns,base_ns+10,base_ns+200,base_ns+400])
+                return lambda sn,pid=None:dict(owner_sample,stamp=next(stamps))
+            c.m._state=lambda fd:state_at(1000+c.TTL-1)
+            self.assertRaises(ValueError,h._renew_g,c,spec,g_proof,seal,fd=1)
+            with patch.object(h,'_operator',side_effect=make_obs):
+                c.m._state=lambda fd:state_at(1000+c.TTL)
+                proof=h._renew_g(c,spec,g_proof,seal,fd=1)
+                self.assertEqual(proof['g_seal'],seal)
+                self.assertEqual(proof['origin'],1000+c.TTL)
+                # Post-T installation and paired files are ignored on offline replay.
+                (c.q.M/(c.T+'-done.json')).write_bytes(b'{}')
+                (c.q.S/'new'/c.T).mkdir(parents=True)
+                (c.q.S/'new'/c.T/'verify.json').write_bytes(b'{}')
+                (root/'t-ready-intent.json').write_bytes(b'{}')
+                (root/'SHA256SUMS').write_bytes(b'ignore\n')
+                self.assertEqual(h._renew_g(c,spec,g_proof),proof)
+                (c.q.S/'renew_g/old'/c.T/'history.bin').write_bytes((99).to_bytes(4,'little'))
+                self.assertRaises(ValueError,h._renew_g,c,spec,g_proof)
     def test_preexisting_elf_resource_proof(self):
         c=h._operator(fixture('23121305'))
         for sn in c.PAIR:
