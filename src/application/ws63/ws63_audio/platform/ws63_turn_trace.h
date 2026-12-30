@@ -4,9 +4,16 @@
 /* Task-owned proof only. A pending or invalid public callback cannot stand
  * in for an actual nonduplicate PCM delivery. No data pointers retained. */
 typedef struct ws63_turn_callback ws63_turn_callback;
-#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_BODY_PSK4M) && \
-    defined(WS63_AUDIO_PCM_SOURCE_SLACK) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP) && \
-    defined(WS63_AUDIO_PCM_RX_ENTRY) && defined(WS63_AUDIO_PCM_RECEIVE_BUDGET)
+#if defined(WS63_AUDIO_TURN_RX_GAP) && !defined(WS63_AUDIO_TURN_OLD_AXIS)
+#define WS63_AUDIO_TURN_OLD_AXIS 1
+#endif
+#ifdef WS63_AUDIO_TURN_OLD_AXIS
+#define WS63_TURN_OLD_AXIS 1
+#endif
+#if defined(WS63_AUDIO_TURN_RX_GAP) && defined(WS63_AUDIO_PCM_TX_RESERVE) && \
+    defined(WS63_AUDIO_PCM_BODY_PSK4M) && defined(WS63_AUDIO_PCM_SOURCE_SLACK) && \
+    defined(WS63_AUDIO_PCM_RX_AFTER_LLCP) && defined(WS63_AUDIO_PCM_RX_ENTRY) && \
+    defined(WS63_AUDIO_PCM_RECEIVE_BUDGET)
 #define WS63_TURN_RX_GAP 1
 #include "ws63_audio.h"
 enum ws63_gap_refusal {
@@ -52,8 +59,10 @@ typedef struct {
 typedef struct {
     uint32_t stream;
     ws63_turn_edge edge[2];
+#ifdef WS63_TURN_OLD_AXIS
     /* Subset of post-PUBLIC checks on a published passive update. */
     uint16_t waiting,eligible,due,bound,published,expired,other;
+#endif
 #ifdef WS63_TURN_RX_GAP
     /* Disjoint from the passive update subset. */
     uint16_t gap_fit,gap_bound,gap_published,gap_expired,gap_other;

@@ -30,6 +30,25 @@ static void media_frontend_setup(void)
     service.media_context=&context;service.media_enabled=service.receiving=service.transmitting=1;
     service.stream_generation=21;service.rx_epoch=1;service.rx.timed=1;
     service.timing.tx_accepted=service.rx.stats.delivered=5;
+#ifdef WS63_TEST_REAL_TIMING_REANCHOR
+    channel.wire.reference_delay_us=channel.wire.anchor_delay_us=10000u;
+    service.wire=channel.wire;channel.plan.plan.negotiated=channel.wire;
+    label(4);label(5);label_owner.labels[5].valid=0;
+    memset(&service.timing.turn,0,sizeof(service.timing.turn));
+    service.timing.source_generation=service.stream_generation;
+    service.timing.turn.used=1;
+    service.timing.turn.parent=service.generation;
+    service.timing.turn.stream=service.stream_generation;
+    service.timing.turn.rows[0].stream=service.stream_generation;
+    service.timing.turn.first_pdu=cursor.next_group;
+    service.timing.turn.anchor_pdu=cursor.next_group;
+    service.timing.turn.anchor_group=channel.origin_group;
+    service.timing.turn.anchor_tick=channel.wire.instant;
+    service.timing.turn.prepare_us=now;
+    service.timing.turn.period_us=10000u;
+    service.timing.turn.expected=cursor.next_group+30u;
+    service.timing.turn.ticket=77u;
+#endif
 }
 static void media_frontend_group(uint64_t group)
 {
@@ -118,7 +137,20 @@ static void deferred_BODY_return(void)
         v->formal_queued_us<v->formal_us && !service.update.formal_pending.valid);
 }
 #endif
-audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint16_t h,uint32_t g,
+#ifdef WS63_TEST_REAL_TIMING_REANCHOR
+#define TIMING_SUBMIT_FN(name) __wrap_##name
+audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t g,ws63_radio_task_sample *out)
+{
+    assert(acb==1 && g==9 && !irq && out);
+    parent.reference.observed_us=now;
+    *out=(ws63_radio_task_sample){.reference=parent.reference,.local_tick=parent.reference.local_tick,
+        .remote={parent.reference.remote_tick,0},.before_us=now,.after_us=now};
+    return AUDIO_OK;
+}
+#else
+#define TIMING_SUBMIT_FN(name) name
+#endif
+audio_result TIMING_SUBMIT_FN(ws63_service_timing_submit)(ws63_service_timing *s,uint16_t acb,uint16_t h,uint32_t g,
     const audio_iob_wire *w,unsigned first,uint64_t origin,uint32_t stream,uint32_t ticket,
     const uint8_t *pcm,uint16_t length,uint64_t generated,uint64_t deadline)
 {
@@ -126,7 +158,7 @@ audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint
     assert(s==&service.timing && acb==1 && h==4 && g==9 && stream==21 && w==&channel.wire);
     return AUDIO_E_NO_CREDIT;
 }
-audio_result ws63_service_timing_submit_cutover(ws63_service_timing *s,uint16_t acb,uint16_t h,uint32_t g,
+audio_result TIMING_SUBMIT_FN(ws63_service_timing_submit_cutover)(ws63_service_timing *s,uint16_t acb,uint16_t h,uint32_t g,
     const audio_iob_collect_cutover *t,unsigned first,uint32_t stream,uint32_t ticket,
     const uint8_t *pcm,uint16_t length,uint64_t generated,uint64_t deadline)
 {
@@ -136,22 +168,23 @@ audio_result ws63_service_timing_submit_cutover(ws63_service_timing *s,uint16_t 
     ++submit_views;return AUDIO_E_NO_CREDIT;
 }
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
-audio_result ws63_service_timing_submit_periodic_cutover(ws63_service_timing *s,uint16_t acb,
+audio_result TIMING_SUBMIT_FN(ws63_service_timing_submit_periodic_cutover)(ws63_service_timing *s,uint16_t acb,
     const audio_iob_collect_cutover *t,unsigned first,ws63_service_tx *owner,const ws63_service_tx_sdu *r)
 {
     assert(owner==&service.tx_sdus && r->geometry.max_sdu_bytes==320 && r->parent==9 && r->handle==4);
-    return ws63_service_timing_submit_cutover(s,acb,r->handle,r->parent,t,first,r->generation,r->ticket,
+    return TIMING_SUBMIT_FN(ws63_service_timing_submit_cutover)(s,acb,r->handle,r->parent,t,first,r->generation,r->ticket,
         r->data,r->length,r->generated_us,r->deadline_us);
 }
-audio_result ws63_service_timing_submit_periodic(ws63_service_timing *s,uint16_t acb,
+audio_result TIMING_SUBMIT_FN(ws63_service_timing_submit_periodic)(ws63_service_timing *s,uint16_t acb,
     const audio_iob_wire *w,unsigned first,uint64_t origin,ws63_service_tx *owner,const ws63_service_tx_sdu *r)
 {
     assert(owner==&service.tx_sdus && r->geometry.max_sdu_bytes==320);
-    return ws63_service_timing_submit(s,acb,r->handle,r->parent,w,first,origin,r->generation,r->ticket,
+    return TIMING_SUBMIT_FN(ws63_service_timing_submit)(s,acb,r->handle,r->parent,w,first,origin,r->generation,r->ticket,
         r->data,r->length,r->generated_us,r->deadline_us);
 }
 #endif
-#ifdef WS63_AUDIO_PCM_TX_RESERVE
+#undef TIMING_SUBMIT_FN
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_TURN_OLD_AXIS)
 /* The transport is modelled, but parameter acceptance, deferred IND,
  * and the two different ACK owners are real. */
 static audio_result old_validate(void *user,const audio_iob_wire *w)
@@ -299,12 +332,48 @@ static void passive_wait(int defer_ind)
     assert(ws63_service_update_poll(&service,0)==AUDIO_OK);
     assert(!ws63_service_update_old_turn(&service,1,now));
 }
+#elif defined(WS63_AUDIO_PCM_TX_RESERVE)
+static void active_phase_return(unsigned side)
+{
+    (void)side;
+    ws63_service_timing *t=&service.timing;
+    assert(t->turn.parent==service.generation && t->turn.stream==service.stream_generation);
+    assert(t->turn.anchor_group==service.native.origin_group &&
+        t->turn.anchor_tick==service.native.wire.instant &&
+        t->turn.anchor_pdu==service.native.origin_group &&
+        t->turn.period_us==10000u && t->turn.first_rx_us>0u &&
+        t->turn.after_us<t->turn.through_us);
+    assert(!t->turn.ticket && t->turn.stale==1u);
+
+    assert(t->turn.anchor_pdu>t->turn.first_pdu);
+    const uint32_t old_ordinal=(uint32_t)(t->turn.anchor_pdu-1u-t->turn.first_pdu);
+    t->turn.prepare_us=1000000u;
+    assert(!ws63_service_timing_turn_preload(t,9,21,t->turn.prepare_us,old_ordinal,
+        t->turn.prepare_us+(uint64_t)old_ordinal*10000u+100u) && t->turn.decision==TURN_OWNER);
+
+    const uint64_t target_pdu=t->turn.anchor_pdu+2u;
+    const uint32_t ordinal=(uint32_t)(target_pdu-t->turn.first_pdu);
+    const uint64_t open_us=t->turn.after_us+20000u,close_us=t->turn.through_us+20000u;
+    assert(open_us+4000u<close_us);
+
+    t->turn.prepare_us=open_us-500u-(uint64_t)ordinal*10000u;
+    assert(!ws63_service_timing_turn_preload(t,9,21,t->turn.prepare_us,ordinal,open_us) &&
+        t->turn.decision==TURN_EARLY);
+    assert(!ws63_service_timing_turn(t,9,21,t->turn.prepare_us,ordinal,open_us+1u) &&
+        t->turn.decision==TURN_EARLY);
+    assert(ws63_service_timing_turn_preload(t,9,21,t->turn.prepare_us,ordinal,open_us+1u)==1);
+    assert(t->turn.ordinal==ordinal && t->turn.expected==target_pdu);
+
+    t->turn.prepare_us=close_us-5000u-(uint64_t)ordinal*10000u;
+    assert(!ws63_service_timing_turn_preload(t,9,21,t->turn.prepare_us,ordinal,close_us+1u) &&
+        t->turn.decision==TURN_EXPIRED);
+}
 #endif
 int main(void)
 {
     media_test=1;old_tx_pending=old_rx_pending=later_copies=0;
     for(unsigned side=0;side<2;side++)frontend_normal(side);
-#ifdef WS63_AUDIO_PCM_TX_RESERVE
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_TURN_OLD_AXIS)
     passive_wait(0);passive_wait(1);
 #endif
     retirement_boundaries();

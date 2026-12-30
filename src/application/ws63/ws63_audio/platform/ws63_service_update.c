@@ -90,6 +90,12 @@ static audio_result update_finished(ws63_service_channel *s)
         r=ws63_native_iob_update_commit(&m->select,&m->core);
         if(r==AUDIO_E_BUSY)return r;
         if(r!=AUDIO_OK)return update_bad(s,r);
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && defined(WS63_AUDIO_PCM_TX_RESERVE) && \
+    !defined(WS63_TURN_OLD_AXIS)
+        if(s->media_enabled && s->transmitting && s->stream_generation)
+            (void)ws63_service_timing_reanchor_turn(&s->timing,s->acb,s->generation,
+                &s->native.wire,s->role?0u:1u,s->native.origin_group);
+#endif
     }
     ws63_service_update_record *v=&u->record[u->used];
     memset(v,0,sizeof(*v));v->native=m->programmed;v->map=m->first;v->progress=m->progress;
@@ -403,6 +409,7 @@ audio_result ws63_service_update_report(ws63_service_channel *s)
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
+#ifdef WS63_AUDIO_TURN_RX_GAP
 /* G may reuse its original scheduling hint after the finite pair of normal
  * updates only if the installed instant really returns to that axis. The
  * bound lease has already been released: use its captured readback, never
@@ -453,7 +460,9 @@ int ws63_service_update_rejoined(ws63_service_channel *s,uint64_t previous,uint6
         update_empty_guard(s,0)==AUDIO_OK &&
         audio_iob_wire_establish_phase_match(&s->wire,&n->wire)==AUDIO_OK;
 }
+#endif
 
+#ifdef WS63_TURN_OLD_AXIS
 /* A scheduling hint, never an installation or publication grant. Only
  * the passive T has no control TX or map lease of its own. Its received
  * IND must already be waiting for application, with one poll's genuine
@@ -500,6 +509,7 @@ int ws63_service_update_old_turn(ws63_service_channel *s,uint32_t ordinal,uint64
         p->last_old_group==o->prepared.last_old_group &&
         p->old_period==s->native.wire.group_interval && p->new_period==p->old_period;
 }
+#endif
 #endif
 audio_result ws63_service_update_submit_periodic(ws63_service_channel *s,const ws63_service_tx_sdu *request)
 {

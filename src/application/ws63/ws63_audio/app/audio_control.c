@@ -2928,16 +2928,6 @@ void ws63_audio_control_poll(void *unused)
     }
 #endif
 #endif
-#ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
-    if(priority_ran) {
-        int eligible=audio_pcm_endpoint_handoff_ready(generation);
-        if(eligible<0){fail("pcm_handoff_state",(unsigned)eligible);return;}
-        int handed=pcm_handoff_try(priority_ran,control_resume,(unsigned)eligible);
-        if(handed<0){fail("pcm_source_handoff",(unsigned)handed);return;}
-        if(handed)return; /* execute still owns pending; producer re-arms after release */
-    }
-    if(control_resume)++source_handoff.control_entered;
-#endif
     WS63_HOST_STAGE(WS63_STAGE_SSAP);(void)ws63_native_ssap_poll();
     WS63_HOST_STAGE(WS63_STAGE_LLCP);(void)ws63_native_llcp_poll();
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
@@ -3014,8 +3004,6 @@ void ws63_audio_control_poll(void *unused)
         if(held!=AUDIO_OK){fail("pcm_body_after_auth",(unsigned)held);return;}
     }
 #endif
-#ifdef WS63_AUDIO_SERVICE_CONFIG
-#ifdef WS63_AUDIO_SERVICE_CHANNEL
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
 #if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
     audio_pcm_play_pass play_pass={.live=pcm_play_live,.parent=generation,.connection=conn};
@@ -3026,6 +3014,18 @@ void ws63_audio_control_poll(void *unused)
     int post_auth_source=pcm_source_after_auth(&priority_ran,auth_confirmed,conn,pass);
     if(post_auth_source<0){fail("pcm_source_after_auth",(unsigned)post_auth_source);return;}
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
+    if(priority_ran) {
+        int eligible=audio_pcm_endpoint_handoff_ready(generation);
+        if(eligible<0){fail("pcm_handoff_state",(unsigned)eligible);return;}
+        int handed=pcm_handoff_try(priority_ran,control_resume,(unsigned)eligible);
+        if(handed<0){fail("pcm_source_handoff",(unsigned)handed);return;}
+        if(handed)return; /* execute still owns pending; producer re-arms after release */
+    }
+    if(control_resume)++source_handoff.control_entered;
+#endif
+#ifdef WS63_AUDIO_SERVICE_CONFIG
+#ifdef WS63_AUDIO_SERVICE_CHANNEL
     WS63_HOST_STAGE(WS63_STAGE_CHANNEL);
     audio_result channel_poll=audio_service_session_channel_poll();
     if(stage>0 && stage<9 && channel_poll!=AUDIO_OK && channel_poll!=AUDIO_E_BUSY)

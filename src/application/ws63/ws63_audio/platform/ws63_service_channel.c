@@ -394,6 +394,7 @@ static __attribute__((noinline)) void zero_receive(ws63_service_channel *s,const
 #endif
 #ifdef WS63_RX_FIFO_WAIT
 #ifdef WS63_RX_NOTIFY_STAGE
+#ifdef WS63_TURN_OLD_AXIS
 enum fifo_barrier {
     BLOCK_HELD_DUE=1, BLOCK_HELD_SOON, BLOCK_SINK_DUE, BLOCK_NO_HINT, BLOCK_PAST_HINT, BLOCK_SINK_SOON
 };
@@ -418,6 +419,7 @@ static void fifo_barrier(ws63_service_channel *s,unsigned slot,unsigned edge,uns
     m->parent=s->generation;m->stream=s->stream_generation;m->epoch=s->rx_epoch;
     m->handle=s->native.handle;m->reason=(uint8_t)reason;m->edge=(uint8_t)edge;
 }
+#endif
 #endif
 #ifdef WS63_RX_PRIOR_HISTORY
 /* Use the previous Host's complete history only from its direct successor.
@@ -448,6 +450,7 @@ static __attribute__((noinline)) void fifo_cross(ws63_rx_fifo_wait *p,
     }
 }
 #endif
+#ifdef WS63_TURN_OLD_AXIS
 static void fifo_history(ws63_service_channel *s,ws63_rx_fifo_wait *p,const ws63_native_rx *r,
     uint64_t due,unsigned late)
 {
@@ -493,6 +496,7 @@ static void fifo_history(ws63_service_channel *s,ws63_rx_fifo_wait *p,const ws63
     }
 #endif
 }
+#endif
 #endif
 /* Only after the existing owner, handle, epoch and identity checks and
  * synchronous periodic push. Skips pre-decoder rejects, includes late pushes.
@@ -571,7 +575,7 @@ static void fifo_wait(ws63_service_channel *s,const receive_resolution *q)
 #endif
         }
     }
-#ifdef WS63_RX_NOTIFY_STAGE
+#if defined(WS63_RX_NOTIFY_STAGE) && defined(WS63_TURN_OLD_AXIS)
     fifo_history(s,p,r,due,late);
 #endif
 }
@@ -671,7 +675,8 @@ static void rx(const ws63_native_rx *r,void *user)
     /* Only accepted, timed, single-PDU controller groups can provide
      * the next ordering point. A cutover may already be serving a
      * prepared wire while the original channel is still installed. */
-    if(result==AUDIO_OK && (s->native.origin_group>s->timing.turn.anchor_group
+    if(result==AUDIO_OK && (s->native.origin_group>s->timing.turn.anchor_group ||
+       s->native.wire.instant!=s->timing.turn.anchor_tick
 #ifdef WS63_TURN_RX_GAP
        || (!s->role && s->native.origin_group==s->timing.turn.anchor_group &&
            s->native.wire.instant==s->timing.turn.anchor_tick)
@@ -2408,18 +2413,23 @@ static uint64_t rx_target_hint(ws63_service_channel *s,uint64_t counter,uint64_t
            !a->observed_us || now<a->observed_us || a->due_us<=a->observed_us ||
            now<a->due_us || a->due_us>UINT64_MAX-a->period_us || now>=a->due_us+a->period_us)return 0;
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
-        if(!ws63_service_update_quiet(s) || s->update.fault ||
-           s->update.request_pending || s->update.label_pending || s->update.radio_wait)return 0;
+        if(!ws63_service_update_quiet(s) || s->update.fault
+#ifdef WS63_TURN_OLD_AXIS
+           || s->update.request_pending || s->update.label_pending || s->update.radio_wait
+#endif
+          )return 0;
 #endif
 #ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
         if(now-a->observed_us>WS63_CONTROLLER_CLOCK_MAX_AGE_US)return 0;
 #endif
         /* Only an ordering hint. No fabricated radio time, reservation
          * or callback. ingress_head still resolves this exact SDU. */
-        rx_entry_count(s,&pass->adjacent);
+        if(pass)rx_entry_count(s,&pass->adjacent);
         return a->due_us+a->period_us;
     }
-    uint64_t delta=counter-t->turn.first_pdu;
+    uint64_t base_pdu=t->turn.anchor_pdu>=t->turn.first_pdu?t->turn.anchor_pdu:t->turn.first_pdu;
+    if(counter<base_pdu)return 0;
+    uint64_t delta=counter-base_pdu;
     if(delta>UINT32_MAX)return 0;
     uint64_t step=(uint64_t)(uint32_t)delta*t->turn.period_us;
     if(step>UINT64_MAX-t->turn.first_rx_us)return 0;
@@ -2557,9 +2567,10 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
      * periodic slot and sink. Never poll a callback from inside ingress. */
     audio_ws63_receive_order order=audio_ws63_receive_starts(0,held,p==AUDIO_OK?sink:0);
     uint64_t dispatch=order.dispatch,play=order.consume;
-#if defined(WS63_RX_FIFO_WAIT) && defined(WS63_RX_NOTIFY_STAGE)
+#if defined(WS63_RX_FIFO_WAIT) && defined(WS63_RX_NOTIFY_STAGE) && defined(WS63_TURN_OLD_AXIS)
 #define RECORD_BARRIER(why) do {if(head)fifo_barrier(s,slot,edge,(why),counter,queued,at);}while(0)
 #else
+    (void)queued;
 #define RECORD_BARRIER(why) ((void)0)
 #endif
     if(held && held<=at && dispatch<=play) {
@@ -2570,10 +2581,19 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
         return edge?AUDIO_OK:ws63_service_channel_body_held_rx(s,s->stream_generation);
     }
     if(!head) {rx_entry_count(s,&pass->empty);return AUDIO_OK;}
+    int sink_due_urgent=0;
     if(p==AUDIO_OK && sink<=at) {
-        RECORD_BARRIER(BLOCK_SINK_DUE);
-        rx_entry_count(s,&pass->play_due);
-        rx_entry_count(s,&pass->play);return AUDIO_OK;
+        const uint32_t margin=AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US+
+            AUDIO_WS63_PERIODIC_CONSUME_US;
+        uint64_t target=(s->timing.turn.period_us>margin &&
+            at-sink<s->timing.turn.period_us-margin)?rx_target_hint(s,counter,at,NULL):0;
+        if(!target || target<=at ||
+           audio_ws63_receive_starts(target,0,0).admission>at+AUDIO_WS63_PERIODIC_HANDOFF_US) {
+            RECORD_BARRIER(BLOCK_SINK_DUE);
+            rx_entry_count(s,&pass->play_due);
+            rx_entry_count(s,&pass->play);return AUDIO_OK;
+        }
+        sink_due_urgent=1;
     }
     if(dispatch<=at+AUDIO_WS63_PERIODIC_HANDOFF_US) {
         RECORD_BARRIER(BLOCK_HELD_SOON);
@@ -2582,7 +2602,9 @@ audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *s,uint32_t
     }
     /* An earlier pending consumption cannot be run early. Protect its last
      * handoff instead and let PUBLIC service it at the real playout edge. */
-    if(play<=at+AUDIO_WS63_PERIODIC_HANDOFF_US) {
+    if(sink_due_urgent) {
+        (void)rx_target_hint(s,counter,at,pass);
+    } else if(play<=at+AUDIO_WS63_PERIODIC_HANDOFF_US) {
         uint64_t target=rx_target_hint(s,counter,at,pass);
         if(!target)rx_entry_count(s,&pass->no_target);
         /* A stale or unknown hint cannot displace protected playout. The

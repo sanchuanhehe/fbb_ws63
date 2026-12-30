@@ -220,7 +220,9 @@ typedef struct {
     uint32_t ticket,stream_generation;
 } ws63_service_clock_rescue;
 #endif
-#if defined(WS63_AUDIO_PCM_HOST_HISTORY) && defined(WS63_AUDIO_PCM_TX_RESERVE)
+#if defined(WS63_AUDIO_PCM_HOST_HISTORY) && defined(WS63_AUDIO_PCM_TX_RESERVE) && \
+    defined(WS63_AUDIO_RX_PRIOR_HISTORY)
+#define WS63_RECENT_PUBLISH_HISTORY 1
 /* Only the two most recent Host adapter exits. A ticket alone cannot
  * identify the previous callback. Cross-reference the worker mark too. */
 typedef struct {
@@ -290,7 +292,7 @@ typedef struct {
     /* One Host, one outstanding early claim. No data or Controller pointer.
      * A nominal projection can order work but cannot grant a publication. */
     struct {
-        uint64_t first_pdu,prepare_us,after_us,through_us,expected,first_rx_us,anchor_group;
+        uint64_t first_pdu,anchor_pdu,prepare_us,after_us,through_us,expected,first_rx_us,anchor_group;
         uint32_t anchor_tick;
         ws63_turn_stream rows[2];
         ws63_turn_reason decision;
@@ -298,7 +300,7 @@ typedef struct {
         uint32_t parent,stream,period_us,ordinal,ticket;
         uint32_t considered,early[2],matched,expired,different,stale;
     } turn;
-#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+#ifdef WS63_RECENT_PUBLISH_HISTORY
     ws63_recent_publish recent[2];
 #endif
 #endif
@@ -318,6 +320,10 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 int ws63_service_timing_turn(ws63_service_timing *,uint32_t parent,uint32_t stream,
     uint64_t origin,uint32_t ordinal,uint64_t now);
+int ws63_service_timing_turn_preload(ws63_service_timing *,uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now);
+audio_result ws63_service_timing_reanchor_turn(ws63_service_timing *,uint16_t acb,
+    uint32_t generation,const audio_iob_wire *,unsigned first,uint64_t group_origin);
 #endif
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
 /* Both callers ask before the timing stage increments its attempt count. */

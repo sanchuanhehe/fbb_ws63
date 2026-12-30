@@ -600,7 +600,7 @@ typedef struct {
     uint32_t post,used,seen,errors;
     ws63_host_stage_point points[WS63_HOST_HISTORY_POINTS];
 } ws63_host_stage_history;
-#ifdef WS63_RX_NOTIFY_STAGE
+#if defined(WS63_RX_NOTIFY_STAGE) && defined(WS63_AUDIO_RX_PRIOR_HISTORY)
 #define WS63_RX_PRIOR_HISTORY 1
 enum { WS63_RX_PRIOR_POINTS=6 };
 typedef struct {

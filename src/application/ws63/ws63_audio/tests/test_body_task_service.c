@@ -281,7 +281,7 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
              * the admission hint earlier by 1 us and ingress wins instead. */
             core.next_playout=now+AUDIO_WS63_PERIODIC_CONSUME_US;
             channel.timing.turn.parent=active_parent;channel.timing.turn.stream=generation;
-            channel.timing.turn.first_pdu=current_group-1u;
+            channel.timing.turn.anchor_pdu=channel.timing.turn.first_pdu=current_group-1u;
             channel.timing.turn.anchor_group=channel.native.origin_group;
             channel.timing.turn.anchor_tick=channel.native.wire.instant;
             channel.timing.turn.period_us=10000;
@@ -327,6 +327,12 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
             assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK && channel.rx_entry.runs==rx_runs);
             channel.parent_update_pending=0;
             assert(ws63_native_iob_rx_head_matches(channel.native.handle,active_parent,channel.rx_epoch));
+#ifndef WS63_TURN_OLD_AXIS
+            core.next_playout=now-(10000u-AUDIO_WS63_PERIODIC_HOST_US-AUDIO_WS63_PERIODIC_CLOCK_US-AUDIO_WS63_PERIODIC_CONSUME_US);
+            assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK &&
+                channel.rx_entry.runs==rx_runs);
+            core.next_playout=now-(10000u-AUDIO_WS63_PERIODIC_HOST_US-AUDIO_WS63_PERIODIC_CLOCK_US-AUDIO_WS63_PERIODIC_CONSUME_US)+1u;
+#endif
             assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK && now==complete_us);
             if(checkpoint==8) {
                 assert(channel.ingress[0][arm].adjacent==1 && channel.rx_order.group==current_group &&

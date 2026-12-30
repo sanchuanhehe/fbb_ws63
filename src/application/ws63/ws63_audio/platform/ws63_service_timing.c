@@ -321,6 +321,7 @@ static void turn_finish(ws63_service_timing *s,audio_result result)
         else {
             ws63_turn_count(e,result==AUDIO_OK?&e->published:
                 result==AUDIO_E_TIMEOUT?&e->expired:&e->other);
+#ifdef WS63_TURN_OLD_AXIS
             if(s->turn.old)ws63_turn_count(e,result==AUDIO_OK?&w->published:
                 result==AUDIO_E_TIMEOUT?&w->expired:&w->other);
 #ifdef WS63_TURN_RX_GAP
@@ -331,6 +332,7 @@ static void turn_finish(ws63_service_timing *s,audio_result result)
                     result==AUDIO_E_TIMEOUT?&w->rejoin_expired:&w->rejoin_other);
                 w->gap_ticket=0;w->rejoin_candidate=0;
             }
+#endif
 #endif
         }
     } else s->turn.overflow=1;
@@ -503,7 +505,7 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
     if(stage==WS63_REJECT_CLOCK && r==AUDIO_E_TIMEOUT && generated && observed>=generated && observed<deadline)
         r=AUDIO_E_CLOCK_SAMPLE;
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
-#ifdef WS63_AUDIO_PCM_HOST_HISTORY
+#ifdef WS63_RECENT_PUBLISH_HISTORY
     /* Read-only evidence after native submission. Keep the reservation,
      * the actually selected counter and the adapter exit distinct. */
     if(ticket) {
@@ -668,6 +670,81 @@ int ws63_service_timing_turn(ws63_service_timing *s,uint32_t parent,uint32_t str
     s->turn.expected=s->turn.first_pdu+ordinal;
     return 1;
 }
+/* Pre-load an already prepared scratch SDU as soon as its collection window
+ * (open_after, close_through] is open on the current committed radio anchor.
+ * Caller still enforces all RX FIFO, held-RX, playout and credit fences, and
+ * native submit still re-measures the live Controller clock and window. */
+int ws63_service_timing_turn_preload(ws63_service_timing *s,uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now)
+{
+    if(s)s->turn.decision=TURN_OWNER;
+    if(!s || s->busy || !parent || parent!=s->turn.parent || !stream || stream!=s->turn.stream ||
+       stream!=s->source_generation || !origin || origin!=s->turn.prepare_us || s->turn.ticket ||
+       !s->turn.period_us || now<origin || s->turn.first_pdu>=(UINT64_C(1)<<39)-ordinal)return 0;
+    uint64_t offset=(uint64_t)ordinal*s->turn.period_us;
+    if(offset>now)return 0;
+    uint64_t slot_at=now-offset;
+    if(slot_at<origin || slot_at-origin>=s->turn.period_us) {
+        s->turn.decision=slot_at<origin?TURN_EARLY:TURN_EXPIRED;
+        return 0;
+    }
+    uint64_t target=s->turn.first_pdu+ordinal;
+    uint64_t base_pdu=s->turn.anchor_pdu>=s->turn.first_pdu?s->turn.anchor_pdu:s->turn.first_pdu;
+    if(target<base_pdu)return 0;
+    uint64_t delta=target-base_pdu;
+    if(delta>UINT32_MAX)return 0;
+    uint64_t shift_us=delta*s->turn.period_us;
+    if(!s->turn.after_us || s->turn.through_us<=s->turn.after_us ||
+       s->turn.after_us>UINT64_MAX-shift_us || s->turn.through_us>UINT64_MAX-shift_us)return 0;
+    uint64_t open_after=s->turn.after_us+shift_us,close_through=s->turn.through_us+shift_us;
+    if(now<=open_after) {
+        s->turn.decision=TURN_EARLY;
+        return 0;
+    }
+    ++s->turn.considered;
+    if(now>close_through) {
+        s->turn.decision=TURN_EXPIRED;
+        return 0;
+    }
+    s->turn.ordinal=ordinal;
+    s->turn.expected=target;
+    return 1;
+}
+audio_result ws63_service_timing_reanchor_turn(ws63_service_timing *s,uint16_t acb,
+    uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t group_origin)
+{
+    if(!s || !w)return AUDIO_E_ARGUMENT;
+    if(s->busy)return AUDIO_E_CONTEXT;
+    if(!s->turn.used || !s->turn.period_us || !generation || s->turn.parent!=generation ||
+       !s->turn.stream || s->turn.stream!=s->source_generation ||
+       group_origin<s->turn.first_pdu || group_origin<s->turn.anchor_pdu)return AUDIO_E_BUSY;
+    uint32_t period=first?w->first_period_us:w->second_period_us;
+    if(!period || period!=s->turn.period_us)return AUDIO_E_UNSUPPORTED;
+    s->busy=1;
+    audio_radio_task_sample clock={0};
+    audio_result r=ws63_native_llcp_task_clock(acb,generation,&clock);
+    uint64_t now=uapi_tcxo_get_us();
+    audio_iob_collect_window window={0};
+    if(r==AUDIO_OK)
+        r=audio_iob_collect_at_origin(w,first,group_origin,&clock,generation,now,&limits,
+            group_origin,1000u,&window);
+    s->busy=0;
+    if(r!=AUDIO_OK)return r;
+    if(window.counter!=group_origin)return AUDIO_E_DATA;
+    if(s->turn.ticket && s->turn.expected>=group_origin) {
+        ++s->turn.stale;
+        turn_finish(s,AUDIO_E_STALE);
+        s->turn.ticket=0;
+    }
+    s->turn.anchor_pdu=window.counter;
+    s->turn.anchor_group=group_origin;
+    s->turn.anchor_tick=w->instant;
+    s->turn.after_us=window.after_us;
+    s->turn.through_us=window.through_us;
+    s->turn.first_rx_us=window.group.latest_us>UINT64_MAX-w->anchor_delay_us?
+        0:window.group.latest_us+w->anchor_delay_us;
+    return AUDIO_OK;
+}
 #endif
 audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint16_t handle,
     uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t group_origin,uint64_t *origin,uint64_t *producer)
@@ -713,7 +790,7 @@ audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint
         if(s->turn.used>=2)s->turn.overflow=1;
         else s->turn.rows[s->turn.used++].stream=s->source_generation;
         s->turn.ticket=0;s->turn.old=0;s->turn.parent=generation;s->turn.stream=s->source_generation;
-        s->turn.first_pdu=s->choice.counter;s->turn.period_us=period;
+        s->turn.first_pdu=s->choice.counter;s->turn.anchor_pdu=s->choice.counter;s->turn.period_us=period;
         s->turn.after_us=s->choice.after_us;s->turn.through_us=s->choice.through_us;
         s->turn.prepare_us=due;
         /* Single-SDU BN1 / flush 1 only. Use the same group's delivery,
