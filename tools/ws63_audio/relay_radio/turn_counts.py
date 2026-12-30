@@ -10,6 +10,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import ingress
 import pair_counts as pc
 from pair_counts import pair,ledger,need,SERIAL
+from pcm_observation_evidence import source_alignment_observation
+from tx_acceptance_evidence import acceptance_observation
 
 FIELDS = 'parent considered before after matched expired other different pending'.split()
 MARK = b'[AUDIOPCM] TX_TURN '
@@ -149,6 +151,50 @@ def prefix(c,uart,g,board):
     return out
 
 
+def preparation(raw,b):
+    """PRELOCK only. Keep both initial projections separate from the four live brackets."""
+    a=source_alignment_observation(raw)
+    native=b['formal']['native']['records']['CYCLE_NATIVE']
+    t=b['timing']
+    role=b['role']
+    need(a['observation_pass'] and len(native)==2 and role in (0,1) and
+         all(t['checks'][k] for k in ('actual_initial_origin','absolute_source_schedule','target_bound_publication'))
+         and t['source_phase_budget']['observation_pass'] and
+         (t['checks'].get('T_preparation_grid') is True if role else b'] SOURCE_PREP_GRID ' not in raw),
+         'unverified preparation clocks')
+    # The endpoint also emits its final snapshot with the UINT32_MAX sentinel.
+    first,last,final=a['rows']['SOURCE_ALIGNMENT']
+    need(final==dict(last,cycle=0xffffffff) and first['session']==last['session'] and
+         first['generation']!=last['generation'],'changed final alignment')
+    starts=[]
+    for i,(r,n) in enumerate(zip((first,last),native,strict=True)):
+        need(r['parent']==n['parent']==native[0]['parent'] and r['cycle']==n['index']==i and
+             r['generation']==n['generation'] and n['source_valid']==1 and n['result']==0 and
+             r['period_us']==10000 and r['decision']==r['arm_result']==r['query_result']==0,
+             'unbound START clock')
+        starts.append(dict(generation=n['generation'],group=n['source_counter'],
+                           initial_delta_us=r['origin_us']-n['source_after_us']))
+    # The second START retains the collection brackets. No timestamp from the peer is used.
+    parent=native[1]['parent']
+    generation=native[1]['generation']
+    accepted=acceptance_observation(raw,parent,generation,323,body_periodic=True)
+    windows=t['records']['TX_COLLECT']
+    need(accepted['observation_pass'] and len(windows)==4,'incomplete publication prefix')
+    tickets=[]
+    for w,x,s in zip(windows,accepted['records'],accepted['samples'],strict=True):
+        opening=w['after_us']
+        need(w['generation']==parent and w['source_generation']==generation and
+             w['slot']==x['slot'] and w['ticket']==x['ticket']==s['ticket'] and
+             w['targeted']==w['valid']==1 and w['target']==w['wire'] and
+             opening<x['before_us']<=x['after_us']<=w['through_us'],'unbound TX collection')
+        generated=x['before_us']-s['generated_to_native_acceptance_window_us'][0]
+        tickets.append(dict(ticket=w['ticket'],target=w['target'],generated_delta_us=generated-opening,
+                            publication_delta_us=[x['before_us']-opening,x['after_us']-opening],
+                            minimum_slack_us=w['through_us']-x['after_us']))
+    return dict(starts=starts,second_start=tickets,full_acceptance=False,
+                scope='Local us from initial or remeasured open_after. Accepted prefix only. No RF verdict.')
+
+
 def local(raw,b,build):
     f=b['formal'];t=b['timing']
     credit=pair.tx_credit_checks(raw)
@@ -244,6 +290,8 @@ def supplement(name,seal,g,pin_g,pin_t,board_seal,*,source='928d2c879a2477ad0777
              verify['actual']==verify['expected'] and verify['boot_sha']==sha256(board('board/new/'+s+'/solo.uart.bin')).hexdigest(),
              'unbound installed image or solo UART')
         info[s]=local(logs[s],b,m)
+        if family=='prelock':
+            info[s]['preparation']=preparation(logs[s],b)
         ingress_report=ingress.audit(logs[s],b,m)
         if family!='turn':
             need(ingress_report is not None,'missing FIFO counters')

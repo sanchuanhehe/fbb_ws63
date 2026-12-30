@@ -45,6 +45,34 @@ class Tests(unittest.TestCase):
     w=[dict(index=i,tx_generation=5+i,accepted=i+1,tx_expired=1-i,tx_other=0,stale=0,
             cancel_before_transport=0,select=1-i,generated=2) for i in (0,1)]
 
+    def test_preparation_local_bounds(self):
+        starts=[dict(parent=4,session=8,cycle=i,generation=i+5,period_us=10000,
+                     decision=0,arm_result=0,query_result=0,origin_us=8500+30000*i) for i in (0,1)]
+        native=[dict(parent=4,index=i,generation=i+5,source_valid=1,result=0,
+                     source_after_us=10000+30000*i,source_counter=300+i*3) for i in (0,1)]
+        alignment=dict(observation_pass=True,rows=dict(SOURCE_ALIGNMENT=starts+[dict(starts[1],cycle=0xffffffff)]))
+        w=[dict(generation=4,source_generation=6,slot=i,ticket=i+10,targeted=1,valid=1,
+                target=303+i,wire=303+i,after_us=40010+10000*i,through_us=40500+10000*i) for i in range(4)]
+        tx=dict(observation_pass=True,records=[dict(slot=i,ticket=i+10,before_us=40400+10000*i,
+                after_us=40500+10000*i) for i in range(4)],samples=[dict(ticket=i+10,
+                generated_to_native_acceptance_window_us=[500,600]) for i in range(4)])
+        t=dict(checks=dict(actual_initial_origin=True,absolute_source_schedule=True,
+                           target_bound_publication=True,T_preparation_grid=True),
+               records=dict(TX_COLLECT=w),source_phase_budget=dict(observation_pass=True))
+        b=dict(role=1,timing=t,formal=dict(native=dict(records=dict(CYCLE_NATIVE=native))))
+        with patch.object(x,'source_alignment_observation',return_value=alignment), \
+             patch.object(x,'acceptance_observation',return_value=tx):
+            r=x.preparation(b'',b)
+            self.assertFalse(r['full_acceptance'])
+            self.assertEqual([s['initial_delta_us'] for s in r['starts']],[-1500,-1500])
+            self.assertEqual(r['second_start'][0],dict(ticket=10,target=303,generated_delta_us=-110,
+                             publication_delta_us=[390,490],minimum_slack_us=0))
+            for row,key,v in ((w[0],'ticket',22),(w[0],'after_us',40400),(w[0],'through_us',40499),
+                              (native[0],'generation',6),(t['checks'],'T_preparation_grid',False),
+                              (alignment['rows']['SOURCE_ALIGNMENT'][2],'origin_us',10000)):
+                with patch.dict(row,{key:v}), self.assertRaises(ValueError):
+                    x.preparation(b'',b)
+
     def test_marginals(self):
         p,q=x.turn(packet(),7,self.w)['by_START']
         self.assertEqual(p['bounds']['matched'],(1,1))

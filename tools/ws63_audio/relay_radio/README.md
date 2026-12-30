@@ -234,6 +234,11 @@ G 首次 START 内可能非零。每项已计入 TURN_GAP，连同未绑票的�
 `control-relay-prelock-g{305,301}-20261230-r1` 与原七参数 `turn_counts.py`。
 输入为原始 UART、构建 manifest 与封存回执，输出 JSON。继续使用原交付与资源判据。
 额外核对 T 的单条 `SOURCE_PREP_GRID`、实际源起点及独立正相位预算，G 不得产生此记录。
+输出 `boards[序号].preparation` 分开记录两次 START 的初始偏移和第二段四张成功票。
+初始偏移相对该段 `CYCLE_NATIVE.source_after_us`。每票以同一板、同代次、
+同票号的 `TX_COLLECT.after_us` 为零点，记录生成完成、发布前后读钟和最小剩余裕量。
+负的生成偏移表示提前备好。只从保留的票判断，不能外推全程、实际空口发送或跨板时延。
+原读者拒绝的复位前缀仍在报告中，补充取证不改变结果。
 用 `python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio` 及
 `python3 -B -m unittest discover -s tools/ws63_audio -p test_source_slack.py` 复查。
 这些命令只读归档，不会复位或烧录。
