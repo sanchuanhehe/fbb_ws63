@@ -198,6 +198,14 @@ ROLELOCK = {**PHASELOCK,
 }
 
 
+PRELOCK_COMMIT = '9114433f29757579cef229be2457bf3e560e8d4b'
+PRELOCK = {**ROLELOCK,
+    'app/audio_service_session.c': 'eff9d64a963f16183c6d725d210f75efaffa3f0b452eaf3c4d3b295ba3013dd2',
+    'platform/ws63_service_timing.c': 'd37e071f6228ca90c8360acab7ef2af08e7495fff22c7564441f723919359c99',
+    'platform/ws63_service_timing.h': '435ead0231306731e7860eed8d197276745b4ce95e816c1985c6066ff28ae31a',
+}
+
+
 def strict_arms():
     return {'advance':(ADVANCE_COMMIT,'20261229','advance',ADVANCE),
             'authplay':(AUTHPLAY_COMMIT,'20261229','authplay',AUTHPLAY),
@@ -209,7 +217,8 @@ def strict_arms():
             'reanchor':(REANCHOR_COMMIT,'20261230','tailplay',REANCHOR),
             'quietlock':(QUIETLOCK_COMMIT,'20261230','tailplay',QUIETLOCK),
             'phaselock':(PHASELOCK_COMMIT,'20261230','tailplay',PHASELOCK),
-            'rolelock':(ROLELOCK_COMMIT,'20261230','tailplay',ROLELOCK)}
+            'rolelock':(ROLELOCK_COMMIT,'20261230','tailplay',ROLELOCK),
+            'prelock':(PRELOCK_COMMIT,'20261230','tailplay',PRELOCK)}
 
 
 SPLIT_PINS = {'balance':BALANCE,**{name:v[3] for name,v in strict_arms().items()}}
@@ -225,7 +234,7 @@ def arm_for_commit(commit):
         return None
     name = found[0]
     _,day,layout,pins = arms[name]
-    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay','phaselock':'tailplay','rolelock':'tailplay'}.get(name,'authplay')
+    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay','phaselock':'tailplay','rolelock':'tailplay','prelock':'tailplay'}.get(name,'authplay')
     required = {'advance':ADVANCE,'authplay':AUTHPLAY,'tailplay':TAILPLAY}[expected]
     if name == 'fastpoll':
         required = FASTPOLL
@@ -243,6 +252,8 @@ def arm_for_commit(commit):
         required = PHASELOCK
     if name == 'rolelock':
         required = ROLELOCK
+    if name == 'prelock':
+        required = PRELOCK
     check(len(found) == 1 and name not in ('turn','duplex','balance')
           and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name)
           and re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9]{8}',day)
@@ -328,9 +339,25 @@ def distribution(valid, lo, hi, bins, witness):
     check(min(available) >= 0, 'insufficient bin capacity for witnesses and extrema')
 
 
+def verify_grid(data, build, timing):
+    """Bind the timing proof to the reviewed producer and its native role."""
+    count = data.count(b'] SOURCE_PREP_GRID ')
+    if build.get('repository',{}).get('base_commit') != PRELOCK_COMMIT:
+        check(not count, 'unexpected T scratch grid')
+        return
+    check(split_family(build) == 'prelock', 'unreviewed scratch producer')
+    role = timing['body_policy']['scope_record']['role']
+    checks = timing['checks']
+    check(role in (0,1) and count == role and checks['actual_initial_origin'] and
+          checks['absolute_source_schedule'] and
+          (checks.get('T_preparation_grid') is True if role else 'T_preparation_grid' not in checks),
+          'unverified role or preparation grid')
+
+
 def audit(data, build, formal, timing, native):
     """None only for a reviewed v2 boot without this record. Otherwise fail closed."""
     phase = build['pcm_source_slack_version']
+    verify_grid(data,build,timing)
     check(type(phase) is int and phase in (2,3), 'unknown phase')
     markers = data.count(b'QUEUE_SLACK')
     if phase == 2:

@@ -151,6 +151,31 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rx.audit(raw,self.board,broken)
 
+    def test_prelock_binds_t_grid_to_reviewed_pair(self):
+        m=deepcopy(self.manifest)
+        m['repository']['base_commit']=q.PRELOCK_COMMIT
+        for k,h in q.PRELOCK.items():
+            m['files']['source/'+k]={'sha256':h}
+        self.assertEqual(q.split_family(m),'prelock')
+        marker=b'[AUDIOPCM] SOURCE_PREP_GRID version=1 '
+        def timing(role):
+            checks=dict(actual_initial_origin=True,absolute_source_schedule=True)
+            if role:checks['T_preparation_grid']=True
+            return dict(body_policy=dict(scope_record=dict(role=role)),checks=checks)
+        q.verify_grid(marker,m,timing(1))
+        q.verify_grid(b'',m,timing(0))
+        for raw,role in ((marker,0),(marker*2,1),(b'',1)):
+            with self.assertRaises(ValueError):q.verify_grid(raw,m,timing(role))
+        for key in timing(1)['checks']:
+            bad=timing(1)
+            bad['checks'][key]=False
+            with self.assertRaises(ValueError):q.verify_grid(marker,m,bad)
+        for key in ('app/audio_service_session.c','platform/ws63_service_timing.c','platform/ws63_service_timing.h'):
+            bad=deepcopy(m)
+            bad['files']['source/'+key]['sha256']=q.ROLELOCK[key]
+            with self.assertRaises(ValueError):q.split_family(bad)
+        with self.assertRaises(ValueError):q.verify_grid(marker,self.manifest,timing(1))
+
     def test_cross_arm_requires_both_retired_blocks(self):
         m=deepcopy(self.manifest)
         m['repository']['base_commit']=q.RXGAP_COMMIT

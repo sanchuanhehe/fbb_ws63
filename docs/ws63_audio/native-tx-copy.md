@@ -5782,3 +5782,22 @@ f93f9c6ecf1a4dfcbea5977185d1b0ff04eae64faa94be20c2db259f0a22fe5f，免重刷完�
 |relay-rolelock-g301-20261230|9dc4c2e7c221fe99e19c58fac3a9654d080864afc0aa14cbc4d09b4c2f785593|
 |control-relay-rolelock-g301-20261230-r1|a8050789059b56ca6a66412f72264901a4fb722a21b5ecece85075b98c5e613f|
 |relay-rolelock-20261230|f289c9fe5086d1c42429b60c2447ba16be0e62fea5d22eff872627f373aef3a8|
+
+### D2m PRELOCK 交叉验证，主机与实装边界
+
+固件输入 `9114433f29757579cef229be2457bf3e560e8d4b`，对照为 ROLELOCK `1cea7ea57`，整体参考仍为 REANCHOR `4c3089f83`。保留原报告、缺证和失败。只验证 RT-04、RT-05、RT-12 的发送准备相位，未启用重传或调整协议。
+
+**时刻勘误**　将 `SERVICE_T_WINDOW kind=1` 与同一代 `SOURCE_ORIGIN` 比较，REANCHOR 和 ROLELOCK 的四个 T 端第二段原点全部是 `after_us+250`。ROLELOCK T301 的原点为 9683058，初选开窗为 9682808，T305 分别为 9830674、9830424。首张成功票的实时开窗更新到 9682810、9830413，至提交为 2374、2483 µs。先前把提交相位写成了源相位。原代码在实际分配后、发布前已将同票异组转为 STALE。两臂 `TX_TURN.different=0`，不能据 owner 计数推断已发生跨组刷锚或归因到某个 IRQ。
+
+**唯一变量**　G 仍按原正向锁相及让行机制运行。T 的两个 START 均用现有真实投影确定首个有至少 1000 µs 设闹余量的可用组，以 `after_us−1500` 为准备原点。每 10 ms 按绝对序号推进，不移动无线生效点、r1 或原 2 ms 判据。500 µs 为此实验的本地 scratch 准备预算，ROLELOCK T 的四段 phase1 最大观测为 457 µs，未测得最坏界。求解时排除前一收集区间，并要求距前次最早 r1 至少 500 µs。保留两遍正向 Host 可行性检查、现有 FIFO、sink、控制、credit 和 native 实时复核。T 在开窗前只能准备，正常接管也等开窗。显式同组条件只保护成功票刷锚。退休后 `SOURCE_PREP_GRID` 单列 T 源原点及 Host 预算时刻，离线按真实角色、相同代次及两种时间关系复算。标称源时刻变化时，源期限仍按其真实网格加 100 ms，禁止伪造生成时间。
+
+**冻结的通过条件**　顺序 G305/T301、G301/T305，各一臂零重试。每臂一轮 60 s 观察，两次 START 各沿用名义 3000 ms，按实际起末生成跨度及跳格报告。只写 301、305 应用，在原维护工具确认前像、静止和本板恢复包后逐板安装，核验每个写入字节及未写尾部。安装或静止证据异常即停，不把当前失败替换为重跑。正常清退后的媒体失败仍保留并继续换向。保持加密、鉴权、MIC、FT2、4 MHz、Polar、320 B/10 ms、原时隙及 2 个 credit。第二段每板装载/生成均须 ≥98.5%，同时看完整网格分母与两处 TURN_EDGE owner；各项须分别通过，正式有效交付须超过历史合并 2202/2403，目标 ≥95%。越 2 ms 回调、缺帧、消费、补零、STOP 取消独立列出。≥99.9%、端到端校准、可靠性、安全及 M0～M5 原门槛不变。
+
+**构建与封存**　`artifacts/ws63-audio/` 下的 `relay-prelock-sdk-20261230/commands.json` 记录两个顺序构建的原始参数。主机复现用 `python3 -B tools/ws63_audio/test_host.py <新目录名> --sanitize`，首轮 `host-relay-prelock-asan-20261230` 的两项原生 RX 夹具查询过晚，保留 2178/2180。次轮 `host-relay-prelock-asan-20261230-r2` 为 2180/2180。定向 C 35/35，Python 计时 72/72、源相位 5/5、relay_radio 88/88、handoff 18/18，见 `relay-prelock-tests-20261230`。T 构建前首次栈审计缺 manifest，重取以两套完整 manifest 为准。SDK 清单摘要 `89d0ebfa4e038de6bcd20a2af55270db49bbf6ddbfd59e1c82824d5d3c09d108`。两版可写 SRAM 输入段均 178892 B，选定路径最大静态入口之和 2992 B，不作为栈峰值证明。
+
+|节点|签名应用字节|签名应用 SHA-256|
+|---|---:|---|
+|G|1809024|d26b82c5923cc5f15b61e189a5b66b39736815ced5144dc55ca86c92836f2257|
+|T|1809216|a8e27fe9e9e38da6a48ca42f9bd5b57147d425db552c72e118e496350717b84c|
+
+两板写区间 `[0x230000,0x3ea000)`，恢复核对至 `0x3ec000`，无新增扇区。沿用 `relay_idle/README.md` 的逐阶段操作。首臂计划 `relay-prelock-20261230/install-plan-g305.json` 的规范化摘要为 `066361f16d4d787986523159d6175df895eaedebfbcb5f04d1b9c3f6e6266bb9`。第二臂将引用首臂实际封存的前像与退出记录，禁止跳过清退复核。冻结时尚未实装或获得媒体结果。

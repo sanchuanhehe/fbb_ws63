@@ -227,3 +227,13 @@ G 首次 START 内可能非零。每项已计入 TURN_GAP，连同未绑票的�
 `audio_pcm_endpoint.c`、`audio_service_session.c`、`ws63_service_timing.c` 与
 `ws63_service_channel.c` 摘要。离线回归执行
 `python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio`，不操作设备。
+
+### PRELOCK 的 T 端提前准备
+
+`9114433f29757579cef229be2457bf3e560e8d4b` 的 301/305 两臂使用
+`control-relay-prelock-g{305,301}-20261230-r1` 与原七参数 `turn_counts.py`。
+输入为原始 UART、构建 manifest 与封存回执，输出 JSON。继续使用原交付与资源判据。
+额外核对 T 的单条 `SOURCE_PREP_GRID`、实际源起点及独立正相位预算，G 不得产生此记录。
+用 `python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio` 及
+`python3 -B -m unittest discover -s tools/ws63_audio -p test_source_slack.py` 复查。
+这些命令只读归档，不会复位或烧录。
