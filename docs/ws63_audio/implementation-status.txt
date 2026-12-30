@@ -1,3 +1,23 @@
+2026-12-30 D2k PHASELOCK e59e4a404，冻结 90daa6230。在 QUIETLOCK 基础上将
+    PRE_TX_INGRESS 紧迫让行收敛至 G（!s->role）、恢复 ws63_service_update_quiet
+    被动更新门禁、增加 Relay already_prepared 护栏并将 wake_due 跟相上限放宽至
+    7000 µs。主机 ASan/UBSan 2180/2180、relay_radio 85 项、handoff 17 项与双 SDK
+    静态审计通过（静态 SRAM 零增长，最大路径 2992 B）。两臂写后 1810432 B 应用区及
+    保留尾扇区逐字节一致，单轮 60 s 零重试均正常静止退场。G 端表现进一步改善：G305
+    第二段稳态 TX 装载升至 294/300（98.00%，发布阶段过期 0/300、最小入队余量
+    776 µs），G301 首段过期降至 29/296、第二段选窗过期压至 2/300，且 T→G 两臂全程
+    零准入迟（0/996，G305 与 G301 最大 FIFO 等待分别压至 1591 µs 与 1540 µs，均无
+    >=2000 µs 等待）。但实测揭示两项关键机制：一是 T（role==1）的 open_after 恰为
+    G→T RX 唤醒 Host 时刻，对 T 施加 open_after+250 µs 延后唤醒使其错过当轮
+    TURN_EDGE 顺风车并延后 2.2～3.4 ms 撞入 close_through-970 µs 父链 ACB IRQ47；
+    二是 7000 µs 位移使首段更新后唤醒跨过 nominal+10000 µs 触发 turn_preload 的
+    slot_at>=period_us 假 TURN_EXPIRED。双臂正式回调 2073/2391（86.70%，消费 2071，
+    T305 首段播放过期 2），门禁仍 FAIL，全网基线保留 D2i REANCHOR（4c3089f83，
+    91.64%）。下一步推进 D2l ROLELOCK：仅对 G（role==0，1750 µs 上限）启用事件后
+    安静窗锁相，恢复 T（role==1）在子链事件前安静窗预生成搭乘 open_after 轮次，并
+    消除 turn_preload 重锚后的 slot_at 假过期。见 native-tx-copy.md 与
+    artifacts/ws63-audio/relay-phaselock-20261230。M0～M5 未完成。
+
 2026-12-30 D2j QUIETLOCK 80ca246b1，冻结 6303b14a1。推进源唤醒网格向子链安静窗
     起点（open_after+250 µs，上限 1750 µs）锁相、成功提交实时刷新 s->turn、过早
     非边缘领取拦截、G/T 更新倒计时放行与待发槽 3250 µs 紧迫门控 PRE_TX_INGRESS。
