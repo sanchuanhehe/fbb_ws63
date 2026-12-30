@@ -253,6 +253,7 @@ profile 中 `prior` 为上轮 window、trial、g、tools、expected 和两个 SH
 2. `h.install(p,proof,sn,isolated=True)` 每次只处理 sn，先 G 后 T。会 nRESET、写该板应用、监听孤板 84 秒、全区读回及短暂停核核对退场并恢复运行。另一板须保持静止。应用缩小时另外读回未改页。
 3. `h.pair(p,proof,isolated=True)` 复核两端静止和启动历史，先 T 后 G 各 nRESET 一次。留取双板 60 秒记录。完整终态后短暂停核采样资源并恢复 CPU。每轮各阶段一次，沿用前像起一小时有效期。异常原地保留，不能清空标志重试。
 4. `h.review(p)` 仅离线回放。window/board 留恢复包、烧录、AP1 和静止回执，trial 留 UART 和原判据。分别封存 SHA256SUMS。清退完整和媒体失败可以同时成立。
+5. 若两板已完成 `h.install` 与 `ready` 静止核验，但尚未执行 `h.pair` 且超过前像起算的一小时时限：先离线生成并核对当前窗口的 `ready` 封存清单摘要 `ready_seal`，再调用 `h.renew_ready(p,proof,ready_seal,isolated=True)`。该入口不重新烧录或复位，仅校验原 `ready` 清单未变、原时限确已过期，并在新的一小时时基下对两板顺序做运行态 AP1 全区、分区、尾页与启动计数重读比对（写入 `board/renew/`），确认隔夜无复位且镜像逐字节未变后，在新的 1 小时有效期内调用 `h.pair(p,proof,isolated=True)` 完成单次双板采集。
 
 ### PREHOST 故障后的资源读回
 

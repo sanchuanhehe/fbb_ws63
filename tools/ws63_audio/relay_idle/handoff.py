@@ -187,6 +187,11 @@ def _snapshot(c,sn,pin,folder,receipt,*,record=False):
 # this is never a fallback from a failed pair() and never runs the campaign.
 RESERVE_OPERATOR='51fca2328f1eec1a2fa49dbb942e8073e954cac1a24eb33ae45f0b45000bc263'
 TURN_OPERATOR='b84cb580d16cb5250f35784da2c6254a3392883e10eb07e4daa6ea7471af7d07'
+DYNAMIC_OPERATOR='1e037ec517d407f505561789aa42c0b2e89117f234ddce4b6481962c7136434d'
+RENEW_OPERATORS=()
+POST_READY_BOARD=('renew','paired-intent.json','admit','admit-history','used','campaign.log',
+                  'campaign-pid.json','campaign-process.json','terminal.json','exit','post',
+                  'final.json','review.json')
 PREHOST='retired-before-PCM'
 def _prehost_rows(data,role,observe):
     """No media, no LLCP ownership. T may have briefly entered CONNECTED."""
@@ -284,6 +289,23 @@ def _prior(p):
          final['complete'] is final['quiet'] is True and final['exit']==event['exit'] in (0,1) and
          final['terminal']==c.digest(terminal) and
          final['result']==sha(_get(q,trace,q.TRIAL/'control-result.json')),'prior receipt')
+    has_renew='renew' in request
+    need(has_renew==(q.S/'renew/verified.json' in index),'prior renew mismatch')
+    if has_renew:
+        for name in ('expired-ready.SHA256SUMS','origin.json','verified.json'):
+            _get(q,index,q.S/'renew'/name)
+        for sn in c.PAIR:
+            _get(q,index,q.S/'old'/sn/'partition.bin')
+            for name in ('readback.cfg','before.json','during.json','after.json','process.json','openocd.log',
+                         'history.bin','partition.bin','application.bin','tail.bin','history_end.bin'):
+                _get(q,index,q.S/'renew/old'/sn/name)
+        renew=_renew(c,request['plan'],request['ready'])
+        need(request['renew']==renew and (request['origin'],request['after'])==(renew['origin'],renew['after']),
+             'prior renew drift')
+    else:
+        ready_origin=(request['ready']['origin'],request['ready']['after']) if 'origin' in request['ready'] else (
+            q.decode(_get(q,index,q.S/'quarantine/preimages.json'))['owner']['stamp'],request['ready']['t_ready']['end_ns'])
+        need((request['origin'],request['after'])==ready_origin,'prior handoff origin')
     pins=request['plan']['boards']
     c.N={sn:A/pins[sn]['build'] for sn in c.PAIR}
     q.solo.SIGNED={sn:pins[sn]['files'][APP] for sn in c.PAIR}
@@ -613,13 +635,116 @@ def _handoff(c,spec):
     for sn in c.PAIR:proof=_stage(c,spec,proof,sn)
     return dict(plan=spec,ready=proof,binding=c._binding(),origin=proof['origin'],after=proof['after'])
 
+def _ready_seal_bytes(q,root):
+    rows=[]
+    for p in root.rglob('*'):
+        need(not p.is_symlink(),'symlink in window')
+        if not p.is_file():continue
+        rel=p.relative_to(root)
+        if rel.parts==('SHA256SUMS',) or (len(rel.parts)>=2 and rel.parts[0]=='board' and rel.parts[1] in POST_READY_BOARD):
+            continue
+        rows.append((rel.as_posix(),p))
+    rows.sort(key=lambda item:'./'+item[0])
+    need(bool(rows),'empty ready window')
+    return ''.join(f'{sha(q.read(p))}  ./{rel}\n' for rel,p in rows).encode('ascii')
+
+def _renew(c,spec,ready_proof,ready_seal=None,fd=None):
+    """Revalidate an expired ready-only window via fresh full AP1 reads on both boards."""
+    q,m=c.q,c.m
+    state=m._state(fd) if fd is not None else None
+    root=q.S/'renew'
+    if state:
+        need(type(ready_seal) is str and re.fullmatch('[a-f0-9]{64}',ready_seal) and
+             not os.path.lexists(root) and not os.path.lexists(q.R/'SHA256SUMS'),'renew state or seal')
+        manifest=_ready_seal_bytes(q,q.R)
+        need(sha(manifest)==ready_seal,'expired ready seal mismatch')
+        first=state(c.G)
+        need(type(first['stamp']) is int and first['stamp']>=ready_proof['origin']+c.TTL and
+             first['stamp']>ready_proof['after'],'ready window not expired')
+        root.mkdir(mode=0o700)
+        (root/'old').mkdir(mode=0o700)
+        m._write(root/'expired-ready.SHA256SUMS',manifest)
+        c.save(root/'origin.json',first)
+    sealed_manifest=q.read(root/'expired-ready.SHA256SUMS')
+    if ready_seal is not None:need(sha(sealed_manifest)==ready_seal,'ready seal drift')
+    need(_ready_seal_bytes(q,q.R)==sealed_manifest,'pre-renewal files changed')
+    origin_rec=q.load(root/'origin.json')
+    q.w.d.helpers()[0].compare(origin_rec['live'],origin_rec['topology'],origin_rec['bridge'])
+    first_ns=origin_rec['stamp']
+    need(type(first_ns) is int and first_ns>=ready_proof['origin']+c.TTL and
+         first_ns>ready_proof['after'],'renew chronology')
+    last=first_ns
+    observer=_operator(spec)
+    oq=observer.q
+    oq.S=root
+    rec={}
+    for sn in c.PAIR:
+        pin=spec['boards'][sn]
+        end=pin['end']
+        _span(oq,end)
+        installed_app=q.read(q.S/'new'/sn/'application.bin',pin['full'])
+        installed_hist=q.read(q.S/'new'/sn/'history.bin')
+        part_block=q.read(q.S/'old'/sn/'partition.bin',spec['origin_images'][sn]['partition.bin'])
+        need(len(installed_app)==end-BASE and len(installed_hist)==4 and len(part_block)==256,
+             'installed baseline')
+        expected={'history.bin':installed_hist,'partition.bin':part_block,'application.bin':installed_app,
+                  'tail.bin':installed_app[-4096:],'history_end.bin':installed_hist}
+        def _expect(serial,name,sn=sn,expected=expected):
+            need(serial==sn,'renew serial')
+            return expected[name]
+        oq.history=_expect
+        folder=oq.S/'old'/sn
+        argv,cfg=oq._batch(sn,folder,oq.PRE)
+        batch=dict(serial=sn,argv=argv,config=sha(cfg))
+        if state:
+            c._live(first_ns+c.TTL,last,state(sn)['stamp'])
+            observer.m._observe(sn,folder,oq.PRE,last,batch,state)
+        ap=oq._ap1(sn,folder,last)
+        last=ap['end_ns']
+        rec[sn]=dict(ap1=ap,full=pin['full'],history=int.from_bytes(installed_hist,'little'))
+    need(last-first_ns<c.TTL,'renew readback exceeded TTL')
+    saved_op=SOURCE if state else q.load(root/'verified.json')['operator']
+    need(saved_op==SOURCE or saved_op in RENEW_OPERATORS,'unsupported renew operator')
+    proof=dict(operator=saved_op,plan=digest(spec),ready_seal=sha(sealed_manifest),
+               prior_origin=ready_proof['origin'],prior_after=ready_proof['after'],
+               origin=first_ns,after=last,boards=rec)
+    if state:
+        state(c.T)
+        c.save(root/'verified.json',proof)
+    need(q.load(root/'verified.json')==proof,'changed renew evidence')
+    return proof
+
+def _active_handoff(c,spec):
+    base=_handoff(c,spec)
+    if not os.path.lexists(c.q.S/'renew'):return base
+    renew=_renew(c,spec,base['ready'])
+    return dict(base,renew=renew,origin=renew['origin'],after=renew['after'])
+
+def renew_ready(profile,reviewed,ready_seal,*,isolated):
+    """Fresh AP1 revalidation of an expired ready-only window without reflashing."""
+    need(SELF==F/'relay_idle/handoff.py' and SELF.resolve()==SELF and isolated is True and
+         sha(SELF.read_bytes())==SOURCE,'live entries require reviewed installation and continuous physical isolation')
+    c,spec=_prior_spec(profile)
+    need(reviewed==digest(spec),'wrong plan')
+    with c.m._lock() as fd:
+        c._unused()
+        base=_handoff(c,spec)
+        return _renew(c,spec,base['ready'],ready_seal,fd)
+
 def pair(profile,reviewed,*,isolated):
     """Single control_campaign with complete 60s window, zero retry."""
-    c,spec=_arm(profile,reviewed,isolated)
+    if os.path.lexists(_dir(profile['window'])/'board/renew'):
+        need(SELF==F/'relay_idle/handoff.py' and SELF.resolve()==SELF and isolated is True and
+             sha(SELF.read_bytes())==SOURCE,'live entries require reviewed installation and continuous physical isolation')
+        c,spec=_prior_spec(profile)
+        need(reviewed==digest(spec),'wrong plan')
+    else:
+        c,spec=_arm(profile,reviewed,isolated)
     q=c.q
     with c.m._lock() as fd:
         c._unused()
-        request=_handoff(c,spec)
+        request=_active_handoff(c,spec)
+        if 'renew' in request:need(request['renew']['operator']==SOURCE,'stale renew operator')
         state=c.m._state(fd)
         first=state(c.G)
         c._live(request['origin']+c.TTL,request['after'],first['stamp'])
@@ -681,7 +806,7 @@ def _prior_spec(profile):
     """Reconstruct already consumed operations only. Never passed to an installer."""
     c,spec=_prepare_inputs(profile)
     saved=c.q.load(c.q.M/'plan.json')
-    if saved['operator']!=SOURCE:
+    if saved['operator'] not in (SOURCE,DYNAMIC_OPERATOR):
         need(saved['operator'] in (RESERVE_OPERATOR,TURN_OPERATOR) and
              all(spec[k][sn] in (OLD,UP) for sn in PAIR for k in ('ends','spans')),
              'unsupported prior operator or geometry')
@@ -712,7 +837,7 @@ def prehost_readback(profile,reviewed,*,isolated=False):
     c,spec=_prior_spec(profile)
     q=c.q
     need(digest(spec)==reviewed,'wrong consumed plan')
-    request=_handoff(c,spec)
+    request=_active_handoff(c,spec)
     intent=q.load(q.S/'paired-intent.json')
     run=q.load(q.S/'campaign-process.json')
     need(intent['site']==c.SITE and request==intent['request'] and
@@ -736,7 +861,7 @@ def review(profile):
     """Offline recheck. No transfer, snapshot, media approval or retries."""
     c,spec=_prior_spec(profile)
     q=c.q
-    request=_handoff(c,spec)
+    request=_active_handoff(c,spec)
     intent=q.load(q.S/'paired-intent.json')
     final=q.load(q.S/'final.json')
     launched=q.load(q.S/'campaign-process.json')

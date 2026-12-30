@@ -270,6 +270,77 @@ class Host(unittest.TestCase):
                     return h._prior_spec({})[1]
             self.assertEqual(replay(h.UP),dict(operator=old,ends=a,spans=a))
             self.assertRaises(ValueError,replay,h.UP+4096)
+        wide={s:h.UP+3*4096 for s in h.PAIR}
+        spec=dict(operator=h.SOURCE,ends=wide,spans=wide)
+        with patch.object(h,'_prepare_inputs',return_value=(c,spec)), \
+             patch.object(c.q,'load',return_value=dict(spec,operator=h.DYNAMIC_OPERATOR)):
+            self.assertEqual(h._prior_spec({})[1],dict(operator=h.DYNAMIC_OPERATOR,ends=wide,spans=wide))
+    def test_renew_ready_requires_expiry_seal_and_matching_ap1(self):
+        p=fixture()
+        c=h._operator(p)
+        end=h.UP+4096
+        part=bytes(range(256))
+        apps={sn:bytes([i+1])*(end-h.BASE-4096)+b'\xff'*4096 for i,sn in enumerate(c.PAIR)}
+        hists={sn:(31+i).to_bytes(4,'little') for i,sn in enumerate(c.PAIR)}
+        spec={**p,'ends':{s:end for s in c.PAIR},'spans':{s:end for s in c.PAIR},
+              'boards':{sn:dict(end=end,full=h.sha(apps[sn])) for sn in c.PAIR},
+              'origin_images':{sn:{'partition.bin':h.sha(part)} for sn in c.PAIR}}
+        ready_proof=dict(origin=1000,after=2000)
+        owner_sample=c.q.load(h.A/'relay-rejoin-g301-20261229/board/handoff/origin.json')
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/p['window']
+            c.q.R=root;c.q.S=root/'board'
+            for sn in c.PAIR:
+                new=c.q.S/'new'/sn;old=c.q.S/'old'/sn
+                new.mkdir(parents=True);old.mkdir(parents=True)
+                (new/'application.bin').write_bytes(apps[sn])
+                (new/'history.bin').write_bytes(hists[sn])
+                (old/'partition.bin').write_bytes(part)
+            seal_bytes=h._ready_seal_bytes(c.q,root)
+            seal=h.sha(seal_bytes)
+            orig_op=h._operator
+            def make_obs(profile_arg):
+                obs=orig_op(p)
+                obs.q.R=root
+                def fake_observe(sn,folder,ranges,previous,expected,state):
+                    folder.mkdir(parents=True)
+                    (folder/'application.bin').write_bytes(apps[sn])
+                    (folder/'tail.bin').write_bytes(apps[sn][-4096:])
+                    (folder/'partition.bin').write_bytes(part)
+                    (folder/'history.bin').write_bytes(hists[sn])
+                    (folder/'history_end.bin').write_bytes(hists[sn])
+                    (folder/'readback.cfg').write_bytes(b'cfg')
+                def fake_ap1(sn,folder,last):
+                    for k,(_,sz) in obs.q.PRE.items():
+                        b=(folder/(k+'.bin')).read_bytes()
+                        h.need(len(b)==sz and b==obs.q.history(sn,k+'.bin'),'AP1 '+k)
+                    return dict(end_ns=last+100,stamps=[last+10,last+50,last+100],sha256='a'*64)
+                obs.m._observe=fake_observe
+                obs.q._ap1=fake_ap1
+                return obs
+            # Reject when window has not expired yet or seal mismatches.
+            def state_at(base_ns):
+                stamps=iter([base_ns,base_ns+10,base_ns+200,base_ns+400])
+                return lambda sn,pid=None:dict(owner_sample,stamp=next(stamps))
+            c.m._state=lambda fd:state_at(1000+c.TTL-1)
+            self.assertRaises(ValueError,h._renew,c,spec,ready_proof,seal,fd=1)
+            c.m._state=lambda fd:state_at(1000+c.TTL)
+            self.assertRaises(ValueError,h._renew,c,spec,ready_proof,'0'*64,fd=1)
+            with patch.object(h,'_operator',side_effect=make_obs):
+                c.m._state=lambda fd:state_at(1000+c.TTL)
+                proof=h._renew(c,spec,ready_proof,seal,fd=1)
+                self.assertEqual(proof['ready_seal'],seal)
+                self.assertEqual(proof['origin'],1000+c.TTL)
+                # Offline replay succeeds and ignores post-ready files/SHA256SUMS.
+                (c.q.S/'paired-intent.json').write_bytes(b'{}')
+                (root/'SHA256SUMS').write_bytes(b'ignore\n')
+                self.assertEqual(h._renew(c,spec,ready_proof),proof)
+                # Tampering with pre-renewal ready files or overnight reset history fails.
+                (root/'extra.txt').write_bytes(b'x')
+                self.assertRaises(ValueError,h._renew,c,spec,ready_proof)
+                (root/'extra.txt').unlink()
+                (c.q.S/'renew/old'/c.G/'history.bin').write_bytes((99).to_bytes(4,'little'))
+                self.assertRaises(ValueError,h._renew,c,spec,ready_proof)
     def test_preexisting_elf_resource_proof(self):
         c=h._operator(fixture('23121305'))
         for sn in c.PAIR:
