@@ -100,6 +100,7 @@ STOP、断链、安全失效先撤销相关工作的执行资格。每完成一�
 
 - **接收**　中断将必要数据复制到固定 FIFO。Host 核对父连接、代次、组、SDU 和分段，拒绝旧事件、非法长度、冲突及重复。重组超时整帧回收。只有完整有效的 PCM 进入正式回调。
 - **播放**　首次有效帧或重获同步时，以软件确认完整 SDU 的区间下沿 `complete_before` 加接收预算建立播放轴。后续按序号与周期推进，跟踪无线时钟漂移。回调后不再加一次完整缓存。`reference_us` 仅表示映射后的源生成时刻。
+- **硬件音频时钟锁相（纯片内 DPLL 优先）**　接通物理 I²S 与 Codec（ES8311）时，优先采用**零额外芯片、零飞线、零软件 ASRC** 的纯片内硬件锁相架构（详见[音频时钟同步方案](i2s-radio-clock-tracking.md)）：固定 `G` 端分频字不变作全网唯一音频主时基，`T` 端在低频非关键窗口（`100～500 ms`）以父链 ACB 硬件锁存时间元组做无线频差前馈，结合 `DMA 已完成块 + 活动剩余计数 + I²S FIFO 深度` 闭合慢速采样相位 PI 环，在不关停 `BCLK/LRCK` 整数分频器的前提下按每次最多 `±1` 档微调片内 MCLK 分数分频寄存器 `0x44001144`（`120 MHz` 根时钟、`2²⁴` 累加器，`48 kHz` 下约 `0.582 ppm`/档），原样输出有效 PCM 样本。因 WS63 通用定时器（Timer V150）无硬件输入捕获通道，排除 `GPIO02` 飞线捕获路径；仅在单板连续播放改写实验（`H2`）实测出现毛刺时，才按序降级评估外置可调时钟芯片或本地 HAL 边界软件 ASRC。MCLK 锁相专职消除长时运行（1 h / 24 h）晶振频差累积慢漂，不替代 Host 实时唤醒锁相、RX 准入让行与空口重传。
 - **所有权**　公开提交成功后可复用调用方缓冲。保留固定池、两份原生 credit、对齐、EM 不重叠、容量与 MIC 检查、失败回滚及节点地址恢复。底层安全退休且 Host 取回后归还额度。空口结果不明保留 `UNCONFIRMED`。
 - **正常停止**　`STREAMING → STOPPING → READY`。禁止新提交，按原播放轴有界排空已交付尾帧，通道保持关联。再次 START 建新流代次，清除旧媒体时间映射。RELEASE 撤销路径并核对全部资源。
 - **异常停止**　断链、抢占和复位立即取消尾帧，区分回调前后取消。2 s 保护期届满仍未静止则进入故障态，保留底层可能引用的对象。只有确认旧资源退休后才允许重新建立。
@@ -158,7 +159,8 @@ STOP、断链、安全失效先撤销相关工作的执行资格。每完成一�
 | 2 | `O(1)` 轻量级期限让行，缩短 Native RX FIFO 到应用与播放的等待 | 已有紧迫单条 RX 快取、`SOURCE_HANDOFF` 与 G 端 `PRE_TX_INGRESS` 让行；**禁止引入重型跨轮调度表**，仅以常数开销硬阈值压低 `T` 端 `G→T` 准入迟到与交付后播放过期 | 同时降低 RX `admission_late`、`dispatch_late`、`callback_cutoff` 并清零 `expire_after`，确认双端 TX 装载、播放、STOP 尾帧及版本切换无退化 |
 | 3 | 原厂反馈与有限自动重传 | 待推进（当前原生退休全为 `UNCONFIRMED` 单次裸发，不足以抵御 1 h `360000` 帧长测中的偶发空口丢包） | 证明真实重传机会、反馈、去重、播放期限内恢复及到期释放，单列首次发送与重传恢复贡献 |
 | 4 | 双向信道质量、跳频与周期避让 | 待次序 1～3 过 `320 B / 10 ms` 短测门禁后启动 | 按信道实际机会统计，区分原生错误和未知。经协商同步换图，验证恢复探测与失败回退 |
-| 5 | 业务驱动 AUTO 与高格式低时延 | 严格排在 `320 B / 10 ms` 达标之后，禁止提前混入多变量 | 完整预算贯穿选择、协商、生效、读回和逐包观察，分别验证运行期变更、回滚及 `1440 B / 5 ms` 低时延 |
+| 5 | 片内 DPLL 驱动 I²S 硬件时钟锁相与长测 | 单板 `0x44001144` 静态步进与连续 DMA 无毛刺改写实验（`H0～H2`）可独立并行预研；双板闭环（`H3`）在数字 PCM 短测达标后接入 | 示波器与逻辑分析仪确认运行期 `±1` 档改写无窄脉冲或断钟；双板 G 主 T 从闭环下采样相位与缓冲水位在 1 h / 24 h 内持续有界，有效 PCM 逐位无增删 |
+| 6 | 业务驱动 AUTO 与高格式低时延 | 严格排在 `320 B / 10 ms` 达标之后，禁止提前混入多变量 | 完整预算贯穿选择、协商、生效、读回和逐包观察，分别验证运行期变更、回滚及 `1440 B / 5 ms` 低时延 |
 
 **建议的内部调度目标**　TX 过期率、RX 准入迟到率和正式回调超出本地 2 ms 的比例各压至 ≤0.01%，交付后播放过期为 0。分母依次为发送尝试、准入尝试和正式有效回调。三项用于排障与留出无线余量，正式验收仍按上述端到端口径独立判定。
 
@@ -170,6 +172,7 @@ STOP、断链、安全失效先撤销相关工作的执行资格。每完成一�
 | 窗口、初相预算与参数更新 | [ws63_service_timing.c](../../src/application/ws63/ws63_audio/platform/ws63_service_timing.c)、[audio_iob_budget.c](../../src/application/ws63/ws63_audio/core/audio_iob_budget.c)、[audio_ws63_profile.h](../../src/application/ws63/ws63_audio/core/audio_ws63_profile.h)、[ws63_service_update.c](../../src/application/ws63/ws63_audio/platform/ws63_service_update.c) |
 | 发送、接收与周期交付 | [ws63_native_tx.c](../../src/application/ws63/ws63_audio/platform/ws63_native_tx.c)、[ws63_native_iob.c](../../src/application/ws63/ws63_audio/platform/ws63_native_iob.c)、[ws63_service_channel.c](../../src/application/ws63/ws63_audio/platform/ws63_service_channel.c)、[audio_periodic.c](../../src/application/ws63/ws63_audio/core/audio_periodic.c) |
 | 数字消费与时间契约 | [audio_core.c](../../src/application/ws63/ws63_audio/core/audio_core.c)、[交付时间契约](delivery-time-contract.md)、[接收预算与播放轴](receive-budget-timeline.md) |
+| I²S 硬件时钟锁相与外设边界 | [音频时钟同步方案](i2s-radio-clock-tracking.md)、[外设接线与边界](peripheral-hardware.md)、[sio_porting.c](../../src/drivers/chips/ws63/porting/sio/sio_porting.c)、[ws63_native_llcp.c](../../src/application/ws63/ws63_audio/platform/ws63_native_llcp.c) |
 | 回归基线与长期目标 | [REANCHOR 双角色实板记录](native-tx-copy.md#reanchor-双角色实板2026-12-30)、[ROLELOCK 双角色实板记录](native-tx-copy.md#rolelock-双角色实板2026-12-30)、[4 MHz 与业务自适应方案](ws63-4mhz-adaptive-pcm-plan.md) |
 
 REANCHOR 源码 `4c3089f83`，冻结 `6316cc635`，归档 `952d4f89c`（证据位于 `artifacts/ws63-audio/relay-reanchor-20261230/` 和 `artifacts/ws63-audio/relay-fastpoll-20261229/`）；ROLELOCK 源码 `1cea7ea57`，冻结 `1d9dd46ba`，续期 `5ce42e4c4`，归档 `9ddebbfd7`（证据位于 `artifacts/ws63-audio/relay-rolelock-20261230/`）。按各目录 `delivery-g305.json`、`delivery-g301.json` 的 `candidate.directions.*.totals` 分方向复算，线内回调取 `formal − callback_cutoff`。首次越限分类查 `rejection-sums.json`，退休和资源状态查 `turn-g*.json`（含播放过期而触发严格重启门禁的单臂查 `partial-g*.json`）。
