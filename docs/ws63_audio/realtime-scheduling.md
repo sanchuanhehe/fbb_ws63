@@ -59,11 +59,11 @@ G、T 共用期限与所有权边界，但**两角色的父/子无线事件安�
 ```
 
 1. **选择合法机会。** 从当前无线事件、父连接占用和已协商收集窗口推导可用组。检查开窗、截止、资源与代次，不固定选择下一组。当前窗口语义为 `(open_after, close_through]`。
-2. **分角色安静窗启动锁相。** 保持前 4 帧精确 `S₀ + n × P` 原点启动契约，自第 4 帧起按实测镜像拓扑分离唤醒目标：
-   - **`G` 端事件后锁相**：将源准备闹钟对齐至 `open_after + 250 µs`，并以 `open_after + 62 µs` 开窗护栏拦截过早非边缘领取，防止候选票误落上一组触发 `entry_late`；正向相位偏移上限受限于 `2000 µs`（严格落在源任务 `2500 µs` 仅准备窗内，跨更新大偏移超出上限时回退 `nominal` 提前准备，禁止截断在无线事件内部）。
-   - **`T` 端事件前锁相**：将源准备闹钟对齐至子链事件前安静窗（`open_after − 1500 µs`，等价于上一组 `close_through + 750 µs`）提前生成至 `relay.scratch`，在 `open_after` 收到 `G→T` RX 唤醒 Host 当轮直接经 `TURN_EDGE` 提交；禁止将 T 延后至 `open_after` 之后，也禁止放任未锁相 `nominal` 停留在 `open_after + 2.2～2.4 ms` 中窗死区。
-3. **提前一帧与兜底晋升。** 先做可预计算的样本、格式与静态参数准备，保留真实生成完成时间，并保留 `[2500, 10000) µs` 源任务兜底晋升以防 Host 到期播放让行时锁死暂存帧。实际提交前复核时间、父连接、会话、安全状态、credit 和缓冲所有权。真实采集时只提交已采到的样本。
-4. **同票持续跟相。** 记录闹钟偏差、唤醒到运行等待、锁等待、选窗、复制和发布余量，瞬时抢占单独记账。仅在 `TURN_EDGE` 同票绑定成功且选中票号与预期一致（`matched_turn && assigned`）时用新鲜无线事件刷新 `turn` 锚点以消除晶振累积漂移，禁止由非边缘跨组票刷新锚点以免误关后续 `turn_preload`。持续偏移只校正尚未领取的准备闹钟，保持绝对业务网格 `S(n)`，不靠跳格、突发补发或移动截止点消除过期。
+2. **分角色安静窗启动锁相与多层时间轴契约。** 保持前 4 帧精确 `S₀ + n × P` 原点启动契约，自第 4 帧起按实测拓扑与现有四层源契约对齐唤醒目标：
+   - **`G` 端事件后正向锁相**：将源准备闹钟向后推迟对齐至 `open_after + 250 µs`，并以 `open_after + 62 µs` 开窗护栏拦截过早非边缘领取，防止候选票误落上一组触发 `entry_late`。正向偏移上限 `AUDIO_WS63_PERIODIC_SOURCE_PHASE_US = 2000 µs` 与源任务仅准备门限 `AUDIO_WS63_PERIODIC_RESPONSE_US = 2000 µs` 相等：当偏移加唤醒抖动 `< 2000 µs` 时停留在 `[0, 2000) µs` 仅准备分支，当偏移接近 `2000 µs` 叠加唤醒延迟跨入 `age ≥ 2000 µs` 时则进入晋升路径并由 `window_open` 门控拦截过早提交；跨更新大偏移超出 `2000 µs` 时回退 `nominal`，禁止截断在无线事件内部。
+   - **`T` 端事件前准备的多层协同约束**：当前 `plan_source_phase` 在 `START` 时将 T 端 `S₀` 解算在 `open_after + 2.25～2.48 ms`，而现有源码存在四道“禁止早于 `S(n)` 提前准备”的单向门控——`pcm_wake_due` 对 `role == 1` 直接返回 `nominal`、`stream_source_wake_due` 仅接受 `locked > due` 的向后推迟、`audio_pcm_endpoint_produce` 在 `elapsed < advance` 时直接返回、`audio_pcm_source` 的 `source_index` 与 `source_owner_account` 要求帧 `n` 在 `[S(n), S(n) + P)` 内生成准入。因此若将 T 端准备移入子链事件前安静窗（如 `open_after − 1500 µs`），**不能仅在 `wake_due` 单点减去偏移**，必须选择其一：（a）在 `START` / 更新重锚的初相求解层（`plan_source_phase`）将 `S₀` 置于事件前合法安静窗，使运行期仅需正向跟相；或（b）协同打通负向准备闹钟、下一帧号预取、`relay.scratch` 暂存标记与 `S(n)` / `open_after` 到点后才放行的正式提交资格，保持对外业务网格与 `100 ms` 发送期限不变。
+3. **提前一帧与兜底晋升。** 先做可预计算的样本、格式与静态参数准备，保留真实生成完成时间，并保留 `[2000, 10000) µs`（`age ≥ AUDIO_WS63_PERIODIC_RESPONSE_US`）源任务兜底晋升以防正向锁相跨过 `2000 µs` 或 Host 到期播放让行时锁死暂存帧。实际提交前复核时间、父连接、会话、安全状态、credit 和缓冲所有权。真实采集时只提交已采到的样本。
+4. **同票同组持续跟相。** 记录闹钟偏差、唤醒到运行等待、锁等待、选窗、复制和发布余量，瞬时抢占单独记账。仅在 `TURN_EDGE` 同票绑定成功**且实际选中组号与预约组号严格一致**（`matched_turn && assigned && choice.counter == turn.expected`）时用新鲜无线事件刷新 `turn` 锚点以消除晶振累积漂移；禁止在同票滑入下一组（`choice.counter > turn.expected`）或非边缘路径时刷新 `anchor_pdu`，以免 `base_pdu > target` 误关后续帧的 `turn_preload`（触发稳态 `TURN_OWNER` 拒收）。持续偏移只校正尚未领取的准备闹钟，保持绝对业务网格 `S(n)`，不靠跳格、突发补发或移动截止点消除过期。
 5. **处理切换。** `IOB_MEDIA_UPDATE` 经双方协商、到达生效事件并确认安装读回后，在 `update_finished` 即时重锚 `turn` 相位轴与 `rx_target_hint`，同时在被动倒计时窗口保持 `update_quiet` 门禁防止新旧轴交界抖动。旧票按原身份完成或安全取消，禁止跨代复用。投影失效时重新取样，无合法窗口则明确记拒因。
 
 预算只扣一次。原生接收提交、TXPD 实际装载与空口发送分别取证。只有队列接收时间时，只报告排队余量。没有实际发布时间时，发布余量记为未知。
@@ -129,7 +129,7 @@ STOP、断链、安全失效先撤销相关工作的执行资格。每完成一�
 | **合计** | 两种映射 | **2379** | **32** | **176** | **2148** | **1944** | **2146** | **243** |
 
 - **G 端锁相收益与单向天花板已实证**　在 `ROLELOCK` 中，G 端两轮总 TX 过期由 `REANCHOR` 的 `35 + 55 = 90` 锐减 **46.7%** 至 `23 + 25 = 48`（总装载 `1142/1190 = 95.97%`）；第 2 段无更新稳态 TX 装载达 `294/300`（`G305`，最大唤醒延迟仅 `870 µs`）与 **`298/300 = 99.33%`**（`G301`，复制后、发布、读钟与选窗余项全部为 0，仅 2 次入口迟到），合计稳态装载 **`592/600（98.67%）`**，`G→T` 正式有效交付升至 **`1111/1190（93.36%）`**。同时全网超出本地 2 ms 线的回调由 `QUIETLOCK`（497）、`PHASELOCK`（349）与 `REANCHOR`（212）压低至 **204**（占正式交付 **9.50%**）。
-- **T 端未锁相初相敏感性已闭合定位**　`REANCHOR` 中 T 端第 2 段 `START` 初相恰好落在 `open_after − 1500 µs`（稳态装载达 `302/304 = 99.34%` 与 `299/304 = 98.36%`）；而 `ROLELOCK` 中 `T301`、`T305` 第 2 段 `START` 墙钟落在 `open_after + 2266～2331 µs` 中窗死区，因未对 T 端施加事件前锁相，300 帧持续错失 `open_after` 顺风车并撞入到期播放与 `close_through − 970 µs` 父链 `IRQ 47`（`T305` 第 2 段过期 41 次、忙拒绝 1 次）。这证明必须为 T 端补上对称的 `open_after − 1500 µs` 事件前安静窗锁相以消除随机初相依赖。
+- **T 端相位约束、父子事件相对偏移与跨组刷锚影响已核清**　核对两轮 `SOURCE_ORIGIN` 与 `TX_ORIGIN` 可知，`plan_source_phase` 在 `REANCHOR` 与 `ROLELOCK` 第 2 段均将 T 端 `origin_us` 解算在 `open_after + 2266～2479 µs`（并非 `REANCHOR` 随机落在 `open_after` 之前）。`ROLELOCK` 中 `T305` 第 2 段过期升至 41 次（对比 `REANCHOR` 的 5 次）来自两项叠加因素：一是该次连接建立的父链 ACB 与子链 IOB 相对相位使父链 `IRQ 47` 落在 T 端 `open_after + 3.5～6.5 ms` 发送冲刷带（单帧平均 `due→exit` 由 `5.10 ms` 升至 `7.22 ms`），且 G 端装载增至 298 帧后 T 端 `edge=1` 因到期播放让行（`sink` 由 81 升至 169）更频繁推迟至 `edge=2`；二是 `ws63_service_timing_submit` 在 `matched_turn` 刷新 `anchor_pdu` 时未校验 `choice.counter == turn.expected`，偶发滑入下一组即推高 `anchor_pdu`，使 `T301/T305` 第 2 段稳态分别新增 5 次与 8 次 `TURN_EDGE owner` 拒收（`REANCHOR` 为 0）。因此后续优化 T 端时，一方面须补齐 `choice.counter == turn.expected` 刷锚守卫，另一方面若要将 T 端准备前移至事件前安静窗，必须按 §3.1 第 2 点打通初相求解或四层预准备门控。
 - **发送逼近 99.3% 后接收准入与空口兜底成为必解项**　在 `ROLELOCK` 的 `G301 → T305` 第 2 段中，`G301` 发送装载已达 `298/300（99.33%）`，但接收端 `T305` 仍出现 `16` 次 `admission_late`（正式交付 `282/300`），且首臂 `T301` 第 2 段出现 `2` 帧交付后播放过期；全部已退休原生票均为无空口回执的 `UNCONFIRMED`。这直接验证了单看 TX 过期下降不足以达标：双端锁相合并后，必须紧接以轻量级裕量让行压低 `T` 端 RX 准入等待与播放过期，再接通空口反馈与有限重传才能跨越 `≥99.9%`。
 
 **两轮结论均仍为 FAIL。** 两次 START、STOP 保留通道和最终 RELEASE 已有短测证据。尚无经校准的跨端时延证明，也不能据此判定无线干扰消失。
@@ -154,7 +154,7 @@ STOP、断链、安全失效先撤销相关工作的执行资格。每完成一�
 
 | 次序 | 单次优先改变的内容 | 当前进展与工程约束 | 决定是否继续的证据 |
 |---|---|---|---|
-| 1 | 分角色安静窗启动锁相与更新后源唤醒跟踪 | `G` 端 `open_after + 250 µs` 事件后锁相与 `matched_turn` 同票跟相已落地（`ROLELOCK` 稳态装载 `98.67%`）；**下一步单变量补齐 `T` 端 `open_after − 1500 µs` 事件前安静窗锁相** | 两角色在任意 `START` 初相与 `IOB_MEDIA_UPDATE` 后稳态装载均稳定 `≥98.5%`，分段核对跳格、首处过期、发布余量、正式回调与线内回调；固定无线、业务、安全、60 ms 缓存和 2 credit |
+| 1 | 分角色安静窗启动锁相与更新后源唤醒跟踪 | `G` 端 `open_after + 250 µs` 事件后正向锁相已落地（`ROLELOCK` 稳态装载 `98.67%`）；**下一步须补齐 `choice.counter == turn.expected` 同组刷锚守卫，并通过 `plan_source_phase` 初相或四层预准备协同解开 `T` 端事件前安静窗准备** | 两角色在不同父/子连接相对相位及 `IOB_MEDIA_UPDATE` 后稳态装载均稳定 `≥98.5%`、稳态 `TURN_EDGE owner == 0`，分段核对跳格、首处过期、发布余量、正式回调与线内回调；固定无线、业务、安全、60 ms 缓存和 2 credit |
 | 2 | `O(1)` 轻量级期限让行，缩短 Native RX FIFO 到应用与播放的等待 | 已有紧迫单条 RX 快取、`SOURCE_HANDOFF` 与 G 端 `PRE_TX_INGRESS` 让行；**禁止引入重型跨轮调度表**，仅以常数开销硬阈值压低 `T` 端 `G→T` 准入迟到与交付后播放过期 | 同时降低 RX `admission_late`、`dispatch_late`、`callback_cutoff` 并清零 `expire_after`，确认双端 TX 装载、播放、STOP 尾帧及版本切换无退化 |
 | 3 | 原厂反馈与有限自动重传 | 待推进（当前原生退休全为 `UNCONFIRMED` 单次裸发，不足以抵御 1 h `360000` 帧长测中的偶发空口丢包） | 证明真实重传机会、反馈、去重、播放期限内恢复及到期释放，单列首次发送与重传恢复贡献 |
 | 4 | 双向信道质量、跳频与周期避让 | 待次序 1～3 过 `320 B / 10 ms` 短测门禁后启动 | 按信道实际机会统计，区分原生错误和未知。经协商同步换图，验证恢复探测与失败回退 |
@@ -166,8 +166,8 @@ STOP、断链、安全失效先撤销相关工作的执行资格。每完成一�
 
 | 关注点 | 现有入口 |
 |---|---|
-| 源准备、分角色唤醒相位与任务通知 | [audio_pcm_endpoint.c](../../src/application/ws63/ws63_audio/app/audio_pcm_endpoint.c)、[audio_service_session.c](../../src/application/ws63/ws63_audio/app/audio_service_session.c)、[ws63_native_deadline.c](../../src/application/ws63/ws63_audio/platform/ws63_native_deadline.c)、[ws63_native_work.c](../../src/application/ws63/ws63_audio/platform/ws63_native_work.c) |
-| 窗口、跟相仲裁与参数更新 | [ws63_service_timing.c](../../src/application/ws63/ws63_audio/platform/ws63_service_timing.c)、[audio_ws63_profile.h](../../src/application/ws63/ws63_audio/core/audio_ws63_profile.h)、[ws63_service_update.c](../../src/application/ws63/ws63_audio/platform/ws63_service_update.c) |
+| 源准备、分角色唤醒相位与任务通知 | [audio_pcm_endpoint.c](../../src/application/ws63/ws63_audio/app/audio_pcm_endpoint.c)、[audio_pcm_source.c](../../src/application/ws63/ws63_audio/core/audio_pcm_source.c)、[audio_service_session.c](../../src/application/ws63/ws63_audio/app/audio_service_session.c)、[ws63_native_deadline.c](../../src/application/ws63/ws63_audio/platform/ws63_native_deadline.c)、[ws63_native_work.c](../../src/application/ws63/ws63_audio/platform/ws63_native_work.c) |
+| 窗口、初相预算与参数更新 | [ws63_service_timing.c](../../src/application/ws63/ws63_audio/platform/ws63_service_timing.c)、[audio_iob_budget.c](../../src/application/ws63/ws63_audio/core/audio_iob_budget.c)、[audio_ws63_profile.h](../../src/application/ws63/ws63_audio/core/audio_ws63_profile.h)、[ws63_service_update.c](../../src/application/ws63/ws63_audio/platform/ws63_service_update.c) |
 | 发送、接收与周期交付 | [ws63_native_tx.c](../../src/application/ws63/ws63_audio/platform/ws63_native_tx.c)、[ws63_native_iob.c](../../src/application/ws63/ws63_audio/platform/ws63_native_iob.c)、[ws63_service_channel.c](../../src/application/ws63/ws63_audio/platform/ws63_service_channel.c)、[audio_periodic.c](../../src/application/ws63/ws63_audio/core/audio_periodic.c) |
 | 数字消费与时间契约 | [audio_core.c](../../src/application/ws63/ws63_audio/core/audio_core.c)、[交付时间契约](delivery-time-contract.md)、[接收预算与播放轴](receive-budget-timeline.md) |
 | 回归基线与长期目标 | [REANCHOR 双角色实板记录](native-tx-copy.md#reanchor-双角色实板2026-12-30)、[ROLELOCK 双角色实板记录](native-tx-copy.md#rolelock-双角色实板2026-12-30)、[4 MHz 与业务自适应方案](ws63-4mhz-adaptive-pcm-plan.md) |
