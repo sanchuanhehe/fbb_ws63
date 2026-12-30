@@ -5670,3 +5670,16 @@ f93f9c6ecf1a4dfcbea5977185d1b0ff04eae64faa94be20c2db259f0a22fe5f，免重刷完�
 |relay-quietlock-g301-20261230|d2c4de5a4440715efd87155685b069a2b7db7ff8148b2b50253971ed1e605d80|
 |control-relay-quietlock-g301-20261230-r1|dd9997b37e084cbfeec5188ed8ccf11c0f6b7a4057fb990723f74cb7e00b4e08|
 |relay-quietlock-20261230|b3167ea98a7d5a069884ae4abf0d58b2bdc8e50b23a4c048fe779664d5ebd351|
+
+### PHASELOCK 角色门控收敛与跨更新跟相候选冻结，2026-12-30
+
+基于 `D2j QUIETLOCK` 双角色实板定位的两项 `T` 端回退根因，在 `e59e4a404f21baaf16f7a683739d4f01d2ee76c9` 收敛安静窗锁相角色门控并放宽跨更新相位跟随范围：
+1. 将 `ws63_service_timing_wake_due` 与 `audio_pcm_endpoint_prepare` 的安静窗跟随上限由 `1750 µs` 放宽至 `period_us - 3000 µs`（`7000 µs`），确保首段 `IOB_MEDIA_UPDATE` 后新时轴 `open_after` 发生 `+1870～+3500 µs` 偏移时 `T` 端仍对齐在 `open_after + 250 µs` 安静窗起点而非落入无线事件内部（若超出上限则回退 `nominal` 而非截断）；同时在 `audio_pcm_endpoint_produce` 中增加 `already_prepared` 护栏，禁止 Relay 线程在 `age >= 2500 µs` 时绕过 Host `window_open`/`pcm_turn` 抢提已备妥帧导致落入前一组触发 `entry_late`。
+2. 在 `ws63_service_channel_poll_rx_pre_tx` 中将待发槽紧迫让行收敛为 `!s->role`（仅 `G` 端生效），恢复 `T` 端 100% 无阻塞 `PRE_TX_INGRESS`，消除跨轮 `AUTH_PLAY` 把 `T` 端 `SM4-CCM` 加密推入 `through_us - 970 µs` 父链 ACB `IRQ 47` 抢占带所致的 `before_copy` 过期。
+3. 撤回 `ws63_service_update_media_live` 与 `ws63_service_update_turn_ready`，统一恢复 `ws63_service_update_quiet` 被动倒计时门禁，消除更新过渡期 `TURN_EDGE after.expired` 抖动，同时完整保留 `G` 端安静窗锁相、每次成功发布刷新 `s->turn`、`source_clock_observe` 移出提交临界段及栈水位扫描延后至冲刷后重武装。
+
+保持 4 MHz FT2 Polar、双向加密 MIC、正常鉴权、320 B/10 ms、60 ms 缓存、`r1`、2 ms、两份 credit、零 ISR 应用回调、绝对 10 ms 源时表与 99.9% 门禁不变。Clang ASan/UBSan 2180/2180 通过（`host-relay-phaselock-asan-20261230` 清单 `c59a81a7211db5d551aacbca2fd1bffa2a04225c2337d7942ae0f01c67a9041a`），`relay_radio` 85 项与 `test_handoff` 17 项通过。双角色 SDK 静态审计通过（`relay-phaselock-sdk-20261230` 清单 `7684145876ccf4757a8fff4316fe85078689ac64cfbb72d28aab88faaccae234`），静态 SRAM 输入 185876 B、可写 178892 B（零增长），所选最大路径保持 2992 B。
+
+* `build-host-relay-phaselock-node1-20261230`：G 签名 1808640 B（扇区末 `0x3ea000`），`56a8d25a1ae9e7168d7bc968401fc6a09b2fccb99fff54c06783c3cf1c952a72`，FF 补齐 `f2503c1eb6ca4a7ebc14858f190e716219ad110729a7f3eb8195e7a22c917a08`。
+* `build-host-relay-phaselock-node2-20261230`：T 签名 1808832 B（扇区末 `0x3ea000`），`aae6cb63b5ee66f595cb8e86320312803611cc4c557b9c7b8dfe54da79a2c05b`，FF 补齐 `c9de7668eed5236b767bb16938a47813f091f42009a43a6b33fd90ff95ca06c1`。
+* 首臂 `G305/T301` 计划摘要 `af2e34bffa3dfef4461d467f4e132e1210e15817c009be1643cb045d347e76d0`，对前轮 `[0x230000,0x3ec000)` 全区回读与生成恢复包后写入 `[0x230000,0x3ea000)`（1810432 B）并校验尾扇区 `[0x3ea000,0x3ec000)` 保留未变；安全退场后换向执行 `G301/T305`，各单轮 60 s、零重试，不操作方格、309 或 E310。
