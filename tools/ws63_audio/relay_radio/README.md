@@ -219,3 +219,11 @@ G 首次 START 内可能非零。每项已计入 TURN_GAP，连同未绑票的�
 `audio_pcm_endpoint.c`、`audio_service_session.c`、`ws63_service_update.{c,h}`、
 `ws63_service_timing.c` 与 `ws63_service_channel.c` 摘要。离线回归执行
 `python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio`，不操作设备。
+
+### ROLELOCK 的分角色事件前后安静窗锁相
+
+对照 `1cea7ea577c658b59802d3d1255fb5e94d786df1` 与 `control-relay-rolelock-g{305,301}-20261230-r1`
+时沿用上述 `turn_counts.py` 七参数入口，保持精简 `TAILPLAY` UART 布局，固定分角色锁相的
+`audio_pcm_endpoint.c`、`audio_service_session.c`、`ws63_service_timing.c` 与
+`ws63_service_channel.c` 摘要。离线回归执行
+`python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio`，不操作设备。

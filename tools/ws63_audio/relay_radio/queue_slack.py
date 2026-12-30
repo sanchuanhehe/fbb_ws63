@@ -190,6 +190,14 @@ PHASELOCK = {**QUIETLOCK,
 }
 
 
+ROLELOCK_COMMIT = '1cea7ea577c658b59802d3d1255fb5e94d786df1'
+ROLELOCK = {**PHASELOCK,
+    'app/audio_pcm_endpoint.c': '5ecab39e6137d121701b0c38dc77330f38665a1c419c91c2fd2dcb6b987d1f7c',
+    'app/audio_service_session.c': '147949f661afad7536b9c055b19b7f99a498e0fe27f6cbb5c2996c74b7e60273',
+    'platform/ws63_service_timing.c': 'c4e01c1287113d8d2a75a9c898ed154fac98f446f1a56fb329da208a2978b3f0',
+}
+
+
 def strict_arms():
     return {'advance':(ADVANCE_COMMIT,'20261229','advance',ADVANCE),
             'authplay':(AUTHPLAY_COMMIT,'20261229','authplay',AUTHPLAY),
@@ -200,7 +208,8 @@ def strict_arms():
             'rejoin':(REJOIN_COMMIT,'20261229','tailplay',REJOIN),
             'reanchor':(REANCHOR_COMMIT,'20261230','tailplay',REANCHOR),
             'quietlock':(QUIETLOCK_COMMIT,'20261230','tailplay',QUIETLOCK),
-            'phaselock':(PHASELOCK_COMMIT,'20261230','tailplay',PHASELOCK)}
+            'phaselock':(PHASELOCK_COMMIT,'20261230','tailplay',PHASELOCK),
+            'rolelock':(ROLELOCK_COMMIT,'20261230','tailplay',ROLELOCK)}
 
 
 SPLIT_PINS = {'balance':BALANCE,**{name:v[3] for name,v in strict_arms().items()}}
@@ -216,7 +225,7 @@ def arm_for_commit(commit):
         return None
     name = found[0]
     _,day,layout,pins = arms[name]
-    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay','phaselock':'tailplay'}.get(name,'authplay')
+    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay','phaselock':'tailplay','rolelock':'tailplay'}.get(name,'authplay')
     required = {'advance':ADVANCE,'authplay':AUTHPLAY,'tailplay':TAILPLAY}[expected]
     if name == 'fastpoll':
         required = FASTPOLL
@@ -232,6 +241,8 @@ def arm_for_commit(commit):
         required = QUIETLOCK
     if name == 'phaselock':
         required = PHASELOCK
+    if name == 'rolelock':
+        required = ROLELOCK
     check(len(found) == 1 and name not in ('turn','duplex','balance')
           and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name)
           and re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9]{8}',day)

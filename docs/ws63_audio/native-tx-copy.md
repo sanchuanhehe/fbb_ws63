@@ -5726,3 +5726,15 @@ f93f9c6ecf1a4dfcbea5977185d1b0ff04eae64faa94be20c2db259f0a22fe5f，免重刷完�
 |relay-phaselock-g301-20261230|188bdb7c304c05d4e3cba3e41d986b346fd1001c9652650ef510d62bc58c60e1|
 |control-relay-phaselock-g301-20261230-r1|1f8703f4570d34b6b92447e3aa64075859a5eb578c380ceae687134c4a866ac1|
 |relay-phaselock-20261230|8691a9cdf84d6620492e012edae3fafa2688c8f320d3723a2adb60302b8c46a6|
+
+### ROLELOCK 分角色事件前后安静窗锁相候选冻结，2026-12-30
+
+基于 `D2k PHASELOCK` 双板实测揭示的 `G/T` 安静窗拓扑非对称与 `>2000 µs` 位移越过 Relay `2500 µs` 准备门限根因，在 `1cea7ea577c658b59802d3d1255fb5e94d786df1` 实现分角色事件前后安静窗锁相并约束预约锚点同票刷新：
+1. 在 `audio_service_session_pcm_wake_due` 与 `audio_service_session_pcm_window_open` 中加入 `channel.role` 分流：仅在 `G`（`role == 0`）启用子链事件后 `open_after + 250 µs` 安静窗唤醒锁相与 `open_after + 62 µs` 开窗护栏，并将 `max_shift` / `max_phase` 收敛至 `AUDIO_WS63_PERIODIC_SOURCE_PHASE_US`（`2000 µs` = `1750 µs` 事件跨度 + `250 µs` 保护，超出时回退 `nominal` 提前在事件前准备，确保定时器唤醒始终落在 `2500 µs` 仅准备窗内）；`T`（`role == 1`）保持在父链事件后、子链事件前的 `nominal` 安静窗提前准备至 `relay.scratch`，以便 `open_after` 收到 `G→T` RX 唤醒 Host 当轮即由 `TURN_EDGE` 顺带装填 EM，并撤回 `already_prepared` 恢复 `[2500, 10000) µs` Relay 兜底晋升。
+2. 在 `ws63_service_timing_submit` 中将 `s->turn` 锚点实时刷新约束为 `matched_turn && assigned`（仅在 `TURN_EDGE` 同票绑定且 `s->choice.counter == s->turn.expected` 成立时刷新），防止非边缘路径跨组提交把 `anchor_pdu` 推至下一源序号之前而误闭后续 `turn_preload`，同时保留已验证的 `G` 端 `!s->role` 待发槽紧迫 `PRE_TX_INGRESS` 让行、`source_clock_observe` 后置与栈水位冲刷后扫描。
+
+保持 4 MHz FT2 Polar、双向加密 MIC、正常鉴权、320 B/10 ms、60 ms 缓存、`r1`、2 ms、两份 credit、零 ISR 应用回调、绝对 10 ms 源时表与 99.9% 门禁不变。Clang ASan/UBSan 2180/2180 通过（`host-relay-rolelock-asan-20261230` 清单 `20c996d3e8411025d884f9dfea305c7a4163e2132d101393ca48bd7d80800357`），`relay_radio` 86 项与 `test_handoff` 17 项通过。双角色 SDK 静态审计通过（`relay-rolelock-sdk-20261230` 清单 `d7645b0b2f0e0ca2c286f4ac4c60290031819dfec7207ab6eebe70400f922bbb`），静态 SRAM 输入 185876 B、可写 178892 B（零增长），所选最大路径保持 2992 B。
+
+* `build-host-relay-rolelock-node1-20261230`：G 签名 1808576 B（扇区末 `0x3ea000`），`0b18af9e5ddf2c1ae5aa9acdf900ea3d286404977623205d5bde155bfdb64477`，FF 补齐 `0766b132496e7fc17489ac114969fa9e9ca3065ebcd92ad7c3ea26c6e636db18`。
+* `build-host-relay-rolelock-node2-20261230`：T 签名 1808768 B（扇区末 `0x3ea000`），`a5dc2714ff3d349d1158af7ea805dd36de15a852ddfba44d4420b70e8b06f313`，FF 补齐 `4df449075e08deaa8c19be1f82c65bbe1082b994a9e5e6f0a11df9e2095dd26f`。
+* 首臂 `G305/T301` 计划摘要 `ab25fe25156f1d21db2390ff140dbaa4f5329fca73615900d028a22166a96090`，对前轮 `[0x230000,0x3ec000)` 全区回读与生成恢复包后写入 `[0x230000,0x3ea000)`（1810432 B）并校验尾扇区 `[0x3ea000,0x3ec000)` 保留未变；安全退场后换向执行 `G301/T305`，各单轮 60 s、零重试，不操作方格、309 或 E310。
