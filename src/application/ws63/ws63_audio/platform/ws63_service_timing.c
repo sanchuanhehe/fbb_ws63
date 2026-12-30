@@ -518,7 +518,13 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
         t->selected_us=selected;t->stage=(uint8_t)stage;t->result=r;
     }
 #endif
+#ifndef WS63_TURN_OLD_AXIS
+    int matched_turn=0;
+#endif
     if(ticket && ticket==s->turn.ticket) {
+#ifndef WS63_TURN_OLD_AXIS
+        matched_turn=1;
+#endif
         turn_finish(s,r);
         if(r==AUDIO_OK)++s->turn.matched;
         else if(r==AUDIO_E_TIMEOUT)++s->turn.expired;
@@ -529,7 +535,7 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
     if(r==AUDIO_OK) {
         ++s->tx_accepted;
 #if defined(WS63_AUDIO_PCM_TX_RESERVE) && !defined(WS63_TURN_OLD_AXIS)
-        if(assigned &&
+        if(matched_turn && assigned &&
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
            (!s->cutover || (s->cutover->new_origin>s->cutover->old_origin &&
             s->choice.counter+1u<s->cutover->new_origin)) &&
@@ -791,8 +797,7 @@ uint64_t ws63_service_timing_wake_due(const ws63_service_timing *s,uint32_t pare
        open_after>UINT64_MAX-AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US)return nominal;
     uint64_t quiet_due=open_after+AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US;
     if(quiet_due<=nominal)return nominal;
-    const uint32_t max_shift=period_us>AUDIO_WS63_PERIODIC_SOURCE_WORK_US?
-        period_us-AUDIO_WS63_PERIODIC_SOURCE_WORK_US:0u;
+    const uint32_t max_shift=AUDIO_WS63_PERIODIC_SOURCE_PHASE_US;
     uint64_t cap=nominal>UINT64_MAX-max_shift?UINT64_MAX:nominal+max_shift;
     uint64_t latest=audio_ws63_tx_start(close_through);
     if(latest<cap)cap=latest;

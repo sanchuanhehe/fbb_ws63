@@ -3595,8 +3595,8 @@ int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t orig
 int audio_service_session_pcm_window_open(uint32_t parent,uint32_t stream,
     uint64_t origin,uint32_t ordinal,uint64_t now)
 {
-    if(channel.generation!=parent || !pcm_turn_owner_live(stream) || channel.local_receive_closed ||
-       channel.timing.turn.anchor_group!=channel.native.origin_group ||
+    if(channel.role || channel.generation!=parent || !pcm_turn_owner_live(stream) ||
+       channel.local_receive_closed || channel.timing.turn.anchor_group!=channel.native.origin_group ||
        channel.timing.turn.anchor_tick!=channel.native.wire.instant)return 0;
     return ws63_service_timing_window_open(&channel.timing,parent,stream,origin,ordinal,now);
 }
@@ -3605,8 +3605,8 @@ uint64_t audio_service_session_pcm_wake_due(uint32_t parent,uint32_t stream,
 {
     if(!origin || !period_us || (uint64_t)ordinal>(UINT64_MAX-origin)/period_us)return 0;
     uint64_t nominal=origin+(uint64_t)ordinal*period_us;
-    if(channel.generation!=parent || !pcm_turn_owner_live(stream) || channel.local_receive_closed ||
-       channel.timing.turn.anchor_group!=channel.native.origin_group ||
+    if(channel.role || channel.generation!=parent || !pcm_turn_owner_live(stream) ||
+       channel.local_receive_closed || channel.timing.turn.anchor_group!=channel.native.origin_group ||
        channel.timing.turn.anchor_tick!=channel.native.wire.instant)return nominal;
     return ws63_service_timing_wake_due(&channel.timing,parent,stream,origin,ordinal,period_us);
 }

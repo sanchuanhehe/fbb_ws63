@@ -385,11 +385,11 @@ static void active_phase_return(unsigned side)
         const uint64_t shifted_nominal=t->turn.prepare_us+(uint64_t)ordinal*10000u;
         assert(ws63_service_timing_wake_due(t,9,21,t->turn.prepare_us,ordinal,10000u)==open_us+250u);
         assert(open_us+250u==shifted_nominal+350u);
-        t->turn.prepare_us=open_us-2500u-(uint64_t)ordinal*10000u;
-        const uint64_t shifted_post_update=t->turn.prepare_us+(uint64_t)ordinal*10000u;
+        t->turn.prepare_us=open_us-1750u-(uint64_t)ordinal*10000u;
+        const uint64_t boundary_nominal=t->turn.prepare_us+(uint64_t)ordinal*10000u;
         assert(ws63_service_timing_wake_due(t,9,21,t->turn.prepare_us,ordinal,10000u)==open_us+250u);
-        assert(open_us+250u==shifted_post_update+2750u);
-        t->turn.prepare_us=open_us-7500u-(uint64_t)ordinal*10000u;
+        assert(open_us+250u==boundary_nominal+2000u);
+        t->turn.prepare_us=open_us-1751u-(uint64_t)ordinal*10000u;
         const uint64_t over_nominal=t->turn.prepare_us+(uint64_t)ordinal*10000u;
         assert(ws63_service_timing_wake_due(t,9,21,t->turn.prepare_us,ordinal,10000u)==over_nominal);
         t->turn.prepare_us=nominal_due-(uint64_t)ordinal*10000u;
