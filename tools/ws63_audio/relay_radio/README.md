@@ -203,3 +203,11 @@ G 首次 START 内可能非零。每项已计入 TURN_GAP，连同未绑票的�
 `GAP_BARRIER`、`TURN_REJOIN` 或 `RX_PRIOR_`），同时固定 `audio_control.c`、
 `ws63_service_update.{c,h}`、`ws63_service_timing.{c,h}` 与 `ws63_service_channel.{c,h}`
 摘要。离线测试仍用 `python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio`，不访问设备。
+
+### QUIETLOCK 的无线事件后安静窗源唤醒锁相
+
+对照 `80ca246b137d8d11d4ac06861ec341c64e3326a7` 与 `control-relay-quietlock-g{305,301}-20261230-r1`
+时沿用上述 `turn_counts.py` 七参数入口，保持精简 `TAILPLAY` UART 布局，并固定
+`audio_pcm_endpoint.c`、`audio_service_session.{c,h}`、`ws63_service_update.{c,h}`、
+`ws63_service_timing.{c,h}` 与 `ws63_service_channel.c` 摘要。离线回归执行
+`python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio`，不连接设备。

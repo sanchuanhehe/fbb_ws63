@@ -166,6 +166,19 @@ REANCHOR = {**REJOIN,
 }
 
 
+QUIETLOCK_COMMIT = '80ca246b137d8d11d4ac06861ec341c64e3326a7'
+QUIETLOCK = {**REANCHOR,
+    'app/audio_pcm_endpoint.c': '5ecab39e6137d121701b0c38dc77330f38665a1c419c91c2fd2dcb6b987d1f7c',
+    'app/audio_service_session.c': 'ba367f3d8515a7b264adb9c1875590ed0d579ce11bbceda25f97a53570047632',
+    'app/audio_service_session.h': '2047df3673b2d4f085a8f8c8acb59c46a210b3cf45a198f53195b541de303cc5',
+    'platform/ws63_service_channel.c': '263b2718d0ca824882f3e1f614f219f95b54b07d8802f98106204f1cc1ad0a1f',
+    'platform/ws63_service_timing.c': 'c4dfeeb796b311622a13a5a62ba462bb85ac5e571828e703f1e1fb94824f76e5',
+    'platform/ws63_service_timing.h': '458f540a3e9845511d26125aecabf9e58cfe7acc418f626f3a1c7578336c45b9',
+    'platform/ws63_service_update.c': 'a0eb901dc56036f18f51cc81cbe195bb606e95d827cb13186c17ff7bbc1c7303',
+    'platform/ws63_service_update.h': '5e85ff9e165b80e55a91ea1e0a3a3a245d075400529aedf6939000676cfab2bd',
+}
+
+
 def strict_arms():
     return {'advance':(ADVANCE_COMMIT,'20261229','advance',ADVANCE),
             'authplay':(AUTHPLAY_COMMIT,'20261229','authplay',AUTHPLAY),
@@ -174,7 +187,8 @@ def strict_arms():
             'oldturn':(OLDTURN_COMMIT,'20261229','tailplay',OLDTURN),
             'rxgap':(RXGAP_COMMIT,'20261229','tailplay',RXGAP),
             'rejoin':(REJOIN_COMMIT,'20261229','tailplay',REJOIN),
-            'reanchor':(REANCHOR_COMMIT,'20261230','tailplay',REANCHOR)}
+            'reanchor':(REANCHOR_COMMIT,'20261230','tailplay',REANCHOR),
+            'quietlock':(QUIETLOCK_COMMIT,'20261230','tailplay',QUIETLOCK)}
 
 
 SPLIT_PINS = {'balance':BALANCE,**{name:v[3] for name,v in strict_arms().items()}}
@@ -190,7 +204,7 @@ def arm_for_commit(commit):
         return None
     name = found[0]
     _,day,layout,pins = arms[name]
-    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay'}.get(name,'authplay')
+    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay'}.get(name,'authplay')
     required = {'advance':ADVANCE,'authplay':AUTHPLAY,'tailplay':TAILPLAY}[expected]
     if name == 'fastpoll':
         required = FASTPOLL
@@ -202,6 +216,8 @@ def arm_for_commit(commit):
         required = REJOIN
     if name == 'reanchor':
         required = REANCHOR
+    if name == 'quietlock':
+        required = QUIETLOCK
     check(len(found) == 1 and name not in ('turn','duplex','balance')
           and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name)
           and re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9]{8}',day)

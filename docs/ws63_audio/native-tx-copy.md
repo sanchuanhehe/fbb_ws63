@@ -5614,3 +5614,16 @@ f93f9c6ecf1a4dfcbea5977185d1b0ff04eae64faa94be20c2db259f0a22fe5f，免重刷完�
 |relay-reanchor-g301-20261230|219c3565d2df9df0468d2c06785dec2dc4e300e0404f6c88f1124e79341c867d|
 |control-relay-reanchor-g301-20261230-r1|e95b2be3a08857bbc86ae710b54e57e410f38eebae6aa93ffeb03f08ff6b1394|
 |relay-reanchor-20261230|088efd0d93984ad9c1c5ceea2de6ef71dc0b62fd7349dcc03b1edc0e6937abb0|
+
+### QUIETLOCK 安静窗源唤醒锁相候选冻结，2026-12-30
+
+基于 `D2i REANCHOR` 基线，在 `80ca246b137d8d11d4ac06861ec341c64e3326a7` 参考 Hi3372 `PH01/RS02` 将源唤醒与领取时轴锁定至父/子无线事件结束后的安静窗口：
+1. 在 `ws63_service_timing_submit` 每次非跨界成功发布后由 `s->choice` 实时刷新 `s->turn` 无线锚点以消除跨百帧晶振累积漂移，新增 `ws63_service_timing_wake_due`（保持前 4 帧精确 `origin + ordinal * 10000` 原点契约，自第 4 帧起将源定时器唤醒对齐至当前无线事件 `open_after + 250 µs` 并限幅于 `[nominal, min(nominal + 1750 µs, tx_start)]`）与 `ws63_service_timing_window_open`（拦截 `now <= open_after + 62 µs` 的过早非边缘领取，防止 `receipt_candidate` 误落前一组触发 `entry_late`）。
+2. 新增 `ws63_service_update_media_live` 与 `ws63_service_update_turn_ready`，在 `G/T` 两端 `IOB_MEDIA_UPDATE` 被动倒计时窗口内（保留单一旧轴交界组边界保护）放行 `turn_preload`、`AUTH_PLAY`、`TAIL_PLAY` 与 `rx_target_hint`。
+3. 将 `source_clock_observe` 移出提交发布临界段，在 `ws63_service_channel_poll_rx_pre_tx` 中当存在真实待发槽（`c->tx[i].state == 1`）且当前组截止余量处于 `3250 µs` 紧迫区间时延后非紧迫 RX 预处理至 `poll_tx` 之后，并将每秒 4 KiB 栈水位扫描延后至 `audio_pcm_endpoint_rearm_after_flush`。
+
+保持 4 MHz FT2 Polar、双向加密 MIC、正常鉴权、320 B/10 ms、60 ms 缓存、`r1`、2 ms、两份 credit、零 ISR 应用回调、绝对 10 ms 源时表与 99.9% 门禁不变。Clang ASan/UBSan 2180/2180 通过（`host-relay-quietlock-asan-20261230` 清单 `194d55a22db7d5d82df3eaf1f2d53c80428146490c7b0f8c4faadef4ae7c8719`），`relay_radio` 84 项与 `test_handoff` 17 项通过。双角色 SDK 静态审计通过（`relay-quietlock-sdk-20261230` 清单 `9e973838bd5838b5a912b629554502aa8c63e184f084cb060923055e92badbfe`），静态 SRAM 输入 185876 B、可写 178892 B（零增长），所选最大路径保持 2992 B。
+
+* `build-host-relay-quietlock-node1-20261230`：G 签名 1809088 B（扇区末 `0x3ea000`），`5796edc743cf84dcf5a6fe9e3e675fbd1818556c2803596fa516ecee666824fe`，FF 补齐 `be2c46b6d512d000312d5afc2146c60def73934c0aecbd2de878f1a8563c94bb`。
+* `build-host-relay-quietlock-node2-20261230`：T 签名 1809280 B（扇区末 `0x3ea000`），`d8581bebac7e13277178f45ba920e364705bb3fdba4ae7e303d2b55d1f23d202`，FF 补齐 `c2b9274dca669ff71fc559c5f79af588959282df683498c2c3746b201ef86580`。
+* 首臂 `G305/T301` 计划摘要 `fb8dc486ea6633090ddf4c2e66aa458617f490f059ebc9f972ec1948180dc9b4`，对前轮 `[0x230000,0x3ec000)` 全区回读与生成恢复包后写入 `[0x230000,0x3ea000)`（1810432 B）并校验尾扇区 `[0x3ea000,0x3ec000)` 保留未变；安全退场后换向执行 `G301/T305`，各单轮 60 s、零重试，不操作方格、309 或 E310。
