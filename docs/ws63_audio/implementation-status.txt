@@ -1,3 +1,22 @@
+2026-12-30 D2j QUIETLOCK 80ca246b1，冻结 6303b14a1。推进源唤醒网格向子链安静窗
+    起点（open_after+250 µs，上限 1750 µs）锁相、成功提交实时刷新 s->turn、过早
+    非边缘领取拦截、G/T 更新倒计时放行与待发槽 3250 µs 紧迫门控 PRE_TX_INGRESS。
+    主机 ASan/UBSan 2180/2180、relay_radio 84 项、handoff 17 项与双 SDK 静态审计
+    通过（静态 SRAM 零增长，最大路径 2992 B）。两臂写后 1810432 B 应用区及保留尾扇区
+    逐字节一致，单轮 60 s 零重试均正常静止退场。G 角色在两块物理板上一致显著改善：
+    G→T 正式并消费由 REANCHOR 的 1083/1193（90.78%）升至 1104/1197（92.23%，其中
+    G301→T305 由 527 升至 554），G 第二段稳态 TX 过期由 15+21=36 锐减 3 倍至
+    8+4=12（G301 第二段装载 296/300=98.67%、正式消费 293/300=97.67%，G305 最大
+    FIFO 等待压至 1482 µs），四端第二段稳态选窗过期合计仅 16/1205（1.33%），全网
+    clock_sample/busy/stale 全 0、no_hint 全 0、准入迟降至 21/2130（0.99%）、派发迟
+    降至 2。但 T 角色因两次 IOB_MEDIA_UPDATE 后新时轴偏移 ~+1870 µs 触及 1750 µs
+    锁相上限，叠加 T 端跳过 87% PRE_TX_INGRESS 将 SM4-CCM 推入 through_us-970 µs
+    父链 ACB IRQ47 抢占带，使 T 端 before_copy 升至 68、总过期升至 85 与 88，双臂
+    合计正式并消费 2107/2396（87.94%），门禁仍 FAIL。全网基线保留 D2i REANCHOR
+    （4c3089f83，91.64%），下一步按角色合并 G 安静窗锁相（放开更新后 >1750 µs 跟相）
+    与 T 未受阻 PRE_TX_INGRESS 并规避父链 ACB 抢占带。见 native-tx-copy.md 与
+    artifacts/ws63-audio/relay-quietlock-20261230。M0～M5 未完成。
+
 2026-12-30 D2i REANCHOR 4c3089f83，冻结 6316cc63。参考 Hi3372 PH01/RS02
     剥离默认诊断膨胀、将 SOURCE_HANDOFF 后移至 pcm_source_after_auth 之后并接通
     (open_after, close_through] 开窗提前装填、在 update_finished 提交后即时重锚
