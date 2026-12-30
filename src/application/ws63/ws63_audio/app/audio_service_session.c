@@ -2189,6 +2189,12 @@ static __attribute__((noinline)) void service_timing_report(void)
 #ifdef WS63_AUDIO_PCM_SOURCE_SLACK
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 #define WS63_PHASE_VERSION "3"
+#ifdef WS63_T_PREPARE_LEAD_US
+    if(channel.role && t->turn.period_us==10000u)
+        osal_printk("[AUDIOPCM] SOURCE_PREP_GRID version=1 parent=%u generation=%u role=1 lead_us=%u scratch_us=%u prepare_us=%llu host_budget_us=%llu irq=0\r\n",
+            channel.generation,t->source_generation,WS63_T_PREPARE_LEAD_US,WS63_T_SCRATCH_BUDGET_US,
+            (unsigned long long)t->turn.prepare_us,(unsigned long long)t->source_budget.source_due_us);
+#endif
 #else
 #define WS63_PHASE_VERSION "2"
 #endif
@@ -3595,9 +3601,15 @@ int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t orig
 int audio_service_session_pcm_window_open(uint32_t parent,uint32_t stream,
     uint64_t origin,uint32_t ordinal,uint64_t now)
 {
-    if(channel.role || channel.generation!=parent || !pcm_turn_owner_live(stream) ||
+#ifndef WS63_T_PREPARE_LEAD_US
+    if(channel.role)return 0;
+#endif
+    /* A T scratch can be ready before the collection window. Non-edge
+     * claims must wait too, including while the update anchor is stale.
+     * Edge claims use turn_preload and native checks remain authoritative. */
+    if(channel.generation!=parent || !pcm_turn_owner_live(stream) ||
        channel.local_receive_closed || channel.timing.turn.anchor_group!=channel.native.origin_group ||
-       channel.timing.turn.anchor_tick!=channel.native.wire.instant)return 0;
+       channel.timing.turn.anchor_tick!=channel.native.wire.instant)return channel.role?-1:0;
     return ws63_service_timing_window_open(&channel.timing,parent,stream,origin,ordinal,now);
 }
 uint64_t audio_service_session_pcm_wake_due(uint32_t parent,uint32_t stream,

@@ -34,6 +34,10 @@ int main(int argc,char **argv)
     for(unsigned cycle=0;cycle<2;cycle++) {
         generation=cycle+1u;sequence=(uint16_t)(cycle?13:5);current_group=sequence;
         uint64_t group_begin=group5_begin+(current_group-5u)*10000u;now=group_begin-timing.reference_us-1000u;
+#ifdef WS63_T_PREPARE_LEAD_US
+        /* Reserve this group's T scratch with the normal arm margin. */
+        if(role_now)now-=2000u;
+#endif
         operation(AUDIO_START);const audio_callbacks bridge={.receive=media_rx,.sent=media_sent};
         assert(ws63_service_channel_media_context(&channel,generation,&bridge,&core)==AUDIO_OK);
         uint8_t start[]={AUDIO_AS_START,1,2},answer[6];uint16_t answer_length=sizeof(answer);
@@ -45,6 +49,14 @@ int main(int argc,char **argv)
         uint64_t source_due=0,producer=0;assert(ws63_service_timing_origin(&channel.timing,0,3,owner.generation,&channel.native.wire,
             !role_now,channel.native.origin_group,&source_due,&producer)==AUDIO_OK && channel.timing.choice.counter==current_group);
         now=source_due+1000u;for(unsigned n=0;n<320;n++)pcm[n]=value(n);
+#ifdef WS63_T_PREPARE_LEAD_US
+        if(role_now) {
+            assert(source_due+1500u==channel.timing.choice.after_us && now<channel.timing.choice.after_us);
+            assert(ws63_service_timing_window_open(&channel.timing,owner.generation,generation,
+                source_due,0,now)==-1 && !tx_inflight && core.stats.credits==2);
+            now=channel.timing.source_budget.source_due_us;
+        }
+#endif
         uint32_t ticket=0;assert(audio_submit(&core,tx,pcm,320,now,&ticket)==AUDIO_OK && audio_poll(&core)==AUDIO_OK &&
             tx_inflight && submitted.target.counter==current_group && core.stats.credits==1);old_stream=tx;memset(pcm,0xd7,320);
         uint32_t airtime=0;const audio_iob_direction phy={.frame=AUDIO_WS63_FRAME,.bandwidth=AUDIO_WS63_BANDWIDTH,.pilot=AUDIO_WS63_PILOT,.pdu_max=327,.storage_bytes=327+AUDIO_WS63_MIC_BYTES};

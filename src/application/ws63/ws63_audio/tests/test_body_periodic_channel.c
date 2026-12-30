@@ -423,6 +423,9 @@ int main(int argc,char **argv)
     for(unsigned cycle=0;cycle<2;cycle++) {
         generation=cycle+1u;sequence=(uint16_t)(cycle?13:5);current_group=sequence;
         uint64_t group_begin=group5_begin+(current_group-5u)*10000u;now=group_begin-t.reference_us-1000;
+#ifdef WS63_T_PREPARE_LEAD_US
+        if(role_now)now-=2000u;
+#endif
         operation(AUDIO_START);
         const audio_callbacks bridge={.receive=media_rx,.sent=media_sent};
         assert(ws63_service_channel_media_context(&channel,generation,&bridge,&core)==AUDIO_OK);
@@ -441,11 +444,23 @@ int main(int argc,char **argv)
             channel.timing.source_budget.rx_ready_us<=channel.timing.source_rx.earliest_us);
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
         uint64_t prior=channel.timing.source_rx.latest_us-10000u;
-        assert(source_due>=prior+AUDIO_WS63_PERIODIC_HANDOFF_US &&
-               source_due<prior+AUDIO_WS63_PERIODIC_RESPONSE_US);
+        assert(channel.timing.source_budget.source_due_us>=prior+AUDIO_WS63_PERIODIC_HANDOFF_US &&
+               channel.timing.source_budget.source_due_us<prior+AUDIO_WS63_PERIODIC_RESPONSE_US);
         ws63_service_timing *grid=&channel.timing;
         uint64_t end=grid->choice.through_us;
         assert(grid->turn.prepare_us==source_due && grid->turn.first_pdu==current_group);
+#ifdef WS63_T_PREPARE_LEAD_US
+        uint64_t opening=grid->choice.after_us;
+        if(role_now) {
+            assert(source_due+1500u==opening && source_due>=now+1000u &&
+                source_due+500u<=grid->source_rx.earliest_us-10000u && source_due>end-10000u);
+            assert(ws63_service_timing_window_open(grid,owner.generation,generation,source_due,0,source_due)==-1);
+            assert(!ws63_service_timing_turn_preload(grid,owner.generation,generation,source_due,0,opening));
+            assert(grid->turn.decision==TURN_EARLY && !grid->turn.ticket);
+            assert(ws63_service_timing_turn_preload(grid,owner.generation,generation,source_due,0,opening+1u));
+            assert(grid->turn.expected==current_group);
+        } else assert(source_due==opening+250u);
+#endif
         assert(!ws63_service_timing_turn(grid,owner.generation,generation,source_due,0,source_due));
         assert(!ws63_service_timing_turn(grid,owner.generation+1,generation,source_due,0,end-1));
         assert(!ws63_service_timing_turn(grid,owner.generation,generation+1,source_due,0,end-1));
@@ -459,6 +474,18 @@ int main(int argc,char **argv)
         assert(channel.timing.source_budget.source_due_us>=channel.timing.source_rx.latest_us-10000u+AUDIO_WS63_PERIODIC_RESPONSE_US);
 #endif
         now=source_due+1000; /* fixture job takes1ms, NOT its3ms declared maximum */
+#ifdef WS63_T_PREPARE_LEAD_US
+        if(role_now) {
+            /* The old START query is too late to arm this T scratch.
+             * A late search must select the next whole group. */
+            ws63_service_timing late=*grid;
+            uint64_t next_due=0;
+            assert(ws63_service_timing_origin(&late,0,3,owner.generation,&channel.native.wire,0,
+                channel.native.origin_group,&next_due,&producer)==AUDIO_OK);
+            assert(late.choice.counter==current_group+1 && next_due==late.choice.after_us-1500u);
+            now=grid->source_budget.source_due_us+1000u;
+        }
+#endif
         for(unsigned i=0;i<320;i++)pcm[i]=value(i);
         rx_task_result=AUDIO_E_BUSY;
         assert(ws63_service_channel_submit_origin(&channel,generation,900,pcm,320,now,now+100000)==AUDIO_E_BUSY &&
@@ -468,7 +495,9 @@ int main(int argc,char **argv)
         /* The exact same receipt selects the current group. An appointment
          * for its successor must fail before TXPD publication, never slide. */
         grid->turn.expected=current_group+1;grid->turn.ticket=902;
+        uint64_t original_after=grid->turn.after_us;
         assert(ws63_service_channel_submit_origin(&channel,generation,902,pcm,320,now,now+100000)==AUDIO_E_STALE);
+        assert(grid->turn.anchor_pdu==current_group && grid->turn.after_us==original_after);
         assert(grid->turn.different==cycle+1u && grid->turn.stale==cycle+1u && !grid->turn.ticket &&
             !tx_inflight && core.stats.credits==2 && ws63_service_tx_quiet(&channel.tx_sdus)==AUDIO_OK);
         assert(ws63_service_timing_turn(grid,owner.generation,generation,source_due,0,end-1));

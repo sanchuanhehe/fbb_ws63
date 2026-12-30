@@ -535,7 +535,7 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
     if(r==AUDIO_OK) {
         ++s->tx_accepted;
 #if defined(WS63_AUDIO_PCM_TX_RESERVE) && !defined(WS63_TURN_OLD_AXIS)
-        if(matched_turn && assigned &&
+        if(matched_turn && assigned && s->choice.counter==s->turn.expected &&
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
            (!s->cutover || (s->cutover->new_origin>s->cutover->old_origin &&
             s->choice.counter+1u<s->cutover->new_origin)) &&
@@ -861,6 +861,21 @@ audio_result ws63_service_timing_origin(ws63_service_timing *s,uint16_t acb,uint
 #ifdef WS63_AUDIO_PCM_SOURCE_BUDGET
         r=plan_source_phase(s,w,first,group_origin,generation,now);if(r!=AUDIO_OK)break;
         uint64_t due=s->source_trial.source_due_us;
+#ifdef WS63_T_PREPARE_LEAD_US
+        /* Keep both positive-phase Host feasibility checks. Move only the
+         * T source's absolute scratch grid. No earlier collection, and no
+         * pretending that a 3500 us Host job fits before the previous r1.
+         * Use subtraction on absolute times only after checking the range. */
+        if(!first && w->second_period_us==10000u) {
+            const uint32_t period=w->second_period_us;
+            if(s->choice.after_us<=WS63_T_PREPARE_LEAD_US ||
+               s->source_rx.earliest_us<=period || s->choice.through_us<=period)continue;
+            due=s->choice.after_us-WS63_T_PREPARE_LEAD_US;
+            uint64_t previous_rx=s->source_rx.earliest_us-period;
+            if(due<=s->choice.through_us-period || due>=previous_rx ||
+               previous_rx-due<WS63_T_SCRATCH_BUDGET_US)continue;
+        }
+#endif
 #else
         if(s->choice.after_us>UINT64_MAX-2000u){r=AUDIO_E_DATA;break;}
         uint64_t due=s->choice.after_us+2000u;

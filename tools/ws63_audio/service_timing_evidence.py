@@ -921,6 +921,17 @@ def source_phase_policy_matches(data,parent,stream,version,blocked_begin=0,block
     return count==1 and _row(data,'SOURCE_PHASE_POLICY',fields,'PCM')==expected
 
 
+def preparation_grid_matches(data,parent,stream,role,opening,through,previous_rx,origin,budget):
+    """Independently check T scratch placement. The positive Host grid still has to fit."""
+    row=_row(data,'SOURCE_PREP_GRID',
+        'version parent generation role lead_us scratch_us prepare_us host_budget_us irq','PCM')
+    return (role==1 and data.count(b'] SOURCE_PREP_GRID ')==1 and
+            row==dict(version=1,parent=parent,generation=stream,role=1,lead_us=1500,
+                      scratch_us=500,prepare_us=origin,host_budget_us=budget,irq=0) and
+            0<through-10000<origin==opening-1500 and origin+500<=previous_rx and
+            opening<budget<=through)
+
+
 def service_timing_observation(data,generation,stream,epoch,role,wire,source_budget=False,clock_provider=0,*,body_periodic=False,body_budget=None,rx_identity_diagnostic_version=1,body_psk4m_version=0,rx_controller=0,source_slack=0):
     """Join by actual owned ticket/group; never infer matching adjacent pulses."""
     if (any(type(v) is not int or not 0<v<2**32 for v in (generation,stream,epoch)) or
@@ -963,6 +974,8 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
         checks['explicit_periodic_body_policy']=body_scope['observation_pass']
     phase_budget=None
     if source_budget:checks['source_phase_budget']=False
+    early_grid=b'] SOURCE_PREP_GRID ' in data
+    if early_grid:checks['T_preparation_grid']=False
     if clock_provider:checks['owned_controller_choices']=False
     records={};samples=[];errors=[]
     try:
@@ -1016,9 +1029,10 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
         origin=_row(data,'SOURCE_ORIGIN','generation producer_us origin_us pending waiting period_us lead_us irq','PCM')
         if origin_window and origin:
             c,opening,through=origin_window
+            scheduled=opening-1500 if early_grid else opening+(s['phase_us'] if source_budget and s else 2000)
             checks['actual_initial_origin']=(c['ticket']==0 and origin['generation']==stream and origin['lead_us']==origin['irq']==0 and
                 origin['period_us']==10000 and 0<origin['producer_us']<=c['observed_us'] and
-                origin['origin_us']==opening+(s['phase_us'] if source_budget and s else 2000)<=through and
+                origin['origin_us']==scheduled<=through and
                 1000<=origin['origin_us']-c['observed_us']<=15000)
             raw=re.findall(rb'^\[AUDIOPCM\] SOURCE_SCHEDULE ([^\r\n]+)\r?$',data,re.M)
             schedule=[_row(b'[AUDIOPCM] SOURCE_SCHEDULE '+v+b'\n','SOURCE_SCHEDULE',
@@ -1063,12 +1077,17 @@ def service_timing_observation(data,generation,stream,epoch,role,wire,source_bud
                     checks['unexpected_source_phase_objective']=False
                 expected=dict(generation=generation,source_generation=stream,failures=0,valid=1,
                     minimum_us=250,preferred_us=2000,quantum_us=125,source_job_us=3000,handoff_us=500,irq=0)
+                if early_grid:
+                    checks['T_preparation_grid']=bool(body_periodic and body_psk4m_version==1 and
+                        slack==3 and record and phase is not None and preparation_grid_matches(
+                            data,generation,stream,role,opening,through,blocked_begin,origin['origin_us'],opening+phase))
                 checks['source_phase_budget']=bool(record and s and phase is not None and
                     all(record[k]==v for k,v in expected.items()) and 0<record['checks']<2**32 and
                     all((bits>>offset)&mask==1 for offset,mask in ((344,15),(348,15),(416,255),(424,255))) and
                     all((bits>>offset)&0xfffff==period for offset in (264,284)) and
                     record['phase_us']==s['phase_us']==phase and
-                    record['due_us']==origin['origin_us']==opening+phase and
+                    record['due_us']==opening+phase and
+                    (checks['T_preparation_grid'] if early_grid else record['due_us']==origin['origin_us']) and
                     record['source_end_us']==opening+phase+3000 and record['rx_ready_us']==opening+phase+3500 and
                     record['collection_slack_us']==through-record['source_end_us'] and
                     record['receive_slack_us']==window['earliest_us']-record['rx_ready_us'])

@@ -11,6 +11,17 @@ from pcm_profile import periodic_body_profile,periodic_body_capture_profile
 from test_rx_controller_clock import candidate
 
 class SourceSlack(unittest.TestCase):
+    def test_t_preparation_grid_separate_from_host(self):
+        from service_timing_evidence import preparation_grid_matches as matches
+        raw=(b'[AUDIOPCM] SOURCE_PREP_GRID version=1 parent=7 generation=2 role=1 lead_us=1500 '
+             b'scratch_us=500 prepare_us=18500 host_budget_us=20250 irq=0\r\n')
+        values=[7,2,1,20000,25362,19000,18500,20250]
+        self.assertTrue(matches(raw,*values))
+        for k,v in enumerate((8,3,0,20001,28500,18999,18499,20251)):
+            self.assertFalse(matches(raw,*values[:k],v,*values[k+1:]))
+        for invalid in (b'',raw+raw,raw.replace(b'1500',b'1499'),raw.replace(b'irq=0',b'irq=1')):
+            self.assertFalse(matches(invalid,*values))
+
     def test_typed_profile_and_paired_owner(self):
         a=dict(candidate(1),pcm_prepared_tx_first_version=1,pcm_source_slack_version=1)
         b=dict(candidate(2),pcm_prepared_tx_first_version=1,pcm_source_slack_version=1)

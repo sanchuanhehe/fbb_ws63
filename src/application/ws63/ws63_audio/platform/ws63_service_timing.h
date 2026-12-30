@@ -3,6 +3,12 @@
 #include "audio_iob_collect.h"
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 #include "ws63_turn_trace.h"
+#if defined(WS63_AUDIO_PCM_BODY_PSK4M) && !defined(WS63_TURN_OLD_AXIS)
+/* Experiment on the 10 ms BN1/flush1 profile only. The source owns
+ * scratch before collection. This is not a radio or Host admission lead. */
+#define WS63_T_PREPARE_LEAD_US 1500u
+#define WS63_T_SCRATCH_BUDGET_US 500u
+#endif
 #endif
 #include "ws63_native_tx.h"
 #include "ws63_service_tx.h"
