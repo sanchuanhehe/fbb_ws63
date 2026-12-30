@@ -5561,3 +5561,16 @@ f93f9c6ecf1a4dfcbea5977185d1b0ff04eae64faa94be20c2db259f0a22fe5f，免重刷完�
 |relay-rejoin-g301-20261229|4ac384dc184db94697297e87433690cec0e5edf657f84316adbdc529756c211c|
 |control-relay-rejoin-g301-20261229-r1|956febc29342894bbdda8844897627afe8e6b5ed28b90815092e3e95f7fbabf2|
 |relay-rejoin-20261229|30076693318a99b4a0b05c64470ff885669922ba387e4af71e1288c263655ada|
+
+### REANCHOR 实时重构候选冻结，2026-12-30
+
+基于 `D2e FASTPOLL` 回锚基线，在 `4c3089f83779583e507bd15feb574114fb7cb023` 参考 Hi3372 `PH01/RS02` 实时机制完成三项重构：
+1. 将 `OLDTURN`、`RXGAP`、`REJOIN` 与 `RX_PRIOR` 默认诊断膨胀收归显式开关，在默认固件中剔除其结构占用与冷输出；将 `SOURCE_HANDOFF` 让行点移至 `pcm_source_after_auth` 之后、`WS63_STAGE_CHANNEL` 之前，使认证后 `AUTH_PLAY` 领跑的 TX 提交同样拆分后续 `CHANNEL/PUBLIC/CONTROL` 重活；并新增 `ws63_service_timing_turn_preload` 在当前已提交轴 `(open_after, close_through]` 开窗即允许已备妥的 scratch 帧提前装填 EM。
+2. 在 `update_finished` 的 `ws63_native_iob_update_commit` 成功后立即调用 `ws63_service_timing_reanchor_turn`（并在 `audio_service_session_pcm_turn` 保留同代惰性补齐），自动把 `anchor_pdu/anchor_group/anchor_tick/after_us/through_us/first_rx_us` 重锚至新时轴，同时以 `ws63_service_update_quiet && !fault` 放开更新被动等待期对 `pcm_turn`、`rx_target_hint`、`AUTH_PLAY` 与 `TAIL_PLAY` 的误封锁。
+3. 在 `ws63_service_channel_rx_checkpoint` 中，当 `sink <= at` 播放窗剩余余量仍大于 `3000 µs` 且原生 RX 队首存在有效紧迫 `r1` 目标（`target > at` 且 `admission <= at + 500 µs`）时，允许单条无回调 FIFO 快取先行完成，解除 `sink <= at` 与 `rx_head` 的互锁饥饿。
+
+保持 4 MHz FT2 Polar、双向加密 MIC、正常鉴权、320 B/10 ms、60 ms 缓存、`r1`、2 ms、两份 credit、零 ISR 应用回调与 99.9% 门禁不变。Clang ASan/UBSan 2179/2179 通过（`host-relay-reanchor-asan-20261230` 清单 `9751b0133e5cd81602d230227d69629c4fd6897bb43406e6d75811248388ae98`），`relay_radio` 83 项与 `test_handoff` 17 项通过。双角色 SDK 静态审计通过（`relay-reanchor-sdk-20261230` 清单 `27abde866021a5a33f4e3fddb32b8b80d3259ba199789557714ea898549c8153`），静态 SRAM 输入 185876 B、可写 178892 B（较 `REJOIN` 缩减 1788 B），所选最大路径仍为 2992 B。
+
+* `build-host-relay-reanchor-node1-20261230`：G 签名 1806272 B（扇区末 `0x3e9000`），`332577318d1c12ee650664ed6e089ae62bc3fc894419a0ed867785e032bc3e98`，FF 补齐 `b269295ddb99bbd5e06767b6c4aad81d2bf409d43ed151950258ed0010deca8e`。
+* `build-host-relay-reanchor-node2-20261230`：T 签名 1806464 B（扇区末 `0x3ea000`），`54ffcc9e55ef5fb5a046298124e4b65c39f91098c84e0da04e1d1c69aea93cfb`，FF 补齐 `e9d29fea3ffd7da52f85bb7037b67332e0f9fdf5113bfbaf6bb67973cfb44265`。
+* 首臂 `G305/T301` 计划摘要 `51c7b6fa29dc34cb61070e2ef59c4ad326d8b6de632d54ca8df6ef737ce12e26`，对前轮 `[0x230000,0x3ec000)` 全区回读与生成恢复包后分别写入 `[0x230000,0x3e9000)` 与 `[0x230000,0x3ea000)` 并校验未触及尾扇区保留；安全退场后换向执行 `G301/T305`，各单轮 60 s、零重试，不操作方格、309 或 E310。

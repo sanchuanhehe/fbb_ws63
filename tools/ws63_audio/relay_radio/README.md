@@ -194,3 +194,12 @@ REJOIN 复用上面的命令和输入。对于该源码与清单，`turn_counts.
 G 首次 START 内可能非零。每项已计入 TURN_GAP，连同未绑票的次数也要
 分别对得上。缺行、错序、旧镜像多行、子集越界均失败。输出是本地调度
 证据，不替代对端正式回调。此读者只访问归档，不接触板子。
+
+### REANCHOR 的精简热路径与运行期重锚
+
+对照 `4c3089f83779583e507bd15feb574114fb7cb023` 与 `control-relay-reanchor-g{305,301}-20261230-r1`
+时沿用上述 `turn_counts.py` 七参数入口。UART 布局回归精简 `TAILPLAY`
+（禁止输出 `UPDATE_TURN`、`RX_FIRST_BARRIER`、`RX_CROSS`、`TURN_GAP`、
+`GAP_BARRIER`、`TURN_REJOIN` 或 `RX_PRIOR_`），同时固定 `audio_control.c`、
+`ws63_service_update.{c,h}`、`ws63_service_timing.{c,h}` 与 `ws63_service_channel.{c,h}`
+摘要。离线测试仍用 `python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio`，不访问设备。

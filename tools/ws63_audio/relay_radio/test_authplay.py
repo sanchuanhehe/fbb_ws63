@@ -79,6 +79,24 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rx.audit(self.raw,self.board,m)
 
+    def test_reanchor_layout(self):
+        m = deepcopy(self.manifest)
+        m['repository']['base_commit'] = q.REANCHOR_COMMIT
+        for k,h in q.REANCHOR.items():
+            m['files']['source/'+k] = {'sha256':h}
+        raw = self.raw.replace(A,A.replace(b'AUTH_PLAY',b'TAIL_PLAY')+A)
+        raw = raw.replace(B,B.replace(b'AUTH_PLAY',b'TAIL_PLAY')+B)
+        self.assertEqual(q.split_family(m),'reanchor')
+        self.assertFalse(rx.audit(raw,self.board,m)['tail_play']['full_acceptance'])
+        for tag in (b'TURN_REJOIN',b'TURN_GAP',b'RX_CROSS',b'UPDATE_TURN',b'RX_FIRST_BARRIER'):
+            with self.assertRaises(ValueError):
+                rx.audit(raw+tag,self.board,m)
+        for key in ('app/audio_control.c','platform/ws63_service_update.c','platform/ws63_service_timing.c'):
+            broken = deepcopy(m)
+            broken['files']['source/'+key]['sha256'] = 'b'*64
+            with self.assertRaises(ValueError):
+                rx.audit(raw,self.board,broken)
+
     def test_cross_arm_requires_both_retired_blocks(self):
         m=deepcopy(self.manifest)
         m['repository']['base_commit']=q.RXGAP_COMMIT
