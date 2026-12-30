@@ -136,6 +136,10 @@ audio_result audio_service_session_play_before_rearm(uint32_t parent);
 #endif
 int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t origin,
     uint32_t ordinal,uint64_t now,unsigned edge,ws63_turn_edge *trace,const ws63_turn_callback *prior);
+int audio_service_session_pcm_window_open(uint32_t parent,uint32_t stream,uint64_t origin,
+    uint32_t ordinal,uint64_t now);
+uint64_t audio_service_session_pcm_wake_due(uint32_t parent,uint32_t stream,uint64_t origin,
+    uint32_t ordinal,uint32_t period_us);
 void audio_service_session_pcm_turn_bind(uint32_t ticket,unsigned edge);
 #endif
 audio_result audio_service_session_pcm_collect_tx(uint32_t stream_generation,uint16_t *collected);

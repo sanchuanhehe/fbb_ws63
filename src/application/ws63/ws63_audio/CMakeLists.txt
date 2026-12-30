@@ -5045,7 +5045,7 @@ foreach(property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_OP
     endif()
 endforeach()
 target_compile_definitions(test_reserved_source_endpoint PRIVATE WS63_AUDIO_PCM_TX_RESERVE=1 WS63_AUDIO_PCM_RX_AFTER_LLCP=1)
-foreach(reserve_case 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 34 35 36 37)
+foreach(reserve_case 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 34 35 36 37)
     add_test(NAME relay_reserve_guard_${reserve_case} COMMAND test_reserved_source_endpoint ${reserve_case})
 endforeach()
 foreach(auth_case 24 25 26 27 28 34 35 36 37 38)

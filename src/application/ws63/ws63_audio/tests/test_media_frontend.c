@@ -367,6 +367,29 @@ static void active_phase_return(unsigned side)
     t->turn.prepare_us=close_us-5000u-(uint64_t)ordinal*10000u;
     assert(!ws63_service_timing_turn_preload(t,9,21,t->turn.prepare_us,ordinal,close_us+1u) &&
         t->turn.decision==TURN_EXPIRED);
+
+    /* Quiet-window phase-lock, pre-opening guard and TX-urgency helpers. */
+    const uint64_t nominal_due=t->turn.prepare_us+(uint64_t)ordinal*10000u;
+    assert(ws63_service_timing_window_open(t,9,21,t->turn.prepare_us,ordinal,open_us)==-1);
+    assert(ws63_service_timing_window_open(t,9,21,t->turn.prepare_us,ordinal,open_us+62u)==-1);
+    assert(ws63_service_timing_window_open(t,9,21,t->turn.prepare_us,ordinal,open_us+63u)==1);
+    assert(ws63_service_timing_window_open(t,9,21,t->turn.prepare_us,ordinal,close_us)==1);
+    assert(ws63_service_timing_window_open(t,9,21,t->turn.prepare_us,ordinal,close_us+1u)==0);
+    assert(!ws63_service_timing_tx_urgent(t,9,21,close_us-3251u,3250u));
+    assert(ws63_service_timing_tx_urgent(t,9,21,close_us-3250u,3250u)==1);
+    for(uint32_t early=0;early<4u;++early)
+        assert(ws63_service_timing_wake_due(t,9,21,t->turn.prepare_us,early,10000u)==
+            t->turn.prepare_us+(uint64_t)early*10000u);
+    if(ordinal>=4u) {
+        t->turn.prepare_us=open_us-100u-(uint64_t)ordinal*10000u;
+        const uint64_t shifted_nominal=t->turn.prepare_us+(uint64_t)ordinal*10000u;
+        assert(ws63_service_timing_wake_due(t,9,21,t->turn.prepare_us,ordinal,10000u)==open_us+250u);
+        assert(open_us+250u==shifted_nominal+350u);
+        t->turn.prepare_us=open_us-2500u-(uint64_t)ordinal*10000u;
+        const uint64_t capped_nominal=t->turn.prepare_us+(uint64_t)ordinal*10000u;
+        assert(ws63_service_timing_wake_due(t,9,21,t->turn.prepare_us,ordinal,10000u)==capped_nominal+1750u);
+        t->turn.prepare_us=nominal_due-(uint64_t)ordinal*10000u;
+    }
 }
 #endif
 int main(void)
@@ -390,6 +413,21 @@ int main(void)
         }
     }
     assert(m.core.armed && !rx_held && !tx_held && epoch==1);
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && !defined(WS63_TURN_OLD_AXIS)
+    assert(!ws63_service_update_quiet(&service) && ws63_service_update_media_live(&service));
+    assert(m.prepared.last_old_group>=2u);
+    assert(ws63_service_update_turn_ready(&service,m.prepared.last_old_group-1u));
+    assert(!ws63_service_update_turn_ready(&service,m.prepared.last_old_group));
+    assert(!ws63_service_update_turn_ready(&service,m.prepared.last_old_group+1u));
+    m.rx_held=1;
+    assert(!ws63_service_update_media_live(&service) &&
+        !ws63_service_update_turn_ready(&service,m.prepared.last_old_group-1u));
+    m.rx_held=0;
+    service.update.fault=AUDIO_E_DATA;
+    assert(!ws63_service_update_media_live(&service) &&
+        !ws63_service_update_turn_ready(&service,m.prepared.last_old_group-1u));
+    service.update.fault=AUDIO_OK;
+#endif
     uint8_t pcm[320]={0};
     assert(ws63_service_update_submit(&service,21,5,pcm,320,now-10,now+1000)==AUDIO_E_NO_CREDIT && submit_views==1);
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC

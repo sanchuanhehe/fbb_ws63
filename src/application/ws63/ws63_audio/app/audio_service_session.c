@@ -3480,7 +3480,7 @@ audio_result audio_service_session_pcm_next_delivery(uint32_t generation,uint64_
 #endif
 }
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
-static int pcm_source_owner_live(uint32_t generation)
+static __attribute__((noinline)) int pcm_source_owner_live(uint32_t generation)
 {
     if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || !generation ||
        channel.stream_generation!=generation || !channel.bound || channel.busy || channel.working ||
@@ -3494,7 +3494,7 @@ static int pcm_source_owner_live(uint32_t generation)
 #endif
     return 1;
 }
-static int pcm_update_quiet_live(void)
+static __attribute__((noinline)) int pcm_update_quiet_live(void)
 {
 #ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     if(!ws63_service_update_quiet(&channel) || channel.update.fault)return 0;
@@ -3517,7 +3517,12 @@ int audio_service_session_pcm_idle_eligible(uint32_t generation)
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 static int pcm_turn_owner_live(uint32_t stream)
 {
-    return pcm_source_owner_live(stream) && channel.transmitting && pcm_update_quiet_live();
+    if(!pcm_source_owner_live(stream) || !channel.transmitting)return 0;
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
+    return ws63_service_update_media_live(&channel);
+#else
+    return pcm_update_quiet_live();
+#endif
 }
 /* Only stages in a live source generation have a denominator. A
  * checkpoint may run repeatedly without a new PCM frame. */
@@ -3575,9 +3580,19 @@ int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t orig
     return 1;
 #else
     (void)edge;(void)prior;
-    if(!pcm_update_quiet_live())return ws63_turn_note(trace,TURN_OWNER);
+    int quiet=pcm_update_quiet_live();
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    if(!quiet) {
+        if(channel.timing.turn.first_pdu>=(UINT64_C(1)<<39)-ordinal ||
+           !ws63_service_update_turn_ready(&channel,channel.timing.turn.first_pdu+ordinal))
+            return ws63_turn_note(trace,TURN_OWNER);
+    }
+#else
+    if(!quiet)return ws63_turn_note(trace,TURN_OWNER);
+#endif
     if(channel.timing.turn.anchor_group!=channel.native.origin_group ||
        channel.timing.turn.anchor_tick!=channel.native.wire.instant) {
+        if(!quiet)return ws63_turn_note(trace,TURN_OWNER);
         (void)ws63_service_timing_reanchor_turn(&channel.timing,channel.acb,channel.generation,
             &channel.native.wire,channel.role?0u:1u,channel.native.origin_group);
         if(channel.timing.turn.anchor_group!=channel.native.origin_group ||
@@ -3591,6 +3606,32 @@ int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t orig
     channel.timing.turn.old=0;
     return 1;
 #endif
+}
+int audio_service_session_pcm_window_open(uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now)
+{
+    if(channel.generation!=parent || !pcm_turn_owner_live(stream) || channel.local_receive_closed ||
+       channel.timing.turn.anchor_group!=channel.native.origin_group ||
+       channel.timing.turn.anchor_tick!=channel.native.wire.instant)return 0;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    if(!pcm_update_quiet_live() && (channel.timing.turn.first_pdu>=(UINT64_C(1)<<39)-ordinal ||
+       !ws63_service_update_turn_ready(&channel,channel.timing.turn.first_pdu+ordinal)))return 0;
+#endif
+    return ws63_service_timing_window_open(&channel.timing,parent,stream,origin,ordinal,now);
+}
+uint64_t audio_service_session_pcm_wake_due(uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint32_t period_us)
+{
+    if(!origin || !period_us || (uint64_t)ordinal>(UINT64_MAX-origin)/period_us)return 0;
+    uint64_t nominal=origin+(uint64_t)ordinal*period_us;
+    if(channel.generation!=parent || !pcm_turn_owner_live(stream) || channel.local_receive_closed ||
+       channel.timing.turn.anchor_group!=channel.native.origin_group ||
+       channel.timing.turn.anchor_tick!=channel.native.wire.instant)return nominal;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    if(!pcm_update_quiet_live() && (channel.timing.turn.first_pdu>=(UINT64_C(1)<<39)-ordinal ||
+       !ws63_service_update_turn_ready(&channel,channel.timing.turn.first_pdu+ordinal)))return nominal;
+#endif
+    return ws63_service_timing_wake_due(&channel.timing,parent,stream,origin,ordinal,period_us);
 }
 /* Same Host owner, no callback or task boundary between returning from
  * the successful public copy and attaching its ticket to the reservation. */

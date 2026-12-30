@@ -2413,9 +2413,10 @@ static uint64_t rx_target_hint(ws63_service_channel *s,uint64_t counter,uint64_t
            !a->observed_us || now<a->observed_us || a->due_us<=a->observed_us ||
            now<a->due_us || a->due_us>UINT64_MAX-a->period_us || now>=a->due_us+a->period_us)return 0;
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
-        if(!ws63_service_update_quiet(s) || s->update.fault
+        if(!ws63_service_update_media_live(s)
 #ifdef WS63_TURN_OLD_AXIS
-           || s->update.request_pending || s->update.label_pending || s->update.radio_wait
+           || !ws63_service_update_quiet(s) || s->update.request_pending ||
+           s->update.label_pending || s->update.radio_wait
 #endif
           )return 0;
 #endif
@@ -2427,13 +2428,19 @@ static uint64_t rx_target_hint(ws63_service_channel *s,uint64_t counter,uint64_t
         if(pass)rx_entry_count(s,&pass->adjacent);
         return a->due_us+a->period_us;
     }
+    if(counter<t->turn.anchor_group)return 0;
     uint64_t base_pdu=t->turn.anchor_pdu>=t->turn.first_pdu?t->turn.anchor_pdu:t->turn.first_pdu;
-    if(counter<base_pdu)return 0;
-    uint64_t delta=counter-base_pdu;
-    if(delta>UINT32_MAX)return 0;
-    uint64_t step=(uint64_t)(uint32_t)delta*t->turn.period_us;
-    if(step>UINT64_MAX-t->turn.first_rx_us)return 0;
-    return t->turn.first_rx_us+step;
+    if(counter>=base_pdu) {
+        uint64_t delta=counter-base_pdu;
+        if(delta>UINT32_MAX)return 0;
+        uint64_t step=(uint64_t)(uint32_t)delta*t->turn.period_us;
+        if(step>UINT64_MAX-t->turn.first_rx_us)return 0;
+        return t->turn.first_rx_us+step;
+    }
+    uint64_t back=base_pdu-counter;
+    if(back>UINT32_MAX)return 0;
+    uint64_t step=(uint64_t)(uint32_t)back*t->turn.period_us;
+    return t->turn.first_rx_us>step?t->turn.first_rx_us-step:0;
 }
 #ifdef WS63_TURN_RX_GAP
 static int gap_refused(ws63_turn_stream *row,enum ws63_gap_refusal why)
@@ -2753,8 +2760,15 @@ __attribute__((noinline)) audio_result ws63_service_channel_poll_rx_pre_tx(ws63_
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
     if(!generation)return AUDIO_E_ARGUMENT;
     audio_context *c=s->media_context;
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+    unsigned tx_queued=0;
+#endif
     if(c) {
         uintptr_t key=c->backend.lock?c->backend.lock(c->backend.user):0;unsigned polling=c->polling;
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+        if(!polling)for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)
+            if(c->tx[i].state==1 && c->tx[i].generation==generation)tx_queued=1;
+#endif
         if(c->backend.unlock)c->backend.unlock(c->backend.user,key);
         if(polling)return AUDIO_E_CONTEXT; /* never nest inside core TX/RX callbacks */
     }
@@ -2764,6 +2778,27 @@ __attribute__((noinline)) audio_result ws63_service_channel_poll_rx_pre_tx(ws63_
         pre_tx_count(s,&s->pre_tx_ingress.gated);return AUDIO_OK;
     }
     if(generation!=s->stream_generation) {pre_tx_count(s,&s->pre_tx_ingress.errors);return AUDIO_E_STALE;}
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
+    if(tx_queued) {
+        uint64_t now=uapi_tcxo_get_us();
+        if(now && ws63_service_timing_tx_urgent(&s->timing,s->generation,generation,now,
+           AUDIO_WS63_PERIODIC_SOURCE_WORK_US+AUDIO_WS63_PERIODIC_CLOCK_US)) {
+            uint64_t counter=UINT64_MAX;
+            if(!ws63_native_iob_rx_head_matches(s->native.handle,s->generation,s->rx_epoch)) {
+                pre_tx_count(s,&s->pre_tx_ingress.gated);
+                return AUDIO_OK;
+            }
+            if(ws63_native_iob_rx_head_counter(s->native.handle,s->generation,s->rx_epoch,&counter,NULL)) {
+                uint64_t target=rx_target_hint(s,counter,now,NULL);
+                if(target>now &&
+                   audio_ws63_receive_starts(target,0,0).admission>now+AUDIO_WS63_PERIODIC_HANDOFF_US) {
+                    pre_tx_count(s,&s->pre_tx_ingress.gated);
+                    return AUDIO_OK;
+                }
+            }
+        }
+    }
+#endif
     uint32_t runs=s->rx_entry.runs;
     /* Original FIFO/custody/parent/security/sync/STOP path, budget1. Timed
      * ingress holds BODY in the assembler; no periodic/core poll is invoked. */

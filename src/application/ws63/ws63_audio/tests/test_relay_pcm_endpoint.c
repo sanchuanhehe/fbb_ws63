@@ -58,6 +58,20 @@ int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t orig
         origin==endpoint.origin && ordinal==source_owner.prepared_index && now==clock_us);
     return 1; /* service timing and the real publish are exercised separately */
 }
+static int test_window_state=1;
+static uint64_t test_wake_shift_us;
+int audio_service_session_pcm_window_open(uint32_t parent,uint32_t stream,uint64_t origin,uint32_t ordinal,uint64_t now)
+{
+    assert(parent==endpoint.parent_generation && stream==endpoint.tx.generation &&
+        origin==endpoint.origin && ordinal==source_owner.prepared_index && now==clock_us);
+    return test_window_state;
+}
+uint64_t audio_service_session_pcm_wake_due(uint32_t parent,uint32_t stream,uint64_t origin,uint32_t ordinal,uint32_t period_us)
+{
+    assert(parent==endpoint.parent_generation && stream==endpoint.tx.generation &&
+        origin==endpoint.origin && period_us==endpoint.format.interval_us);
+    return origin+(uint64_t)ordinal*period_us+(ordinal>=4u?test_wake_shift_us:0u);
+}
 void audio_service_session_pcm_turn_bind(uint32_t ticket,unsigned edge)
 {
     assert(ticket && !bound_turn && edge==test_turn && ticket==source_attempt.record.ticket);
@@ -262,7 +276,7 @@ static void relay_host(void *unused)
         (void)pass;
 #endif
         unsigned expected=try_host_claim;try_host_claim=0;
-        if(expected==1 || expected==5) {
+        if(expected==1 || expected==5 || expected==6) {
             order_receive_result=AUDIO_OK;order_receive_due=clock_us+6000;
             prearm_result=expected==5?AUDIO_E_BUSY:AUDIO_OK;
         } else if(expected==2){
@@ -321,6 +335,7 @@ static void relay_host(void *unused)
             }
         }
 #endif
+        if(expected==6)assert(!took && audio_pcm_endpoint_claim_prepared(endpoint.parent_generation,&claim_host_due)==0);
         assert(took==(expected==1 || expected==5));
         assert(claim_host_due==(took?order_receive_due:UINT64_MAX));
         assert(!took || (core.stats.tx_used==1 && source_attempt.pending &&

@@ -454,7 +454,7 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
         if(r==AUDIO_OK) {
             assigned=1;++s->receipt_assigned;
 #ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
-#ifndef WS63_AUDIO_PCM_SOURCE_TRACE_DEFER
+#if !defined(WS63_AUDIO_PCM_SOURCE_TRACE_DEFER) && !defined(WS63_AUDIO_PCM_TX_RESERVE)
             source_clock_observe(s,generation,stream,ticket,generated,&receipt,observed,w->group_interval);
 #endif
 #endif
@@ -528,6 +528,24 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
 #endif
     if(r==AUDIO_OK) {
         ++s->tx_accepted;
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && !defined(WS63_TURN_OLD_AXIS)
+        if(assigned &&
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+           (!s->cutover || (s->cutover->new_origin>s->cutover->old_origin &&
+            s->choice.counter+1u<s->cutover->new_origin)) &&
+#endif
+           s->turn.used && s->turn.parent==generation &&
+           s->turn.stream==stream && stream==s->source_generation &&
+           s->turn.anchor_group==group_origin && s->turn.anchor_tick==w->instant &&
+           s->choice.counter>=s->turn.first_pdu && s->choice.counter>=s->turn.anchor_pdu &&
+           s->choice.after_us && s->choice.through_us>s->choice.after_us) {
+            s->turn.anchor_pdu=s->choice.counter;
+            s->turn.after_us=s->choice.after_us;
+            s->turn.through_us=s->choice.through_us;
+            s->turn.first_rx_us=s->choice.group.latest_us>UINT64_MAX-w->anchor_delay_us?
+                0:s->choice.group.latest_us+w->anchor_delay_us;
+        }
+#endif
 #ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
         if(clock_recovered) {
             ws63_tx_clock_fallback *f=&s->tx_clock_fallback;
@@ -611,7 +629,8 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
     if(irq_started==AUDIO_OK)(void)ws63_irq_cost_end(generation,stream,ticket,NULL,NULL);
 #endif
-#ifdef WS63_AUDIO_PCM_SOURCE_TRACE_DEFER
+#if defined(WS63_AUDIO_PCM_SOURCE_TRACE_DEFER) || \
+    (defined(WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG) && defined(WS63_AUDIO_PCM_TX_RESERVE))
     /* Same frozen receipt/clock/choice, same once-per-assigned observation.
      * The single owning task still holds busy; the internal publisher neither
      * edits this timing state nor calls application code. Keep this diagnostic
@@ -709,6 +728,75 @@ int ws63_service_timing_turn_preload(ws63_service_timing *s,uint32_t parent,uint
     s->turn.ordinal=ordinal;
     s->turn.expected=target;
     return 1;
+}
+static int turn_window_for_ordinal(const ws63_service_timing *s,uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t *open_after,uint64_t *close_through)
+{
+    if(!s || s->busy || !s->turn.used || !parent || parent!=s->turn.parent ||
+       !stream || stream!=s->turn.stream || stream!=s->source_generation ||
+       !origin || origin!=s->turn.prepare_us || !s->turn.period_us ||
+       !s->turn.after_us || s->turn.through_us<=s->turn.after_us ||
+       s->turn.first_pdu>=(UINT64_C(1)<<39)-ordinal)return 0;
+    uint64_t target=s->turn.first_pdu+ordinal;
+    if(target<s->turn.anchor_group)return 0;
+    uint64_t base_pdu=s->turn.anchor_pdu>=s->turn.first_pdu?s->turn.anchor_pdu:s->turn.first_pdu;
+    if(target>=base_pdu) {
+        uint64_t delta=target-base_pdu;
+        if(delta>UINT32_MAX)return 0;
+        uint64_t shift_us=delta*s->turn.period_us;
+        if(s->turn.after_us>UINT64_MAX-shift_us || s->turn.through_us>UINT64_MAX-shift_us)return 0;
+        *open_after=s->turn.after_us+shift_us;
+        *close_through=s->turn.through_us+shift_us;
+        return 1;
+    }
+    uint64_t back=base_pdu-target;
+    if(back>UINT32_MAX)return 0;
+    uint64_t shift_us=back*s->turn.period_us;
+    if(s->turn.after_us<=shift_us || s->turn.through_us<=shift_us)return 0;
+    *open_after=s->turn.after_us-shift_us;
+    *close_through=s->turn.through_us-shift_us;
+    return 1;
+}
+int ws63_service_timing_window_open(const ws63_service_timing *s,uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now)
+{
+    uint64_t open_after=0,close_through=0;
+    if(!now || !turn_window_for_ordinal(s,parent,stream,origin,ordinal,&open_after,&close_through))
+        return 0;
+    const uint32_t guard_us=AUDIO_WS63_PERIODIC_QUANTUM_US/2u;
+    if(now<=open_after || now-open_after<=guard_us)return -1;
+    return now<=close_through?1:0;
+}
+int ws63_service_timing_tx_urgent(const ws63_service_timing *s,uint32_t parent,uint32_t stream,
+    uint64_t now,uint32_t margin_us)
+{
+    if(!s || s->busy || !s->turn.used || !parent || parent!=s->turn.parent ||
+       !stream || stream!=s->turn.stream || stream!=s->source_generation ||
+       !s->turn.period_us || !s->turn.prepare_us || now<s->turn.prepare_us)return 0;
+    uint64_t slot=(now-s->turn.prepare_us)/s->turn.period_us;
+    if(slot>UINT32_MAX)return 0;
+    uint64_t open_after=0,close_through=0;
+    if(!turn_window_for_ordinal(s,parent,stream,s->turn.prepare_us,(uint32_t)slot,&open_after,&close_through))
+        return 0;
+    return now>open_after && (now>=close_through || close_through-now<=margin_us);
+}
+uint64_t ws63_service_timing_wake_due(const ws63_service_timing *s,uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint32_t period_us)
+{
+    if(!origin || !period_us || (uint64_t)ordinal>(UINT64_MAX-origin)/period_us)return 0;
+    uint64_t nominal=origin+(uint64_t)ordinal*period_us;
+    if(ordinal<4u)return nominal;
+    uint64_t open_after=0,close_through=0;
+    if(!turn_window_for_ordinal(s,parent,stream,origin,ordinal,&open_after,&close_through) ||
+       open_after>UINT64_MAX-AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US)return nominal;
+    uint64_t quiet_due=open_after+AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US;
+    if(quiet_due<=nominal)return nominal;
+    const uint32_t max_shift=AUDIO_WS63_PERIODIC_RESPONSE_US-AUDIO_WS63_PERIODIC_SOURCE_MIN_PHASE_US;
+    uint64_t cap=nominal>UINT64_MAX-max_shift?UINT64_MAX:nominal+max_shift;
+    uint64_t latest=audio_ws63_tx_start(close_through);
+    if(latest<cap)cap=latest;
+    if(cap<=nominal)return nominal;
+    return quiet_due>cap?cap:quiet_due;
 }
 audio_result ws63_service_timing_reanchor_turn(ws63_service_timing *s,uint16_t acb,
     uint32_t generation,const audio_iob_wire *w,unsigned first,uint64_t group_origin)

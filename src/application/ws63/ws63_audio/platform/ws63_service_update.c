@@ -51,6 +51,34 @@ int ws63_service_update_quiet(const ws63_service_channel *s)
     return !m->core.active && !m->core.finished && !m->select.control_owned && !m->select.map_owned &&
         !m->rx_held && !m->tx_held && !m->schedule_held && !m->published && !u->deferred.valid;
 }
+int ws63_service_update_media_live(const ws63_service_channel *s)
+{
+    if(s->update.fault)return 0;
+    if(ws63_service_update_quiet(s))return 1;
+#ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
+    const ws63_iob_update_install *m=&s->update.install;
+    const audio_iob_update_owner *o=&m->core;
+    return m->bound && m->media && !m->cancelling && !m->retired &&
+        !m->rx_held && !m->tx_held && !m->select.busy && !m->select.needs_parent_close &&
+        o->bound && o->active && !o->finished && !o->busy && !o->negative &&
+        !o->poisoned && !o->cancel_requested && !o->needs_parent_close && !o->declined &&
+        m->media_generation==s->stream_generation && m->media_epoch==s->rx_epoch;
+#else
+    return 0;
+#endif
+}
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && defined(WS63_AUDIO_PCM_TX_RESERVE)
+int ws63_service_update_turn_ready(ws63_service_channel *s,uint64_t target)
+{
+    if(s->update.fault)return 0;
+    if(ws63_service_update_quiet(s))return 1;
+    if(!ws63_service_update_media_live(s))return 0;
+    audio_iob_collect_cutover axis;
+    if(ws63_native_iob_update_timeline(&s->update.install,&axis)!=AUDIO_OK)return 0;
+    return axis.new_origin==axis.old_origin ||
+        (axis.new_origin>axis.old_origin && target+1u<axis.new_origin);
+}
+#endif
 static audio_result update_radio_read(ws63_service_channel *s,uint32_t *valid)
 {
     ws63_service_update *u=&s->update;

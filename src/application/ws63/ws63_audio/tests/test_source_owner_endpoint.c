@@ -156,6 +156,40 @@ int main(int argc,char **argv)
         play_case=mode;test_play=(mode<58 || mode==62);
         mode=mode==51?40u:43u;
     }
+    if(mode==63) {
+        relay_setup(1);
+        uint64_t origin=endpoint.origin;
+        clock_us=origin+600u;
+        assert(audio_pcm_endpoint_prepare(endpoint.tx.generation,origin+2001u)==AUDIO_E_STALE);
+        clock_us=origin+10100u;
+        assert(audio_pcm_endpoint_prepare(endpoint.tx.generation,origin+500u)==AUDIO_E_TIMEOUT);
+        clock_us=origin+600u;
+        assert(audio_pcm_endpoint_prepare(endpoint.tx.generation,origin+500u)==AUDIO_OK);
+        assert(source_owner.prepared_done && source_owner.prepared_index==0u);
+        test_wake_shift_us=400u;
+        endpoint.next=1u;
+        assert(stream_source_wake_due(origin+900u)==origin+10000u);
+        endpoint.next=4u;
+        assert(stream_source_wake_due(origin+30300u)==origin+40300u);
+        assert(stream_source_wake_due(origin+35000u)==origin+40400u);
+        endpoint.next=0u;
+        test_wake_shift_us=0u;
+        assert(ws63_native_work_kick()==AUDIO_OK);
+        test_window_state=-1;
+        try_host_claim=6;
+        relay_run(0);
+        assert(!transmissions && !endpoint.submitted && !core.stats.tx_used &&
+            source_owner.prepared_done && !source_attempt.pending);
+        clock_us=origin+1500u;
+        test_window_state=1;
+        assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
+        try_host_claim=1;
+        relay_run(0);
+        assert(transmissions==1u && endpoint.submitted==1u && !core.stats.tx_used &&
+            core.stats.credits==2u && !source_attempt.pending);
+        relay_finish();
+        return 0;
+    }
 #endif
     if(mode>=46 && mode<=49) {
         test_turn=mode==47?2u:1u;

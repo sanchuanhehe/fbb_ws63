@@ -322,6 +322,12 @@ int ws63_service_timing_turn(ws63_service_timing *,uint32_t parent,uint32_t stre
     uint64_t origin,uint32_t ordinal,uint64_t now);
 int ws63_service_timing_turn_preload(ws63_service_timing *,uint32_t parent,uint32_t stream,
     uint64_t origin,uint32_t ordinal,uint64_t now);
+int ws63_service_timing_window_open(const ws63_service_timing *,uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now);
+int ws63_service_timing_tx_urgent(const ws63_service_timing *,uint32_t parent,uint32_t stream,
+    uint64_t now,uint32_t margin_us);
+uint64_t ws63_service_timing_wake_due(const ws63_service_timing *,uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint32_t period_us);
 audio_result ws63_service_timing_reanchor_turn(ws63_service_timing *,uint16_t acb,
     uint32_t generation,const audio_iob_wire *,unsigned first,uint64_t group_origin);
 #endif

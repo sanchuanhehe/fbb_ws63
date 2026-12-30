@@ -3237,6 +3237,25 @@ static inline __attribute__((always_inline)) audio_result source_generate(uint32
     return endpoint.fault;
 }
 
+#if defined(WS63_AUDIO_PCM_RELAY_SOURCE) || defined(WS63_AUDIO_PCM_POST_FLUSH_REARM)
+static inline uint64_t stream_source_wake_due(uint64_t now)
+{
+    uint64_t due=endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    uint64_t locked=audio_service_session_pcm_wake_due(endpoint.parent_generation,
+        endpoint.tx.generation,endpoint.origin,endpoint.next,endpoint.format.interval_us);
+    if(locked>due) {
+        if(now && locked>now && locked-now>endpoint.format.interval_us)
+            locked=now+endpoint.format.interval_us;
+        if(locked>due)due=locked;
+    }
+#else
+    (void)now;
+#endif
+    return due;
+}
+#endif
+
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
 static void relay_count(uint32_t *value)
 { if(*value==UINT32_MAX)endpoint.relay_saturated=1;else ++*value; }
@@ -3305,10 +3324,15 @@ audio_result audio_pcm_endpoint_prepare(uint32_t generation,uint64_t due)
     audio_pcm_source_window window;
     audio_result r=audio_pcm_source_read_window(&source_owner,&window);
     if(r!=AUDIO_OK)return r;
-    if(window.generation!=generation || due<window.origin_us ||
-       (due-window.origin_us)%window.period_us)return AUDIO_E_STALE;
+    if(window.generation!=generation || due<window.origin_us)return AUDIO_E_STALE;
+    uint64_t phase=(due-window.origin_us)%window.period_us;
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+    if(phase>AUDIO_WS63_PERIODIC_SOURCE_PHASE_US)return AUDIO_E_STALE;
+#else
+    if(phase)return AUDIO_E_STALE;
+#endif
     uint64_t now=uapi_tcxo_get_us();
-    if(now<due || now-due>=window.period_us)return AUDIO_E_TIMEOUT;
+    if(now<due || now-(due-phase)>=window.period_us)return AUDIO_E_TIMEOUT;
     return audio_pcm_source_prepare(&source_owner,window.lease,now);
 }
 #endif
@@ -3420,7 +3444,9 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
     if(edge==2 && !endpoint.stop_requested && !endpoint.callback_depth)
         prior=&endpoint.last_valid;
 #endif
-    if(edge && !audio_service_session_pcm_turn(parent,generation,endpoint.origin,index,now,edge,trace,prior))return 0;
+    if(edge) {
+        if(!audio_service_session_pcm_turn(parent,generation,endpoint.origin,index,now,edge,trace,prior))return 0;
+    } else if(audio_service_session_pcm_window_open(parent,generation,endpoint.origin,index,now)<0)return 0;
 #endif
     audio_pcm_source_window window;
     if(audio_pcm_source_read_window(&source_owner,&window)!=AUDIO_OK ||
@@ -3742,7 +3768,11 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
             }
             endpoint.source_origin_wait=0;
         }
-        if(now>=endpoint.last_stack && now-endpoint.last_stack>=1000000u) {
+        if(
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+           !source_before_flush &&
+#endif
+           now>=endpoint.last_stack && now-endpoint.last_stack>=1000000u) {
             endpoint.last_stack=now;
             audio_result stack=ws63_host_stack_checkpoint(6,1);
             if(stack!=AUDIO_OK) { endpoint_fault_set(stack,__LINE__);return stack; }
@@ -3764,9 +3794,9 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
 #endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
-        audio_result arm=source_arm_before_flush(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
+        audio_result arm=source_arm_before_flush(stream_source_wake_due(now));
 #else
-        uint64_t due=endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us;
+        uint64_t due=stream_source_wake_due(now);
         audio_result arm=AUDIO_E_BUSY;
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
         if(source_before_flush && source_relay.lease && source_relay.generation==endpoint.tx.generation) {
@@ -4006,7 +4036,19 @@ __attribute__((noinline)) audio_result audio_pcm_endpoint_rearm_after_flush(uint
         endpoint.origin>UINT64_MAX-advance))) {
         post_flush_count(&endpoint.post_flush.errors);return AUDIO_E_DATA;
     }
-    if(state==AUDIO_STREAMING)source_due=endpoint.origin+advance;
+    uint64_t rearm_now=uapi_tcxo_get_us();
+    if(state==AUDIO_STREAMING && rearm_now>=endpoint.last_stack &&
+       rearm_now-endpoint.last_stack>=1000000u) {
+        endpoint.last_stack=rearm_now;
+        audio_result stack=ws63_host_stack_checkpoint(6,1);
+        if(stack!=AUDIO_OK) {
+            endpoint_fault_set(stack,__LINE__);
+            post_flush_count(&endpoint.post_flush.errors);
+            return stack;
+        }
+        rearm_now=uapi_tcxo_get_us();
+    }
+    if(state==AUDIO_STREAMING)source_due=stream_source_wake_due(rearm_now);
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     ws63_deadline_snapshot before,after;
     audio_result previous=ws63_native_deadline_snapshot(&before);

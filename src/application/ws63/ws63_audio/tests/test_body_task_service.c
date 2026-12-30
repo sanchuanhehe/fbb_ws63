@@ -327,6 +327,33 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
             assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK && channel.rx_entry.runs==rx_runs);
             channel.parent_update_pending=0;
             assert(ws63_native_iob_rx_head_matches(channel.native.handle,active_parent,channel.rx_epoch));
+#if defined(WS63_AUDIO_PCM_PRE_TX_INGRESS) && !defined(WS63_TURN_OLD_AXIS)
+            if(checkpoint==4) {
+                ws63_service_timing saved_timing=channel.timing;
+                channel.timing.source_generation=generation;
+                channel.timing.turn.used=1;
+                channel.timing.turn.parent=active_parent;
+                channel.timing.turn.stream=generation;
+                channel.timing.turn.first_pdu=current_group;
+                channel.timing.turn.anchor_pdu=current_group+1u;
+                channel.timing.turn.anchor_group=channel.native.origin_group;
+                channel.timing.turn.anchor_tick=channel.native.wire.instant;
+                channel.timing.turn.period_us=10000u;
+                channel.timing.turn.prepare_us=now-300u;
+                channel.timing.turn.after_us=now+10000u-500u;
+                channel.timing.turn.through_us=now+10000u+2000u;
+                channel.timing.turn.first_rx_us=now+15000u;
+                core.tx[0].state=1;
+                core.tx[0].generation=generation;
+                uint32_t pre_gated=channel.pre_tx_ingress.gated;
+                assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_OK);
+                assert(channel.pre_tx_ingress.gated==pre_gated+1u && channel.rx_entry.runs==rx_runs);
+                assert(ws63_native_iob_rx_head_matches(channel.native.handle,active_parent,channel.rx_epoch));
+                core.tx[0].state=0;
+                core.tx[0].generation=0;
+                channel.timing=saved_timing;
+            }
+#endif
 #ifndef WS63_TURN_OLD_AXIS
             core.next_playout=now-(10000u-AUDIO_WS63_PERIODIC_HOST_US-AUDIO_WS63_PERIODIC_CLOCK_US-AUDIO_WS63_PERIODIC_CONSUME_US);
             assert(ws63_service_channel_rx_checkpoint(&channel,active_parent,arm)==AUDIO_OK &&
