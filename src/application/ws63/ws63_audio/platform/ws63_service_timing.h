@@ -333,6 +333,11 @@ int ws63_service_timing_window_open(const ws63_service_timing *,uint32_t parent,
 int ws63_service_timing_window_open_shifted(const ws63_service_timing *,uint32_t parent,
     uint32_t stream,uint64_t origin,uint32_t ordinal,int32_t open_shift_us,
     int32_t close_shift_us,uint64_t now);
+uint64_t ws63_service_timing_claim_due(const ws63_service_timing *,uint32_t parent,
+    uint32_t stream,uint64_t origin,uint32_t ordinal,uint64_t now);
+uint64_t ws63_service_timing_claim_due_shifted(const ws63_service_timing *,uint32_t parent,
+    uint32_t stream,uint64_t origin,uint32_t ordinal,int32_t open_shift_us,
+    int32_t close_shift_us,uint64_t now);
 int ws63_service_timing_tx_urgent(const ws63_service_timing *,uint32_t parent,uint32_t stream,
     uint64_t now,uint32_t margin_us);
 uint64_t ws63_service_timing_wake_due(const ws63_service_timing *,uint32_t parent,uint32_t stream,

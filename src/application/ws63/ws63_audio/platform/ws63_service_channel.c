@@ -2703,6 +2703,56 @@ audio_result ws63_service_channel_play_due(ws63_service_channel *s,uint32_t pare
 audio_result ws63_service_channel_play_before_rearm(ws63_service_channel *s,uint32_t parent,uint32_t stream)
 { return play_owned(s,parent,stream,PLAY_REARM); }
 
+/* Channel polling can admit due periodic RX slots (state 1) and native TX
+ * completions (state 3) without running their task callbacks yet. Retire
+ * both on the same Host owner before the pre-PUBLIC TX turn inspects sink
+ * readiness and public credits. */
+__attribute__((noinline)) audio_result ws63_service_channel_before_public(ws63_service_channel *s,uint32_t parent)
+{
+    if(!context(s) || s->busy || s->body_task_service.running)return AUDIO_E_CONTEXT;
+    if(!parent || parent!=s->generation)return AUDIO_E_STALE;
+    audio_context *c=s->media_context;
+    if(!c || !s->bound || !s->ready || !s->media_enabled || s->working || s->closing ||
+       s->fault || s->radio_lost || s->local_receive_closed || s->parent_update_pending ||
+       !s->owner || !s->owner->active || s->owner->queued || s->owner->inflight ||
+       s->native.state!=WS63_CHANNEL_LINK_READY || s->native.stop_requested ||
+       s->native.native_retired || audio_get_state(c)!=AUDIO_STREAMING)
+        return AUDIO_OK;
+    const uint32_t stream=s->stream_generation;
+    unsigned rx_pending=0,tx_done=0;
+    uintptr_t key=c->backend.lock?c->backend.lock(c->backend.user):0;
+    if(!c->polling && c->generation==stream && c->state==AUDIO_STREAMING &&
+       !c->pending && !c->completed && !c->backend_fault && !c->radio_lost &&
+       !c->sync_notice_loss && !c->sync_notice_restore) {
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+        for(unsigned i=0;i<AUDIO_RX_SLOTS;i++)if(c->rx[i].state==1){rx_pending=1;break;}
+#endif
+        for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)if(c->tx[i].state==3){tx_done=1;break;}
+    }
+    if(c->backend.unlock)c->backend.unlock(c->backend.user,key);
+    if(!rx_pending && !tx_done)return AUDIO_OK;
+    if(!ws63_native_llcp_parent_alive(s->acb,parent))return AUDIO_OK;
+#ifdef WS63_AUDIO_PCM_SECURE
+    audio_result live=ws63_native_iob_secure(s->native.handle,parent);
+    if(live!=AUDIO_OK)return live==AUDIO_E_BUSY?AUDIO_OK:live;
+#endif
+    audio_result r=AUDIO_OK;
+    s->busy=1;
+#ifdef WS63_AUDIO_PCM_RX_TASK_DISPATCH
+    if(rx_pending) {
+        r=audio_backend_poll_rx(c,stream);
+        if(r==AUDIO_E_BUSY)r=AUDIO_OK;
+        if(r==AUDIO_OK)r=receive_admission(s);
+    }
+#endif
+    if(r==AUDIO_OK && tx_done && !s->local_receive_closed && audio_get_state(c)==AUDIO_STREAMING) {
+        r=audio_backend_poll_tx_completions(c,stream);
+        if(r==AUDIO_OK)r=receive_admission(s);
+    }
+    s->busy=0;
+    return r;
+}
+
 /* The caller has returned from PUBLIC and the optional one-record
  * ingress. A held delivery may now be due even with a totally empty
  * native FIFO. Re-enter only the protected task dispatch, never ingress. */
@@ -2790,7 +2840,7 @@ __attribute__((noinline)) audio_result ws63_service_channel_poll_rx_pre_tx(ws63_
     }
     if(generation!=s->stream_generation) {pre_tx_count(s,&s->pre_tx_ingress.errors);return AUDIO_E_STALE;}
 #if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
-    if(!s->role && tx_queued) {
+    if(tx_queued) {
         uint64_t now=uapi_tcxo_get_us();
         if(now && ws63_service_timing_tx_urgent(&s->timing,s->generation,generation,now,
            AUDIO_WS63_PERIODIC_SOURCE_WORK_US+AUDIO_WS63_PERIODIC_CLOCK_US)) {

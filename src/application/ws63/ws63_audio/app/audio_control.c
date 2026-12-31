@@ -2798,9 +2798,6 @@ static unsigned pcm_handoff_enter(void)
 static __attribute__((noinline)) int pcm_handoff_try(unsigned ran,unsigned resume,unsigned eligible)
 {
     if(!ran || resume || !pcm_attached || stage!=8 || !eligible)return 0;
-#ifdef WS63_AUDIO_PCM_TX_RESERVE
-    if(native_role)return 0;
-#endif
     unsigned key=osal_irq_lock();unsigned live=mailbox.connected && !mailbox.down;
 #ifdef WS63_AUDIO_PCM_RECOVERY
     live=live && !stop_requested;

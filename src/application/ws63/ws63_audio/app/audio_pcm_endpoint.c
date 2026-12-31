@@ -1007,6 +1007,9 @@ static audio_result arm_stop_deadline(unsigned *cancelled);
 #ifdef WS63_PCM_HELD_REARM
 static void post_flush_count(uint32_t *value);
 #endif
+#if defined(WS63_AUDIO_PCM_HOST_SOURCE_CLAIM) && defined(WS63_AUDIO_PCM_TX_RESERVE)
+static uint64_t stream_claim_wake_due(uint64_t now);
+#endif
 static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t source_due,int after_flush)
 {
 #ifndef WS63_PCM_HELD_REARM
@@ -1016,7 +1019,7 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
     if(state==AUDIO_STOPPING)return arm_stop_deadline(NULL);
     if(state!=AUDIO_STREAMING)return ws63_native_deadline_cancel();
 #if defined(WS63_AUDIO_PCM_SOURCE_TIMER) && defined(WS63_AUDIO_PCM_SOURCE_OWNER)
-    const uint64_t absolute_source=source_due;
+    uint64_t absolute_source=source_due;
 #endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     uint64_t host_due=0;
@@ -1062,6 +1065,20 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
     else if(r!=AUDIO_E_BUSY)return r;
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     source_host_due(host_due);
+#endif
+#if defined(WS63_AUDIO_PCM_HOST_SOURCE_CLAIM) && defined(WS63_AUDIO_PCM_TX_RESERVE)
+    uint64_t claim_due=stream_claim_wake_due(uapi_tcxo_get_us());
+    if(claim_due) {
+        if(claim_due<source_due)source_due=claim_due;
+#if defined(WS63_AUDIO_PCM_SOURCE_TIMER) && defined(WS63_AUDIO_PCM_SOURCE_OWNER)
+        if(absolute_source<claim_due && endpoint.format.interval_us &&
+           absolute_source<=UINT64_MAX-endpoint.format.interval_us)
+            absolute_source+=endpoint.format.interval_us;
+#endif
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+        if(!host_due || claim_due<host_due)host_due=claim_due;
+#endif
+    }
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
@@ -3255,6 +3272,18 @@ static inline uint64_t stream_source_wake_due(uint64_t now)
     return due;
 }
 #endif
+#if defined(WS63_AUDIO_PCM_HOST_SOURCE_CLAIM) && defined(WS63_AUDIO_PCM_TX_RESERVE)
+static __attribute__((noinline)) uint64_t stream_claim_wake_due(uint64_t now)
+{
+    if(!now || !source_relay.lease || source_relay.generation!=endpoint.tx.generation)return 0;
+    unsigned key=osal_irq_lock();
+    int waiting=source_owner.prepared_done!=0 && source_owner.prepared_index==endpoint.next;
+    uint32_t ordinal=source_owner.prepared_index;
+    osal_irq_restore(key);
+    return waiting?audio_service_session_pcm_claim_due(endpoint.parent_generation,
+        endpoint.tx.generation,endpoint.origin,ordinal,now):0;
+}
+#endif
 
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
 static void relay_count(uint32_t *value)
@@ -3377,7 +3406,7 @@ static uint64_t source_claim_fence(uint32_t generation,uint32_t index,uint64_t *
         ws63_turn_note(trace,TURN_HELD);return 0;
     }
     if(p==AUDIO_OK && sink<=at+lead){
-        if(play_ready && sink<=at) {
+        if(play_ready && sink<=at && (allow_held || r==AUDIO_E_BUSY)) {
             *now=at;
             *play_ready=1u;
             return 0;
@@ -3912,6 +3941,9 @@ int audio_pcm_endpoint_handoff_ready(uint32_t parent)
     if(parent!=endpoint.parent_generation)return AUDIO_E_STALE;
     if(endpoint.phase!=STREAM || endpoint.pending || endpoint.fault || endpoint.stop_requested ||
        endpoint.source_alignment_pending || audio_get_state(endpoint.context)!=AUDIO_STREAMING)return 0;
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+    if(!audio_service_session_pcm_idle_eligible(endpoint.tx.generation))return 0;
+#endif
     /* Rearm and RX service can cross the sink target after the TX flush
      * checked it. Keep this turn's normal control and full poll if due.
      * Only that poll can discard stale slots and consume the current one. */
@@ -4104,9 +4136,16 @@ __attribute__((noinline)) audio_result audio_pcm_endpoint_rearm_after_flush(uint
         post_flush_count(&endpoint.post_flush.earlier);
         unsigned i=endpoint.post_flush.records;
         if(i<4) {
+            uint64_t recorded_source=source_due;
+#if defined(WS63_AUDIO_PCM_SOURCE_OWNER) && defined(WS63_AUDIO_PCM_SOURCE_TIMER)
+            if(recorded_source && after.due_us>recorded_source &&
+               source_relay.lease && source_relay.generation==endpoint.tx.generation &&
+               endpoint.format.interval_us && recorded_source<=UINT64_MAX-endpoint.format.interval_us)
+                recorded_source+=endpoint.format.interval_us;
+#endif
             endpoint.post_flush.rows[i].before_due=before.due_us;
             endpoint.post_flush.rows[i].after_due=after.due_us;
-            endpoint.post_flush.rows[i].source_due=source_due;
+            endpoint.post_flush.rows[i].source_due=recorded_source;
             endpoint.post_flush.rows[i].generation=endpoint.tx.generation;
             endpoint.post_flush.rows[i].before_token=before.token;
             endpoint.post_flush.rows[i].after_token=after.token;

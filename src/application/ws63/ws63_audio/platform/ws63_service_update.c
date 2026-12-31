@@ -605,6 +605,15 @@ int ws63_service_update_t_window_open(ws63_service_channel *s,uint32_t stream,
     return ws63_service_timing_window_open_shifted(&s->timing,s->generation,stream,
         origin,ordinal,open_shift_us,close_shift_us,now);
 }
+uint64_t ws63_service_update_t_claim_due(ws63_service_channel *s,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now)
+{
+    int32_t open_shift_us=0,close_shift_us=0;
+    if(!s || !update_t_axis_shifts(s,stream,origin,ordinal,now,1,&open_shift_us,&close_shift_us))
+        return 0;
+    return ws63_service_timing_claim_due_shifted(&s->timing,s->generation,stream,
+        origin,ordinal,open_shift_us,close_shift_us,now);
+}
 #endif
 #endif
 audio_result ws63_service_update_submit_periodic(ws63_service_channel *s,const ws63_service_tx_sdu *request)

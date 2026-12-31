@@ -1316,7 +1316,7 @@ static audio_result sink_poll(audio_context *c,uint32_t due_generation)
         audio_rx_slot *s=&c->rx[i];
         if (!s->state) { continue; }
         int delta=seq_delta(s->info.sequence,c->next_sequence);
-        if(due_generation && (delta<0 || (!delta && s->state!=2))) {unlock(c,k);return AUDIO_E_BUSY;}
+        if(due_generation && (s->state!=2 || delta<0)) {unlock(c,k);return AUDIO_E_BUSY;}
         if (delta<0) {
             if(s->stop_tail) {
                 stop_failure_record(c,s,AUDIO_STOP_FAILURE_CURSOR,t,axis_sequence,axis_due,missed,previous_sink);

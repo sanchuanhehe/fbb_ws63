@@ -520,6 +520,7 @@ int ws63_service_channel_reserve_gap(ws63_service_channel *,uint32_t,uint64_t,
     ws63_turn_edge *,const ws63_turn_callback *);
 #endif
 audio_result ws63_service_channel_rx_checkpoint(ws63_service_channel *,uint32_t parent,unsigned edge);
+audio_result ws63_service_channel_before_public(ws63_service_channel *,uint32_t parent);
 audio_result ws63_service_channel_after_public(ws63_service_channel *,uint32_t parent);
 audio_result ws63_service_channel_play_due(ws63_service_channel *,uint32_t parent,uint32_t stream,unsigned after_auth);
 /* Normal Host tail only. Does not pop the observed native head or arm a timer. */

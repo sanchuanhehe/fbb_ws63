@@ -2949,10 +2949,11 @@ static __attribute__((noinline)) int pcm_held_rx_blocks_claim(uint32_t stream)
 }
 audio_result audio_service_session_play_due(uint32_t parent,uint32_t stream,unsigned after_auth)
 {
-    if(!pcm_play_owner_live(stream))return AUDIO_E_BUSY;
+    if(after_auth?(!pcm_turn_owner_live(stream) || channel.rx.stats.used):!pcm_play_owner_live(stream))
+        return AUDIO_E_BUSY;
     audio_result r=ws63_service_channel_play_due(&channel,parent,stream,after_auth);
-    if(after_auth && r==AUDIO_OK && (!pcm_play_owner_live(stream) ||
-       pcm_held_rx_blocks_claim(stream) || !channel.receiving ||
+    if(after_auth && r==AUDIO_OK && (!pcm_turn_owner_live(stream) ||
+       channel.rx.stats.used || pcm_held_rx_blocks_claim(stream) || !channel.receiving ||
        ws63_native_iob_rx_head_matches(channel.native.handle,parent,channel.rx_epoch)))return AUDIO_E_BUSY;
     return r;
 }
@@ -2971,7 +2972,9 @@ audio_result audio_service_session_rx_checkpoint(uint32_t parent,unsigned edge)
 {
     if(!channel.bound)return AUDIO_OK;
     audio_result r=ws63_service_channel_rx_checkpoint(&channel,parent,edge);
-    if(r==AUDIO_OK && edge==1 && channel.rx.stats.used)
+    if(r==AUDIO_OK && !edge)
+        r=ws63_service_channel_before_public(&channel,parent);
+    else if(r==AUDIO_OK && edge==1 && channel.rx.stats.used)
         r=ws63_service_channel_after_public(&channel,parent);
     return r;
 }
@@ -3660,6 +3663,33 @@ uint64_t audio_service_session_pcm_wake_due(uint32_t parent,uint32_t stream,
        channel.local_receive_closed || channel.timing.turn.anchor_group!=channel.native.origin_group ||
        channel.timing.turn.anchor_tick!=channel.native.wire.instant)return nominal;
     return ws63_service_timing_wake_due(&channel.timing,parent,stream,origin,ordinal,period_us);
+}
+uint64_t audio_service_session_pcm_claim_due(uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now)
+{
+#ifndef WS63_T_PREPARE_LEAD_US
+    (void)parent;(void)stream;(void)origin;(void)ordinal;(void)now;
+    return 0;
+#else
+    if(!channel.role || channel.generation!=parent || !pcm_source_owner_live(stream) ||
+       !channel.transmitting || channel.local_receive_closed)return 0;
+    if(channel.timing.turn.anchor_group!=channel.native.origin_group ||
+       channel.timing.turn.anchor_tick!=channel.native.wire.instant) {
+        if(pcm_update_quiet_live())
+            (void)ws63_service_timing_reanchor_turn(&channel.timing,channel.acb,channel.generation,
+                &channel.native.wire,0u,channel.native.origin_group);
+        if(channel.timing.turn.anchor_group!=channel.native.origin_group ||
+           channel.timing.turn.anchor_tick!=channel.native.wire.instant)return 0;
+    }
+    if(!pcm_update_quiet_live()) {
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+        return ws63_service_update_t_claim_due(&channel,stream,origin,ordinal,now);
+#else
+        return 0;
+#endif
+    }
+    return ws63_service_timing_claim_due(&channel.timing,parent,stream,origin,ordinal,now);
+#endif
 }
 /* Same Host owner, no callback or task boundary between returning from
  * the successful public copy and attaching its ticket to the reservation. */

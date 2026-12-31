@@ -795,6 +795,26 @@ int ws63_service_timing_window_open(const ws63_service_timing *s,uint32_t parent
 {
     return ws63_service_timing_window_open_shifted(s,parent,stream,origin,ordinal,0,0,now);
 }
+uint64_t ws63_service_timing_claim_due_shifted(const ws63_service_timing *s,uint32_t parent,
+    uint32_t stream,uint64_t origin,uint32_t ordinal,int32_t open_shift_us,
+    int32_t close_shift_us,uint64_t now)
+{
+    uint64_t open_after=0,close_through=0;
+    if(!now || !turn_window_for_ordinal(s,parent,stream,origin,ordinal,&open_after,&close_through))
+        return 0;
+    if(!shift_bound_us(open_after,open_shift_us,&open_after) ||
+       !shift_bound_us(close_through,close_shift_us,&close_through) ||
+       open_after>=close_through)return 0;
+    const uint32_t ready_us=AUDIO_WS63_PERIODIC_QUANTUM_US/2u+1u;
+    if(open_after>UINT64_MAX-ready_us)return 0;
+    uint64_t ready=open_after+ready_us;
+    return ready<=close_through && now<ready?ready:0;
+}
+uint64_t ws63_service_timing_claim_due(const ws63_service_timing *s,uint32_t parent,
+    uint32_t stream,uint64_t origin,uint32_t ordinal,uint64_t now)
+{
+    return ws63_service_timing_claim_due_shifted(s,parent,stream,origin,ordinal,0,0,now);
+}
 int ws63_service_timing_tx_urgent(const ws63_service_timing *s,uint32_t parent,uint32_t stream,
     uint64_t now,uint32_t margin_us)
 {

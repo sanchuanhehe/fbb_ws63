@@ -283,11 +283,12 @@ int main(void)
     assert(pcm_play_live(9,12) && !irq && !depth);
 #ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
     handoff_result=AUDIO_OK;handoff_calls=0;
-    native_role=1;
-    assert(!pcm_handoff_try(1,0,1) && !handoff_calls && !source_handoff.pending);
-    native_role=0;
-    assert(pcm_handoff_try(1,0,1)==1 && handoff_calls==1 && source_handoff.pending);
-    assert(pcm_handoff_enter()==1 && !source_handoff.pending);
+    for(uint8_t role_case=0;role_case<2u;++role_case) {
+        native_role=role_case;
+        assert(!pcm_handoff_try(1,0,0) && !source_handoff.pending);
+        assert(pcm_handoff_try(1,0,1)==1 && handoff_calls==(unsigned)role_case+1u && source_handoff.pending);
+        assert(pcm_handoff_enter()==1 && !source_handoff.pending);
+    }
 #endif
     return 0;
 #endif

@@ -94,26 +94,33 @@ static void verify_playout_order(unsigned tail)
         assert(ws63_service_channel_play_due(&clone,clone.generation,generation,0)==AUDIO_OK);
         assert(held_play_count==2 && clone.early_play[0]==1 && clone.rx.stats.used==1);
 
-        /* Future undispatched slot (delta > 0, state == 1) does not block due state == 2 slot,
-         * while undispatched current slot (delta == 0, state == 1) or older slot (delta < 0) still blocks. */
+        /* Post-channel before_public settles undispatched state == 1 RX slots and
+         * completed state == 3 TX credits without weakening audio_core state == 2 guard. */
         c=core;c.callbacks.consume=held_play_callback;c.callbacks.user=&c;
+        c.callbacks.receive=NULL;c.callbacks.sent=NULL;
         unsigned due_idx=AUDIO_RX_SLOTS,free_idx=AUDIO_RX_SLOTS;
         for(unsigned i=0;i<AUDIO_RX_SLOTS;i++) {
             if(c.rx[i].state==2 && c.rx[i].info.sequence==sequence)due_idx=i;
             else if(!c.rx[i].state && free_idx==AUDIO_RX_SLOTS)free_idx=i;
         }
         assert(due_idx<AUDIO_RX_SLOTS && free_idx<AUDIO_RX_SLOTS);
-        c.rx[due_idx].state=1;
-        assert(audio_backend_consume_due(&c,generation)==AUDIO_E_BUSY);
-        c.rx[due_idx].state=2;
         c.rx[free_idx]=c.rx[due_idx];
         c.rx[free_idx].state=1;
-        c.rx[free_idx].info.sequence=(uint16_t)(sequence-1u);
-        c.stats.rx_used++;
-        assert(audio_backend_consume_due(&c,generation)==AUDIO_E_BUSY);
         c.rx[free_idx].info.sequence=(uint16_t)(sequence+6u);
-        assert(audio_backend_consume_due(&c,generation)==AUDIO_OK);
-        assert(held_play_count==3 && !c.rx[due_idx].state && c.rx[free_idx].state==1 && c.stats.rx_used==1);
+        c.rx[free_idx].info.delivery.target_us=now;
+        c.rx[free_idx].info.delivery.deadline_us=now+2000u;
+#ifdef AUDIO_RX_PENDING_MASK
+        c.rx_pending|=(uint16_t)(1u<<free_idx);
+#endif
+        c.stats.rx_used++;
+        c.tx[0]=(audio_tx_slot){.state=3,.generation=generation,.ticket=99u,.result=AUDIO_E_TX_UNCONFIRMED};
+        c.stats.credits=1;
+        clone=channel;clone.media_context=&c;
+        assert(ws63_service_channel_play_due(&clone,clone.generation,generation,0)==AUDIO_E_BUSY);
+        assert(ws63_service_channel_before_public(&clone,clone.generation)==AUDIO_OK);
+        assert(c.rx[free_idx].state==2 && !c.tx[0].state && c.stats.credits==2);
+        assert(ws63_service_channel_play_due(&clone,clone.generation,generation,0)==AUDIO_OK);
+        assert(held_play_count==3 && clone.early_play[0]==1 && !c.rx[due_idx].state && c.stats.rx_used==1);
     }
     now=saved;
 }
@@ -387,7 +394,7 @@ static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
             channel.parent_update_pending=0;
             assert(ws63_native_iob_rx_head_matches(channel.native.handle,active_parent,channel.rx_epoch));
 #if defined(WS63_AUDIO_PCM_PRE_TX_INGRESS) && !defined(WS63_TURN_OLD_AXIS)
-            if(checkpoint==4 && !channel.role) {
+            if(checkpoint==4) {
                 ws63_service_timing saved_timing=channel.timing;
                 channel.timing.source_generation=generation;
                 channel.timing.turn.used=1;

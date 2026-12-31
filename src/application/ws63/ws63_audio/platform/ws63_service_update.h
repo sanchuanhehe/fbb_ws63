@@ -79,6 +79,8 @@ int ws63_service_update_t_turn_live(struct ws63_service_channel *,uint32_t strea
     uint32_t ordinal,uint64_t now);
 int ws63_service_update_t_window_open(struct ws63_service_channel *,uint32_t stream,
     uint64_t origin,uint32_t ordinal,uint64_t now);
+uint64_t ws63_service_update_t_claim_due(struct ws63_service_channel *,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now);
 #endif
 #endif
 audio_result ws63_service_update_submit_periodic(struct ws63_service_channel *,const ws63_service_tx_sdu *);

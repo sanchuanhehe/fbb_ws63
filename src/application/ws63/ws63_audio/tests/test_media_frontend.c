@@ -375,6 +375,9 @@ static void active_phase_return(unsigned side)
     assert(ws63_service_timing_window_open(t,9,21,t->turn.prepare_us,ordinal,open_us+63u)==1);
     assert(ws63_service_timing_window_open(t,9,21,t->turn.prepare_us,ordinal,close_us)==1);
     assert(ws63_service_timing_window_open(t,9,21,t->turn.prepare_us,ordinal,close_us+1u)==0);
+    assert(ws63_service_timing_claim_due(t,9,21,t->turn.prepare_us,ordinal,open_us)==open_us+63u);
+    assert(ws63_service_timing_claim_due(t,9,21,t->turn.prepare_us,ordinal,open_us+62u)==open_us+63u);
+    assert(!ws63_service_timing_claim_due(t,9,21,t->turn.prepare_us,ordinal,open_us+63u));
     assert(!ws63_service_timing_tx_urgent(t,9,21,close_us-3251u,3250u));
     assert(ws63_service_timing_tx_urgent(t,9,21,close_us-3250u,3250u)==1);
     for(uint32_t early=0;early<4u;++early)
@@ -459,6 +462,9 @@ static void t_update_window_and_turn_lifecycle(void)
     assert(!ws63_service_update_t_turn_live(&service,21,last_ord+1u,new_open+100u));
     assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord+1u,new_open+62u)==-1);
     assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord+1u,new_open+63u)==1);
+    assert(ws63_service_update_t_claim_due(&service,21,t->turn.prepare_us,last_ord+1u,new_open-1000u)==new_open+63u);
+    assert(ws63_service_update_t_claim_due(&service,21,t->turn.prepare_us,last_ord+1u,new_open+62u)==new_open+63u);
+    assert(!ws63_service_update_t_claim_due(&service,21,t->turn.prepare_us,last_ord+1u,new_open+63u));
     assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord+1u,new_close)==1);
     assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord+1u,new_close+1u)==0);
     assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord+4u,new_open+30100u)==-1);
