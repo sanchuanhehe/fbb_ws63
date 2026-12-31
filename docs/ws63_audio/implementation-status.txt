@@ -1,3 +1,28 @@
+2026-12-31 D2o DUETURN。源码 24875a8da，冻结 62b516f8d。针对 UPDOPEN 定位的远期暂存
+    RX 对到期播放误封锁与 rx_checkpoint(0)/edge=1 让行互锁（P0-2 单变量），在
+    source_claim_fence、play_owned（仅 PLAY_AUTH/PLAY_PUBLIC，保留 PLAY_REARM
+    原判）与 audio_service_session_play_due 中允许 s->rx 严格晚于 now+2250 µs
+    时消费已到期 sink 并同轮补领 TX，且在 edge=1 同时遇到 sink<=now 与 rx<=now
+    （play<dispatch）时同轮依序完成到期消费、body_held_rx 与 TX 补领。主机消毒器
+    2180/2180、计时 72/72、源相位 5/5、relay_radio 91/91、handoff 18/18 与双
+    SDK 静态审计通过（可写 SRAM 保持 178892 B 零增长，路径差集为空，最大 2992 B）。
+    先 G305/T301、后 G301/T305 各一轮 60 s 零重试，四次整区回读与尾段一致，正常静止
+    清退；两臂 turn_counts 均 rc=0 通过，换向臂三个严格读者全部 rc=0 通过，全网交付后
+    播放过期清零（expire_after: 2→0），四端两段 edge=1 held_due 由 71 骤降至 1。
+    G 端全网 1200/1200 零跳格，G305 与 G301 第二段稳态装载双双由 287/300（95.67%）
+    跃升至 294/300（98.00%，过期 13→6 削减 53.8%），首段升至 259/300 与 256/300；
+    T 留存跳格与更新窗口重叠保持 1/16（T305 0/8、T301 1/8），第二段 8 张成功票仍提前
+    1174～1296 µs 备妥。但 T 端提前备妥帧在通道轮询前经 pcm_source_after_auth 领取激增
+    （第二段 32/55→76/79）触发 SOURCE_HANDOFF 早退跳过同轮 channel_poll（延迟
+    tx_completions 回收 credit，T301 第二段 edge=1 credit 拒收 4→14），叠加
+    channel_poll 内 audio_periodic_poll_timed 推入远期 state=1 槽未即时调用
+    audio_backend_poll_rx 使 edge=1 sink_poll 返回 BUSY，导致 T 第二段回落至
+    235/291 与 263/298，两臂合计正式交付与有效消费 1920/2378（80.74%，跳格 36，
+    补零 469，越 2 ms 线 237）。保留原 FAIL 与 REANCHOR（91.64%）整体基线；下一步
+    合并 UPDOPEN 的 T 97.01% 与 DUETURN 的 G 98.00%，消除 T 通道前早退跳过
+    tx_completions 及 work() 远期 state=1 槽对 edge=1 sink_poll 的阻断。见
+    native-tx-copy.md 与 artifacts/ws63-audio/relay-dueturn-20261231。M0～M5 未完成。
+
 2026-12-31 D2n UPDOPEN。源码 c1b2b9839，冻结 a575f318f。针对 PRELOCK 暴露的两次运行期
     参数更新期 T 端领取饥饿（P0-1 单变量），在校验无故障/取消、无未处理暂存 UPDATE_IND
     且锚点与生效 origin_group/instant 一致时，对未收 IND 阶段及严格位于旧轴的事件组放开

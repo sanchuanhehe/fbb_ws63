@@ -5945,3 +5945,33 @@ T 第二段稳态装载由 PRELOCK 的 `561/603`（93.03%，过期 42）跃升�
 |T|1811264|72546f7ec4b1a8f3f8b226143fefa8cb14d1b59418dd7e8151cf7161204271f1|
 
 两板写区间 `[0x230000,0x3eb000)`，恢复核对至 `0x3ec000`。首臂计划 `relay-dueturn-20261231/install-plan-g305.json` 绑定前序封存 `relay-updopen-g301-20261231`，规范化摘要为 `a69eba31bfcefd89beab851619a0fe7b08409c2cf9d0ca336f2b12cbda93622d`。冻结时尚未实装或采集媒体结果。
+
+### D2o DUETURN 双板换向结果与分角色不对称归因
+
+两臂各一轮零重试（先 `G305/T301`、后 `G301/T305`，换向计划规范化摘要 `fc537288aded07c6b30a68623c4be6efb18fd446427329574b799bd94475a13e`），四次 `1811072/1811264 B` 应用整区回读与保留尾扇区核验一致，双端正常清退静止并恢复运行，全部 `1988` 张原生装载票均已安全退休归还（`UNCONFIRMED`）。两臂两段共四块端点交付后播放过期全部清零（`expire_after = 0`）：换向臂 `G301/T305` 无复位前缀字节，`pair_delivery.py`、`pair_counts.py` 与 `turn_counts.py` **三个离线严格读者全部 `rc=0` 通过**；首臂 `G305` 复位前有 `77 B` 空闲 `SYS INFO` 行（经 `turn_counts.py` 对照 `solo.uart.bin` 逐字节核实），`turn_counts.py` `rc=0` 通过，前两个严格读者按原单次启动偏移规则保持拒绝，两臂正式门禁原 `FAIL` 完整保留。
+
+**第二段稳态与分角色对照**
+
+| 发送端 | UPDOPEN 第二段装载 | DUETURN 第二段生成 / 跳格 | DUETURN 第二段装载（装载率） | DUETURN 第二段 TX 过期（选窗/发布） | 第二段 TURN_EDGE owner（e1/e2） |
+|---|---:|---:|---:|---:|---:|
+| G305 | 287/300（95.67%） | 300 / 0 | **294（98.00%）** | **6（4 / 2）** | 2 / 1 |
+| T301 | 288/299（96.32%） | 291 / 12 | 235（80.76%） | 56（43 / 13） | 0 / 2 |
+| G301 | 287/300（95.67%） | 300 / 0 | **294（98.00%）** | **6（1 / 5）** | 2 / 1 |
+| T305 | 296/303（97.69%） | 298 / 6 | 263（88.26%） | 35（26 / 9） | 0 / 0 |
+| **G 合计** | 574/600（95.67%） | **600 / 0** | **588（98.00%）** | **12（5 / 7）** | 4 / 2 |
+| **T 合计** | **584/602（97.01%）** | 589 / 18 | 498（84.55%） | 91（69 / 22） | 0 / 2 |
+
+1. **G 端收益、播放过期清零与 `held_due` 互锁解除均被实证。** 两块 G 板全程四段共 `1200/1200` 帧 **零跳格**；G 首段装载由 `489/596`（`82.05%`）升至 **`515/600`（`85.83%`）**，G 第二段稳态装载双双由 `287/300`（`95.67%`，过期 `13`）跃升至 **`294/300`（`98.00%`，过期削减 `53.8%` 至 `6` 帧，距 `98.5%` 仅差 `2` 帧）**。四端两段 `edge=1 held_due` 由 UPDOPEN 的 `71`（`25+46`）骤降至 **`1`（`0+1`）**，证明 `rx_checkpoint(0)` 与 `edge=1` 的到期持有帧让行互锁已被打破；全网正式有效交付的 `1920` 帧 **100% 按时有效消费（`expire_after` 由 `2` 归零）**。T 第二段保留的 8 张成功票仍全部提前 `1174～1296 µs` 完成准备并在开窗后 `+1888～+3931 µs` 发布（最小发布余量 `1428 µs`），16 条留存 `SOURCE_SKIP_ID` 与两次更新窗口重叠保持 `1/16`（`T305` `0/8`、`T301` `1/8`）。
+2. **T 端回退与 `edge=1 early_play` 受抑的两处精确根因。** 全网两臂合计生成 `2378`、跳格 `36`（记录网格 `2414`）、装载 `1988`、TX 过期 `390`、正式回调与有效消费均为 `1920`（`80.74%`，`2 ms` 线内 `1683/2414`，补零 `469`），整体低于 REANCHOR（`2202/2403 = 91.64%`），不升级整体基线。对比 `UPDOPEN` 与 `DUETURN` 计数器可精确锁定分角色不对称机理：
+   - **T 端通道前 `SOURCE_HANDOFF` 早退饥饿**：T 提前 `1500 µs` 备妥后，放开 `AUTH_PLAY` 使 `T301/T305` 第二段 `CYCLE_AUTH_CLAIM taken` 由 `32/55` 增至 `76/79`（`TURN_EDGE edge=1 priority` 由 `10/3` 飙升至 `66/44`）；但 `audio_control.c:3032` 在 `pcm_source_after_auth` 成功后触发 `pcm_handoff_try` **直接 `return` 早退**，跳过了同轮 `audio_service_session_channel_poll()`（含 `tx_completions` 回收原生 credit、原生 RX 取队与更新推进，`T305 SOURCE_HANDOFF yields` 达 `186`），导致 T `edge=1 credit` 拒收由 `4` 翻倍至 `14` 且后续帧排队过期由 `118` 升至 `293`。
+   - **`work()` 未即时派发远期 `state=1` 接收槽阻断 `edge=1 early_play`**：`ws63_service_channel.c:2331` 在 `channel_poll` 内执行 `audio_periodic_poll_timed(&s->rx)` 将新到 `+60 ms` 远期帧推入 `audio_context`（`c->rx[i].state = 1`），却未像 `body_task_service` 那样紧接调用 `audio_backend_poll_rx` 将其转为 `state = 2`；随后 `edge=1` 的 `sink_poll(c, due_generation)`（`audio_core.c:1319`）因扫描到任一 `s->state != 2` 直接返回 `AUDIO_E_BUSY`，使已就绪的 `next_sequence`（`state = 2`）仍无法在 `edge=1` 提前消费（`G305/G301` 第二段 `early_play` 仍为 `0`、`turn_due` 为 `123/175`）。
+3. **下一步单变量收敛方向。** 将 `UPDOPEN` 已证实的 **T 第二段 `97.01%`（`584/602`）** 与 `DUETURN` 已证实的 **G 第二段 `98.00%`（`588/600`）** 合流：一方面禁止 T 在 `pcm_source_after_auth` 后跳过 `channel_poll` 的 `tx_completions`/RX 取队早退（或对 T 仅在 `edge=1` 通道轮询后执行补领），另一方面在 `channel_poll` 周期推入后即时派发或仅要求 `sink_poll` 目标槽及更早序号满足 `state == 2`，即可在不触碰协议与安全边界的前提下同时释放 G/T 双端 `edge=1` 容量冲击 `≥98.5%` 稳态装载与 `≥95%` 阶段交付门禁。
+
+|目录（均在 `artifacts/ws63-audio/`）|SHA256SUMS 的 SHA-256|
+|---|---|
+|relay-dueturn-sdk-20261231|59d700fb19e7672e7272bae27d8b1e1f92cf84a3af9f5d44d38d16a20811f6d8|
+|relay-dueturn-g305-20261231|583379ca11527a42dec9f8ce273c1ab442c7061936d512f2be31c56a4df5ce25|
+|control-relay-dueturn-g305-20261231-r1|1340d2c0ae905d94a2139d5cce2346b165e01a91e7a8b74fe80d8b3e2037e63b|
+|relay-dueturn-g301-20261231|63189abea0e9fcf69c0a1b4816721f64fc3e510d9b3dd95bba626b0c232ed86a|
+|control-relay-dueturn-g301-20261231-r1|857da663eee8e4c9c6edc2f36b41f0eb16fc665e4704654f1e121ee137f5e3ac|
+|relay-dueturn-20261231|8db119819db47f4ebfead8977e45ab0899239848f1be645f43dfc75d5861060e|
