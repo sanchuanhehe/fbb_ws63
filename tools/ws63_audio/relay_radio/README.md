@@ -242,3 +242,10 @@ G 首次 START 内可能非零。每项已计入 TURN_GAP，连同未绑票的�
 用 `python3 -IB -m unittest discover -s tools/ws63_audio/relay_radio` 及
 `python3 -B -m unittest discover -s tools/ws63_audio -p test_source_slack.py` 复查。
 这些命令只读归档，不会复位或烧录。
+
+### UPDOPEN 的更新等待期旧轴开窗放行
+
+`c1b2b9839b1c308bb4c6457fddb97ef33a6b8341` 与 `control-relay-updopen-g{305,301}-20261231-r1`
+保持 PRELOCK 的 T 提前 1500 us 准备、单条 `SOURCE_PREP_GRID` 与 `boards[序号].preparation` 复核，
+同时绑定更新期旧轴开窗修复后的 `audio_service_session.c`、`ws63_service_timing.{c,h}` 及
+`ws63_service_update.{c,h}` 摘要。离线回归与上述两条 `unittest` 相同。

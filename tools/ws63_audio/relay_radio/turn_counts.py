@@ -290,7 +290,7 @@ def supplement(name,seal,g,pin_g,pin_t,board_seal,*,source='928d2c879a2477ad0777
              verify['actual']==verify['expected'] and verify['boot_sha']==sha256(board('board/new/'+s+'/solo.uart.bin')).hexdigest(),
              'unbound installed image or solo UART')
         info[s]=local(logs[s],b,m)
-        if family=='prelock':
+        if family in ('prelock','updopen'):
             info[s]['preparation']=preparation(logs[s],b)
         ingress_report=ingress.audit(logs[s],b,m)
         if family!='turn':

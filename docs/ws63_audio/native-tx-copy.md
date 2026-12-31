@@ -5886,3 +5886,18 @@ PY
 |relay-prelock-g301-20261230|3e4cfd9f1bdad36c9f5d4b6dc2a3586997ae384a01f0b2360691d3b91f8a96ea|
 |control-relay-prelock-g301-20261230-r1|64e422dfc56701f826cc9830b5270c52e47a3a92c6a430fc87c7e4f76d24a3fa|
 |relay-prelock-20261230|dc0e60eb6f05e1b356d58f772abc0df82d2203b20e624c3cedeff2b4e49bae97|
+
+### D2n UPDOPEN 更新期旧轴开窗放行，主机与实装边界
+
+固件输入 `c1b2b9839b1c308bb4c6457fddb97ef33a6b8341`，直接对照 PRELOCK `9114433f2`（保留其历史报告、复位前缀拒绝与两轮 FAIL），整体参考仍含 REANCHOR `4c3089f83` 与 ROLELOCK `1cea7ea57`。本轮仅针对首段两次 `IOB_MEDIA_UPDATE` 期间的 T 端开窗与边缘领取饥饿（P0-1 单变量），不改动 `62 µs` 开窗护栏、`2250 µs` 接收播放围栏、`G` 正向 `after_us+250` 锁相、`T` `after_us−1500` 提前准备原点、协议参数、缓存深度或重传配置。
+
+**唯一变量**　PRELOCK 在 `!pcm_update_quiet_live()` 期间对 T 的 `pcm_window_open` 一律返回 `-1` 且 `pcm_turn` 返回 `0`，导致两次更新约 450 ms 内普通 Host 领取与边缘预约同时关闭（T 首段跳格由 5 升至 37，14/16 留存跳格与更新窗口重叠）。UPDOPEN 在验证无故障/取消/越界、无未处理的暂存 `UPDATE_IND`、且时序锚点与当前生效 `origin_group/instant` 一致的前提下：对尚未收到 `UPDATE_IND`（如延迟 `PARAMETERS_REQ` 或第二次更新 T 已发 `UPDATE_REQ` 等待 `G-IND`）以及已校验 `last_old_group` 之前的旧轴事件组（`target + 1 < new_origin`），同时放开 T 的 `pcm_window_open`（含 `62 µs` 护栏）与未进入新配置的 `pcm_turn`；在切分边界（`last_old_group` 及 `new_origin`）保守禁止 `pcm_turn` 跨界预约，普通 `pcm_window_open` 对 `last_old_group` 收缩负相位 `close_through`，对 `new_origin..new_origin+2` 仅在 `new_tx_ready` 与调度租约成立后按真实相位偏移平移 `(open_after, close_through]` 并保持 `62 µs` 护栏；更新提交后按既有 `reanchor_turn`（及稳态惰性补齐）切换至新时间轴。
+
+**冻结的通过条件与构建封存**　顺序 `G305/T301`、`G301/T305` 各一臂零重试、60 s 全窗口，保持全部安全、物理层、资源与离线严格验收口径不变。主机复现：`host-relay-updopen-asan-20261231` 首轮 2179/2180 拦截并修正首次更新重锚后 `first_pdu < anchor_group` 的第二次更新序号下界（改为 `target >= anchor_group`），次轮 `host-relay-updopen-asan-20261231-r2` 2180/2180 通过；Python 计时 72/72、源相位 5/5、relay_radio 90/90、handoff 18/18 通过。双 SDK 构建清单 `relay-updopen-sdk-20261231/SHA256SUMS` 摘要为 `396f69926f1d7ae91c40369b9b915c91b39061bc0feebb3ffd2eca1ec0b7b30e`；两版 `sram_input_bytes` 均为 `185876 B`、`writable_sram_input_bytes` 均为 `178892 B`（零增长），选定路径最大静态栈入口和仍为 `2992 B`（路径差集为空）。
+
+|节点|签名应用字节|签名应用 SHA-256|
+|---|---:|---|
+|G|1810560|31404ede797fe7a32452b26b7bf67cfa01a2917b885fc90da68387099d9894c2|
+|T|1810752|ce39bf554f079299b8d859adf24d14a571341386b25a94bc9b3b0083753a2cfc|
+
+两板写区间 `[0x230000,0x3eb000)`，恢复核对至 `0x3ec000`。首臂计划 `relay-updopen-20261231/install-plan-g305.json` 绑定前序封存 `relay-prelock-g301-20261230`，规范化摘要为 `1af612555ec08f3d97fa8754ba9e3b4f25e916873cab1a165edb0977297f7b6d`。冻结时尚未实装或采集媒体结果。

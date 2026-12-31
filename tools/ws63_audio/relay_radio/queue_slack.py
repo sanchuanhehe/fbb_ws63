@@ -206,6 +206,16 @@ PRELOCK = {**ROLELOCK,
 }
 
 
+UPDOPEN_COMMIT = 'c1b2b9839b1c308bb4c6457fddb97ef33a6b8341'
+UPDOPEN = {**PRELOCK,
+    'app/audio_service_session.c': '179507dd0f70164d18658907f7d792ec4d6c95a7b1f9098c4db91b0b84f4b949',
+    'platform/ws63_service_timing.c': '0a73e33edc3936fff5a8a9a2fd20fc4b3d51c229b7e096272e0657643dd9b807',
+    'platform/ws63_service_timing.h': '4709b3c22c1b7b6620f0e3ccd022890c7d3a116ee4dc56f93afce268c2501e16',
+    'platform/ws63_service_update.c': 'b0a23e9e3df9662c1ad91a8687636066b2303ae033c9bd5a785a0be4dfabc55b',
+    'platform/ws63_service_update.h': '08f80b752b2563805389ab3422b2eda4e6e0246ca887962eef2b9a5cd7186cad',
+}
+
+
 def strict_arms():
     return {'advance':(ADVANCE_COMMIT,'20261229','advance',ADVANCE),
             'authplay':(AUTHPLAY_COMMIT,'20261229','authplay',AUTHPLAY),
@@ -218,7 +228,8 @@ def strict_arms():
             'quietlock':(QUIETLOCK_COMMIT,'20261230','tailplay',QUIETLOCK),
             'phaselock':(PHASELOCK_COMMIT,'20261230','tailplay',PHASELOCK),
             'rolelock':(ROLELOCK_COMMIT,'20261230','tailplay',ROLELOCK),
-            'prelock':(PRELOCK_COMMIT,'20261230','tailplay',PRELOCK)}
+            'prelock':(PRELOCK_COMMIT,'20261230','tailplay',PRELOCK),
+            'updopen':(UPDOPEN_COMMIT,'20261231','tailplay',UPDOPEN)}
 
 
 SPLIT_PINS = {'balance':BALANCE,**{name:v[3] for name,v in strict_arms().items()}}
@@ -234,7 +245,7 @@ def arm_for_commit(commit):
         return None
     name = found[0]
     _,day,layout,pins = arms[name]
-    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay','phaselock':'tailplay','rolelock':'tailplay','prelock':'tailplay'}.get(name,'authplay')
+    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay','phaselock':'tailplay','rolelock':'tailplay','prelock':'tailplay','updopen':'tailplay'}.get(name,'authplay')
     required = {'advance':ADVANCE,'authplay':AUTHPLAY,'tailplay':TAILPLAY}[expected]
     if name == 'fastpoll':
         required = FASTPOLL
@@ -254,6 +265,8 @@ def arm_for_commit(commit):
         required = ROLELOCK
     if name == 'prelock':
         required = PRELOCK
+    if name == 'updopen':
+        required = UPDOPEN
     check(len(found) == 1 and name not in ('turn','duplex','balance')
           and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name)
           and re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9]{8}',day)
@@ -342,10 +355,12 @@ def distribution(valid, lo, hi, bins, witness):
 def verify_grid(data, build, timing):
     """Bind the timing proof to the reviewed producer and its native role."""
     count = data.count(b'] SOURCE_PREP_GRID ')
-    if build.get('repository',{}).get('base_commit') != PRELOCK_COMMIT:
+    base = build.get('repository',{}).get('base_commit')
+    reviewed = {PRELOCK_COMMIT:'prelock',UPDOPEN_COMMIT:'updopen'}
+    if base not in reviewed:
         check(not count, 'unexpected T scratch grid')
         return
-    check(split_family(build) == 'prelock', 'unreviewed scratch producer')
+    check(split_family(build) == reviewed[base], 'unreviewed scratch producer')
     role = timing['body_policy']['scope_record']['role']
     checks = timing['checks']
     check(role in (0,1) and count == role and checks['actual_initial_origin'] and
