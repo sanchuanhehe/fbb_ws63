@@ -232,6 +232,20 @@ MERGETURN = {**DUETURN,
 }
 
 
+OPENWAKE_COMMIT = '6a2184fffbf7ce06fe6a2fccdbad40a538a456ae'
+OPENWAKE = {**DUETURN,
+    'app/audio_pcm_endpoint.c': 'c81bd489e1a586466d2a9c3d44bfcc89675d2b3fa0b8a9c8a05a36de6076fbd4',
+    'app/audio_service_session.c': '05a84132238e735d76d62a2f945d2a139392a6ffc9f507f4301b8b4418337127',
+    'app/audio_service_session.h': '13ecb69d75ba84df7dfdd972732e1c39fe7dead0669e72c72b01c00384690b5d',
+    'platform/ws63_service_channel.c': '33806e3e72a80ae4e3bc0a775bec558f38508944d10eec59395be60a826ed683',
+    'platform/ws63_service_channel.h': '42f7fefa9baed0e7ced27a27e2b9d54f6f0b808a69c7167d3a92eace7eeaf11b',
+    'platform/ws63_service_timing.c': '5aec577483edf8f539e560ccdf6d598bd094aa01d98463f846fd23ddbae222a0',
+    'platform/ws63_service_timing.h': 'e276fe81e93455a07c6a0597cacc67023a279ba6f2f978377d70d350f0eb450f',
+    'platform/ws63_service_update.c': 'd2db8c6f4ace52178601c12fe8789b284a822b4b94954fa1b083787e63f55f63',
+    'platform/ws63_service_update.h': '578aa75efe53c6b183f0065d547faedfaf719f2f79288a19d936561b8c77aa16',
+}
+
+
 def strict_arms():
     return {'advance':(ADVANCE_COMMIT,'20261229','advance',ADVANCE),
             'authplay':(AUTHPLAY_COMMIT,'20261229','authplay',AUTHPLAY),
@@ -247,7 +261,8 @@ def strict_arms():
             'prelock':(PRELOCK_COMMIT,'20261230','tailplay',PRELOCK),
             'updopen':(UPDOPEN_COMMIT,'20261231','tailplay',UPDOPEN),
             'dueturn':(DUETURN_COMMIT,'20261231','tailplay',DUETURN),
-            'mergeturn':(MERGETURN_COMMIT,'20261231','tailplay',MERGETURN)}
+            'mergeturn':(MERGETURN_COMMIT,'20261231','tailplay',MERGETURN),
+            'openwake':(OPENWAKE_COMMIT,'20261231','tailplay',OPENWAKE)}
 
 
 SPLIT_PINS = {'balance':BALANCE,**{name:v[3] for name,v in strict_arms().items()}}
@@ -263,7 +278,7 @@ def arm_for_commit(commit):
         return None
     name = found[0]
     _,day,layout,pins = arms[name]
-    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay','phaselock':'tailplay','rolelock':'tailplay','prelock':'tailplay','updopen':'tailplay','dueturn':'tailplay','mergeturn':'tailplay'}.get(name,'authplay')
+    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay','phaselock':'tailplay','rolelock':'tailplay','prelock':'tailplay','updopen':'tailplay','dueturn':'tailplay','mergeturn':'tailplay','openwake':'tailplay'}.get(name,'authplay')
     required = {'advance':ADVANCE,'authplay':AUTHPLAY,'tailplay':TAILPLAY}[expected]
     if name == 'fastpoll':
         required = FASTPOLL
@@ -289,6 +304,8 @@ def arm_for_commit(commit):
         required = DUETURN
     if name == 'mergeturn':
         required = MERGETURN
+    if name == 'openwake':
+        required = OPENWAKE
     check(len(found) == 1 and name not in ('turn','duplex','balance')
           and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name)
           and re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9]{8}',day)
@@ -378,7 +395,7 @@ def verify_grid(data, build, timing):
     """Bind the timing proof to the reviewed producer and its native role."""
     count = data.count(b'] SOURCE_PREP_GRID ')
     base = build.get('repository',{}).get('base_commit')
-    reviewed = {PRELOCK_COMMIT:'prelock',UPDOPEN_COMMIT:'updopen',DUETURN_COMMIT:'dueturn',MERGETURN_COMMIT:'mergeturn'}
+    reviewed = {PRELOCK_COMMIT:'prelock',UPDOPEN_COMMIT:'updopen',DUETURN_COMMIT:'dueturn',MERGETURN_COMMIT:'mergeturn',OPENWAKE_COMMIT:'openwake'}
     if base not in reviewed:
         check(not count, 'unexpected T scratch grid')
         return

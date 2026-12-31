@@ -263,3 +263,13 @@ G 首次 START 内可能非零。每项已计入 TURN_GAP，连同未绑票的�
 保持上述准备、更新期开窗、单条 `SOURCE_PREP_GRID` 与 `boards[序号].preparation` 复核，同时绑定
 禁止 T 通道前早退、保留非边缘未开窗令牌及解除远期未派发接收槽对当期播放阻断后的 `audio_control.c`、
 `audio_pcm_endpoint.c` 与 `audio_core.c` 摘要。离线回归与上述两条 `unittest` 相同。
+
+### OPENWAKE 的待领帧开窗唤醒与通道后接收信用即时结算
+
+`6a2184fffbf7ce06fe6a2fccdbad40a538a456ae` 与 `control-relay-openwake-g{305,301}-20261231-r1`
+回退 `audio_core.c` 远期槽放行与 `audio_control.c` T 端早退禁令，保持单条 `SOURCE_PREP_GRID` 及
+`boards[序号].preparation` 复核，同时绑定 T 端待领帧 `open_after + 63 us` 开窗闹钟唤醒、通道后
+`edge=1` 前未派发 `state=1` 接收槽与 `state=3` 发送完成信用即时结算、收敛 `AFTER_AUTH` 至无暂存 RX
+以及更新期禁止 `SOURCE_HANDOFF` 后的 `audio_pcm_endpoint.c`、`audio_service_session.{c,h}`、
+`ws63_service_channel.{c,h}`、`ws63_service_timing.{c,h}` 与 `ws63_service_update.{c,h}` 摘要。
+离线回归与上述两条 `unittest` 相同。

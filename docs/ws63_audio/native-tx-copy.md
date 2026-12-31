@@ -6020,3 +6020,18 @@ T 第二段稳态装载由 PRELOCK 的 `561/603`（93.03%，过期 42）跃升�
 |relay-mergeturn-g301-20261231|3e2db1e612a0aba61b8fd81e397fb4579ec1088931c02221686e62248be784c4|
 |control-relay-mergeturn-g301-20261231-r1|f10a71745d8bccc922c4c4a4ac864e086225a80f57e912c03acf56a5e5f5fcc0|
 |relay-mergeturn-20261231|836694f58664083911af0b25fc6f1ce6d04e30755e2066e9fbd87ba5a008b074|
+
+### D2q OPENWAKE 待领帧开窗唤醒与通道后接收信用即时结算，主机与实装边界
+
+固件输入 `6a2184fffbf7ce06fe6a2fccdbad40a538a456ae`，直接对照 MERGETURN `d99f2dc08`、DUETURN `24875a8da` 与 UPDOPEN `c1b2b9839`（保留各轮历史报告、复位前缀拒绝与原 FAIL），整体参考仍含 REANCHOR `4c3089f83`、ROLELOCK `1cea7ea57` 与 PRELOCK `9114433f2`。本轮完整撤回 MERGETURN 两处被实板证伪改动（恢复 `audio_core.c:1319` 全槽 `s->state != 2` 门禁与 `check_expiry_source` 原始摘要，恢复 `pcm_handoff_try` T 端正常有界让行），在保持 `62 µs` 开窗护栏、`2250 µs` 接收播放围栏、`G` `after_us+250` 锁相、`T` `after_us−1500` 提前准备原点、更新期旧轴开窗规则、协议参数、缓存深度与无重传配置不变的前提下，针对跨轮微观时序解剖确认的两项阻塞点落地收敛修复。
+
+**单轮变量**　（1）**T 端已准备待领帧开窗闹钟唤醒**：当 `source_owner` 已完成 `endpoint.next` 提前准备且因处于 `open_after + 62 µs` 之前尚未合法领取时，`arm_stream_deadline` 通过 `audio_service_session_pcm_claim_due`（含稳态与 `ws63_service_update_t_claim_due` 更新期偏移轴）将 `open_after + 63 µs` 纳入 `host_due` 并将已准备帧的 `absolute_source` 推进至下一周期，消除 T 端在 `rx_r1`（约 `open_after − 380 µs`）与 `sink`（约 `open_after − 1600 µs`）提前清毕后直至 `open_after + 8400 µs` 的唤醒盲区；（2）**通道后 `edge=1` 前未派发接收槽与发送完成信用即时结算**：在 `audio_service_session_rx_checkpoint(parent, 0)` 紧接 `WS63_STAGE_CHANNEL` 之后、`edge=1` 之前新增 `ws63_service_channel_before_public`，于不修改 `audio_core.c` 的前提下即时派发通道轮询刚推入的 `state=1` 接收槽回调并回收 `state=3` 已完成发送槽的公开 credit，既不推迟 `receive` 回调 `2 ms` 期限，又同时在 G/T 双端解除 `edge=1` 的 `state=1` 播放忙拒与 `TURN_CREDIT` 阻塞；（3）**通道前早退收敛与对称紧急门禁**：将通道前 `AFTER_AUTH`（`PLAY_AUTH`）恢复为仅在无暂存 RX（`!channel.rx.stats.used`）且更新静默时尝试，保留 `edge=1`（`PLAY_PUBLIC`）的远期暂存 RX 与 `play_ready==2u` 双到期解耦（`edge=1` 位于通道轮询之后，不会触发 `SOURCE_HANDOFF` 跳过通道），在 `audio_pcm_endpoint_handoff_ready` 中于更新期（`!pcm_idle_eligible`）禁止 `SOURCE_HANDOFF` 早退，并将 `ws63_service_channel_poll_rx_pre_tx` 的发送紧急跳检对称扩展至双角色。
+
+**冻结的通过条件与构建封存**　顺序 `G305/T301`、`G301/T305` 各一臂零重试、60 s 全窗口，保持全部安全、物理层、资源与离线严格验收口径不变。主机复现：`host-relay-openwake-asan-20261231` 2180/2180 通过；Python 计时 72/72、post-flush 4/4、relay-budget 31/31、idle-timeout 12/12、relay_radio 93/93、handoff 18/18 通过。双 SDK 构建清单 `relay-openwake-sdk-20261231/SHA256SUMS` 摘要为 `fb8c1ad44ca23b5977a29d1539a40c0d739a7924bcbd81ac9cdfc3acf713a82d`；两版 `sram_input_bytes` 均为 `185876 B`、`writable_sram_input_bytes` 均为 `178892 B`（零增长），最大选定路径栈保留仍为 `2992 B`（`post_flush` 路径净减 `16 B`）。
+
+|节点|签名应用字节|签名应用 SHA-256|
+|---|---:|---|
+|G|1812288|3c05bca46e713beac502ab64f284cbd3c83fea47a3bca7a98fcf792f80ca3bc1|
+|T|1812480|720c2199b448dd4532ff85e61282f3737a9ca848c8efb0d0ca64cbd2edc87e3a|
+
+两板写区间 `[0x230000,0x3eb000)`，恢复核对至 `0x3ec000`。首臂计划 `relay-openwake-20261231/install-plan-g305.json` 绑定前序封存 `relay-mergeturn-g301-20261231`，规范化摘要为 `33594b6610c59679c265636c17dcf0637febe9beaf4287f9ef86f0d252f8052a`。冻结时尚未实装或采集媒体结果。
