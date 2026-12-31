@@ -292,13 +292,13 @@ static void relay_host(void *unused)
         }
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
-        if(play_case>=51) {
+        if(play_case>=51 && play_case<=64) {
             assert(!test_turn && !source_attempt.pending);
             if(play_case==58)source_owner.prepared_done=clock_us+1; /* stale observation */
             if(play_case==61)clock_us+=endpoint.format.interval_us; /* stale ordinal */
             core.have_playout=1;core.next_playout=clock_us+(play_case==59);
-            order_receive_result=play_case==60?AUDIO_OK:AUDIO_E_BUSY;
-            order_receive_due=clock_us+(play_case==60?1u:10000u);
+            order_receive_result=(play_case==60 || play_case==64)?AUDIO_OK:AUDIO_E_BUSY;
+            order_receive_due=clock_us+(play_case==60?1u:play_case==64?8000u:10000u);
         }
 #endif
         if(test_turn) {
@@ -307,10 +307,25 @@ static void relay_host(void *unused)
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
             if(test_play) {
                 core.have_playout=1;core.next_playout=clock_us;
-                order_receive_result=AUDIO_E_BUSY;order_receive_due=clock_us+10000; /* next sink */
+                if(play_case==65) {
+                    order_receive_result=AUDIO_OK;order_receive_due=clock_us;
+                    test_turn=0;
+                    assert(audio_pcm_endpoint_claim_after_auth(endpoint.parent_generation,&claim_host_due,&pass)==0);
+                    assert(!pass.tried && !play_calls && !live_calls && order_receive_result==AUDIO_OK);
+                    test_turn=1;
+                } else {
+                    order_receive_result=AUDIO_E_BUSY;order_receive_due=clock_us+10000; /* next sink */
+                }
             }
 #endif
             took=audio_pcm_endpoint_claim_turn(endpoint.parent_generation,&claim_host_due,test_turn,&trace,&pass);
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+            if(play_case==65) {
+                assert(took && pass.tried && play_calls==1u && live_calls==3u &&
+                    order_receive_result==AUDIO_E_BUSY && !trace.held_due && !trace.sink_due);
+                order_receive_due=clock_us+10000u;
+            }
+#endif
             if(bound_turn)assert(trace.reason[TURN_BOUND]==1);
             assert(bound_turn==(took?test_turn:0));
         } else
@@ -321,7 +336,7 @@ static void relay_host(void *unused)
         took=audio_pcm_endpoint_claim_prepared(endpoint.parent_generation,&claim_host_due);
 #endif
 #if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
-        if(play_case>=51) {
+        if(play_case>=51 && play_case<=64) {
             if(play_case==62) {
                 assert(!took && !collect_requests && !core.stats.credits);
                 core.stats.credits=2; /* end of read-window fixture */

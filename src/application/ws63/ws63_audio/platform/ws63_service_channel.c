@@ -2641,21 +2641,32 @@ static audio_result play_owned(ws63_service_channel *s,uint32_t parent,uint32_t 
     if(!s->bound || !s->ready || s->working || !s->receiving || !s->media_context ||
        !s->media_enabled || !s->owner || !s->owner->active || s->owner->queued || s->owner->inflight ||
        s->fault || s->radio_lost || s->closing || s->local_receive_closed || s->parent_update_pending ||
-       !s->rx_epoch_active || s->rx_totals.epochs>=2 || s->rx_resyncs || s->rx.stats.used ||
+       !s->rx_epoch_active || s->rx_totals.epochs>=2 || s->rx_resyncs ||
        s->native.state!=WS63_CHANNEL_LINK_READY || s->native.stop_requested || s->native.native_retired ||
        !ws63_native_llcp_parent_alive(s->acb,parent))return AUDIO_E_BUSY;
     const uint32_t epoch=s->rx_epoch;
     const uint16_t handle=s->native.handle;
     uint64_t head=UINT64_MAX;
     if(site==PLAY_REARM) {
-        if(!s->transmitting || !s->tx_open || !s->native.owned || s->native.fault ||
+        if(s->rx.stats.used || !s->transmitting || !s->tx_open || !s->native.owned || s->native.fault ||
            s->native.needs_parent_close || s->owner->streaming!=3 || s->owner->associated!=3 ||
            !ws63_native_iob_rx_head_counter(handle,parent,epoch,&head,NULL) || head==UINT64_MAX)
             return AUDIO_E_BUSY;
-        uint64_t due;
-        if(audio_backend_next_playout(s->media_context,stream,&due)!=AUDIO_OK ||
-           !due || uapi_tcxo_get_us()<due)return AUDIO_E_BUSY;
     } else if(ws63_native_iob_rx_head_matches(handle,parent,epoch))return AUDIO_E_BUSY;
+    if(site==PLAY_REARM || s->rx.stats.used) {
+        uint64_t due=0,at;
+        const uint32_t lead=AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US;
+        if(audio_backend_next_playout(s->media_context,stream,&due)!=AUDIO_OK ||
+           !due || (at=uapi_tcxo_get_us())<due)return AUDIO_E_BUSY;
+        if(site!=PLAY_REARM) {
+            if(!at || at>UINT64_MAX-lead ||
+               audio_periodic_next_delivery(&s->rx,&head)!=AUDIO_OK || !head)return AUDIO_E_BUSY;
+            if(head<=at+lead &&
+               !(site==PLAY_PUBLIC && head<=at &&
+                 audio_ws63_latest_start(due,AUDIO_WS63_PERIODIC_CONSUME_US)<audio_ws63_dispatch_start(head)))
+                return AUDIO_E_BUSY;
+        }
+    }
 #ifdef WS63_AUDIO_PCM_SECURE
     audio_result live=ws63_native_iob_secure(s->native.handle,parent);
     if(live!=AUDIO_OK)return live;

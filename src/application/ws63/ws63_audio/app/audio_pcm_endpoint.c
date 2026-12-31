@@ -3350,6 +3350,8 @@ static int source_claim_live(uint32_t parent,uint32_t generation,uint32_t lease,
 static uint64_t source_claim_fence(uint32_t generation,uint32_t index,uint64_t *now,uint64_t *host_deadline,
     ws63_turn_edge *trace,unsigned *play_ready)
 {
+    unsigned allow_held=play_ready?*play_ready:0;
+    if(play_ready)*play_ready=0;
     uint64_t rx=0,sink=0;
     audio_result r=audio_ws63_host_next_receive(generation,&rx);
     audio_result p=audio_backend_next_playout(endpoint.context,generation,&sink);
@@ -3360,13 +3362,24 @@ static uint64_t source_claim_fence(uint32_t generation,uint32_t index,uint64_t *
     const uint32_t lead=AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US;
     if(!at || at>UINT64_MAX-lead){ws63_turn_note(trace,TURN_OWNER);return 0;}
     if(r==AUDIO_OK && rx<=at+lead){
+#if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP) && \
+    defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE) && defined(WS63_AUDIO_PCM_SOURCE_TIMER)
+        if(allow_held && rx<=at && p==AUDIO_OK && sink<=at &&
+           audio_ws63_latest_start(sink,AUDIO_WS63_PERIODIC_CONSUME_US)<audio_ws63_dispatch_start(rx)) {
+            *now=at;
+            *play_ready=2u;
+            return 0;
+        }
+#else
+        (void)allow_held;
+#endif
         if(trace && rx<=at)ws63_turn_count(trace,&trace->held_due);
         ws63_turn_note(trace,TURN_HELD);return 0;
     }
     if(p==AUDIO_OK && sink<=at+lead){
-        if(play_ready && sink<=at && r==AUDIO_E_BUSY) {
+        if(play_ready && sink<=at) {
             *now=at;
-            *play_ready=1;
+            *play_ready=1u;
             return 0;
         }
         if(trace && sink<=at)ws63_turn_count(trace,&trace->sink_due);
@@ -3408,7 +3421,10 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
     unsigned play_ready=0;
     /* Only the authenticated checkpoint and pre-PUBLIC can share this
      * one opportunity. A refused attempt still spends this poll's token. */
-    if((edge==1 || probe) && pass && pass->live && !pass->tried)attempt=&play_ready;
+    if((edge==1 || probe) && pass && pass->live && !pass->tried) {
+        play_ready=edge==1 && !probe;
+        attempt=&play_ready;
+    }
 #else
     (void)pass;
 #endif
@@ -3434,6 +3450,17 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
         if(probe && audio_get_state(endpoint.context)!=AUDIO_STREAMING)return 0;
         if(!source_claim_live(parent,generation,lease,&dirty))
             return ws63_turn_note(trace,dirty&8u?TURN_DIRTY_CONTROL:dirty&16u?TURN_DIRTY_RX:TURN_OWNER);
+#if defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE) && defined(WS63_AUDIO_PCM_SOURCE_TIMER)
+        if(play_ready==2u) {
+            endpoint.busy=1;
+            r=audio_service_session_body_held_rx(generation);
+            endpoint.busy=0;
+            if(r!=AUDIO_OK){ws63_turn_note(trace,TURN_OWNER);return r;}
+            if(!pass->live(parent,pass->connection))return ws63_turn_note(trace,TURN_CONTROL);
+            if(!source_claim_live(parent,generation,lease,&dirty))
+                return ws63_turn_note(trace,dirty&8u?TURN_DIRTY_CONTROL:dirty&16u?TURN_DIRTY_RX:TURN_OWNER);
+        }
+#endif
         fence=source_claim_fence(generation,index,&now,&host_deadline,trace,NULL);
     }
 #endif

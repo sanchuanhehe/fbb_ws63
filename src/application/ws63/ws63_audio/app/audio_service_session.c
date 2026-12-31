@@ -2937,12 +2937,22 @@ __attribute__((noinline)) audio_result audio_service_session_body_task_service(u
 #ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
 #ifdef WS63_AUDIO_PCM_TX_RESERVE
 static int pcm_turn_owner_live(uint32_t stream);
+static int pcm_play_owner_live(uint32_t stream);
+static __attribute__((noinline)) int pcm_held_rx_blocks_claim(uint32_t stream)
+{
+    if(!channel.rx.stats.used)return 0;
+    uint64_t held=0,at=uapi_tcxo_get_us();
+    const uint32_t lead=AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US;
+    return !at || at>UINT64_MAX-lead ||
+        ws63_service_channel_next_delivery(&channel,stream,&held)!=AUDIO_OK ||
+        !held || held<=at+lead;
+}
 audio_result audio_service_session_play_due(uint32_t parent,uint32_t stream,unsigned after_auth)
 {
-    if(!pcm_turn_owner_live(stream))return AUDIO_E_BUSY;
+    if(!pcm_play_owner_live(stream))return AUDIO_E_BUSY;
     audio_result r=ws63_service_channel_play_due(&channel,parent,stream,after_auth);
-    if(after_auth && r==AUDIO_OK && (!pcm_turn_owner_live(stream) ||
-       channel.rx.stats.used || !channel.receiving ||
+    if(after_auth && r==AUDIO_OK && (!pcm_play_owner_live(stream) ||
+       pcm_held_rx_blocks_claim(stream) || !channel.receiving ||
        ws63_native_iob_rx_head_matches(channel.native.handle,parent,channel.rx_epoch)))return AUDIO_E_BUSY;
     return r;
 }
@@ -3524,6 +3534,14 @@ int audio_service_session_pcm_idle_eligible(uint32_t generation)
 static int pcm_turn_owner_live(uint32_t stream)
 {
     return pcm_source_owner_live(stream) && channel.transmitting && pcm_update_quiet_live();
+}
+static int pcm_play_owner_live(uint32_t stream)
+{
+    if(!pcm_source_owner_live(stream) || !channel.transmitting)return 0;
+#ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
+    if(channel.update.fault)return 0;
+#endif
+    return 1;
 }
 /* Only stages in a live source generation have a denominator. A
  * checkpoint may run repeatedly without a new PCM frame. */

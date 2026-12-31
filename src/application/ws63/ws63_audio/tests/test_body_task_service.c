@@ -5,7 +5,14 @@
 #undef main
 static unsigned callback_stop,slow_callback,ordinary_callback;
 #if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_AUDIO_PCM_RX_AFTER_LLCP)
-static unsigned urgent_count;
+static unsigned urgent_count,held_play_count;
+static void held_play_callback(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
+{
+    audio_context *c=u;
+    assert(!locked && !irq && !missing && n==320 && seq==sequence && due==play_us && now==due);
+    assert(c->polling && c->sink_borrowed);
+    check(p);++held_play_count;
+}
 static void urgent_callback(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
 {
     audio_context *c=u;
@@ -56,6 +63,37 @@ static void verify_playout_order(unsigned tail)
     assert(c.state==AUDIO_STOPPING && !c.polling && !c.sink_borrowed && urgent_count==2);
     assert(clone.local_receive_closed && !clone.busy && !clone.early_play[0]);
     assert(!c.stats.zero_filled && !c.stats.rx_used && c.next_playout==play_us+10000u);
+    if(!tail) {
+        const uint32_t lead=AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US;
+        /* Far-future held RX (> now + lead) permits AUTH and pre-PUBLIC due playout;
+         * near-future held RX (<= now + lead) refuses both; due held RX (<= now)
+         * permits pre-PUBLIC when sink deadline precedes RX dispatch. */
+        c=core;c.callbacks.consume=held_play_callback;c.callbacks.user=&c;
+        clone=channel;clone.media_context=&c;held_play_count=0;
+        assert(audio_periodic_push_timed(&clone.rx,generation,(uint16_t)(sequence+1u),
+            owned_body+3u,320,play_us+lead,play_us+lead+2000u)==AUDIO_OK);
+        assert(ws63_service_channel_play_due(&clone,clone.generation,generation,1)==AUDIO_E_BUSY);
+        assert(ws63_service_channel_play_due(&clone,clone.generation,generation,0)==AUDIO_E_BUSY);
+        assert(!held_play_count && !clone.auth_play[0].checked && !clone.early_play[0]);
+
+        c=core;c.callbacks.consume=held_play_callback;c.callbacks.user=&c;
+        clone=channel;clone.media_context=&c;
+        assert(audio_periodic_push_timed(&clone.rx,generation,(uint16_t)(sequence+1u),
+            owned_body+3u,320,play_us+lead+1u,play_us+lead+2001u)==AUDIO_OK);
+        assert(ws63_service_channel_play_due(&clone,clone.generation,generation,1)==AUDIO_OK);
+        assert(held_play_count==1 && clone.auth_play[0].checked==1 &&
+            clone.auth_play[0].consumed==1 && clone.auth_play[0].open==1 && clone.rx.stats.used==1);
+
+        c=core;c.callbacks.consume=held_play_callback;c.callbacks.user=&c;
+        clone=channel;clone.media_context=&c;
+        now=play_us-1u;
+        assert(audio_periodic_push_timed(&clone.rx,generation,(uint16_t)(sequence+1u),
+            owned_body+3u,320,play_us,play_us+2000u)==AUDIO_OK);
+        now=play_us;
+        assert(ws63_service_channel_play_due(&clone,clone.generation,generation,1)==AUDIO_E_BUSY);
+        assert(ws63_service_channel_play_due(&clone,clone.generation,generation,0)==AUDIO_OK);
+        assert(held_play_count==2 && clone.early_play[0]==1 && clone.rx.stats.used==1);
+    }
     now=saved;
 }
 #endif
