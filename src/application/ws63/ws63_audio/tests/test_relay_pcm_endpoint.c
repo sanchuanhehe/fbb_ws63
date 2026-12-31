@@ -341,7 +341,8 @@ static void relay_host(void *unused)
                 assert(!took && !collect_requests && !core.stats.credits);
                 core.stats.credits=2; /* end of read-window fixture */
             }
-            if(play_case>=58 && play_case<62)assert(!pass.tried && !play_calls && !live_calls);
+            if((play_case>=58 && play_case<62) || test_window_state<0)
+                assert(!pass.tried && !play_calls && !live_calls);
             else assert(pass.tried && play_calls==1 && live_calls==(play_case==53?1u:2u));
             if(play_case==53) {
                 ws63_turn_edge trace={0};

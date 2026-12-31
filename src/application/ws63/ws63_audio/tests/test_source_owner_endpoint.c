@@ -198,10 +198,17 @@ int main(int argc,char **argv)
         assert(play_calls==1u && transmissions==2u && endpoint.submitted==2u &&
             !core.stats.tx_used && !source_attempt.pending);
 
-        /* Frame 2: simultaneous due sink + due held RX at edge=1 consumes sink, dispatches held RX, and binds TX. */
+        /* Frame 2: simultaneous due sink + due held RX at edge=1 consumes sink, dispatches held RX, and binds TX.
+         * Also verify closed non-edge window (-1) preserves pass.tried for edge=1. */
         clock_us=origin+20600u;
         assert(audio_pcm_endpoint_prepare(endpoint.tx.generation,origin+20500u)==AUDIO_OK);
         assert(source_owner.prepared_done && source_owner.prepared_index==2u);
+        test_window_state=-1;
+        play_case=64;test_play=1;test_turn=0;play_calls=0;live_calls=0;try_host_claim=6;
+        assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
+        relay_run(0);
+        assert(!play_calls && !live_calls && transmissions==2u && source_owner.prepared_done);
+        test_window_state=1;
         play_case=65;test_play=1;test_turn=1;bound_turn=0;play_calls=0;live_calls=0;try_host_claim=1;
         assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
         relay_run(0);

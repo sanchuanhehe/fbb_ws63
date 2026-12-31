@@ -3437,7 +3437,11 @@ static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe 
          * relay prepares a successor. Do not spend the shared opportunity
          * on an old ordinal. The owner rechecks it immediately before TX. */
         if(probe && (prepared_at>now ||
-           !audio_pcm_source_slot_remaining(endpoint.origin,endpoint.format.interval_us,index,now)))return 0;
+           !audio_pcm_source_slot_remaining(endpoint.origin,endpoint.format.interval_us,index,now)
+#ifdef WS63_AUDIO_PCM_TX_RESERVE
+           || audio_service_session_pcm_window_open(parent,generation,endpoint.origin,index,now)<0
+#endif
+          ))return 0;
         pass->tried=1;
         if(!pass->live(parent,pass->connection))return ws63_turn_note(trace,TURN_CONTROL);
         r=audio_service_session_play_due(parent,generation,probe!=NULL);

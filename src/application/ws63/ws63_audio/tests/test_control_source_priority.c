@@ -281,6 +281,14 @@ int main(void)
     parent_auth.generation=10;assert(!pcm_play_live(9,12));parent_auth.generation=9;
     property_connection_error=AUDIO_E_BUSY;assert(!pcm_play_live(9,12));property_connection_error=AUDIO_OK;
     assert(pcm_play_live(9,12) && !irq && !depth);
+#ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
+    handoff_result=AUDIO_OK;handoff_calls=0;
+    native_role=1;
+    assert(!pcm_handoff_try(1,0,1) && !handoff_calls && !source_handoff.pending);
+    native_role=0;
+    assert(pcm_handoff_try(1,0,1)==1 && handoff_calls==1 && source_handoff.pending);
+    assert(pcm_handoff_enter()==1 && !source_handoff.pending);
+#endif
     return 0;
 #endif
 #ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST

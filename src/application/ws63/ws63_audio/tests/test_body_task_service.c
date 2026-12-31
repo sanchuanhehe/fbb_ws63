@@ -93,6 +93,27 @@ static void verify_playout_order(unsigned tail)
         assert(ws63_service_channel_play_due(&clone,clone.generation,generation,1)==AUDIO_E_BUSY);
         assert(ws63_service_channel_play_due(&clone,clone.generation,generation,0)==AUDIO_OK);
         assert(held_play_count==2 && clone.early_play[0]==1 && clone.rx.stats.used==1);
+
+        /* Future undispatched slot (delta > 0, state == 1) does not block due state == 2 slot,
+         * while undispatched current slot (delta == 0, state == 1) or older slot (delta < 0) still blocks. */
+        c=core;c.callbacks.consume=held_play_callback;c.callbacks.user=&c;
+        unsigned due_idx=AUDIO_RX_SLOTS,free_idx=AUDIO_RX_SLOTS;
+        for(unsigned i=0;i<AUDIO_RX_SLOTS;i++) {
+            if(c.rx[i].state==2 && c.rx[i].info.sequence==sequence)due_idx=i;
+            else if(!c.rx[i].state && free_idx==AUDIO_RX_SLOTS)free_idx=i;
+        }
+        assert(due_idx<AUDIO_RX_SLOTS && free_idx<AUDIO_RX_SLOTS);
+        c.rx[due_idx].state=1;
+        assert(audio_backend_consume_due(&c,generation)==AUDIO_E_BUSY);
+        c.rx[due_idx].state=2;
+        c.rx[free_idx]=c.rx[due_idx];
+        c.rx[free_idx].state=1;
+        c.rx[free_idx].info.sequence=(uint16_t)(sequence-1u);
+        c.stats.rx_used++;
+        assert(audio_backend_consume_due(&c,generation)==AUDIO_E_BUSY);
+        c.rx[free_idx].info.sequence=(uint16_t)(sequence+6u);
+        assert(audio_backend_consume_due(&c,generation)==AUDIO_OK);
+        assert(held_play_count==3 && !c.rx[due_idx].state && c.rx[free_idx].state==1 && c.stats.rx_used==1);
     }
     now=saved;
 }
