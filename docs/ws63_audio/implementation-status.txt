@@ -1,3 +1,29 @@
+2026-12-31 D2p MERGETURN。源码 d99f2dc08，冻结 ac7e45949。针对 DUETURN 后归纳的 T 通道前
+    SOURCE_HANDOFF 早退与远期未派发 state=1 接收槽阻断 edge=1 early_play 两项合流假设，在
+    pcm_handoff_try 中对 T（native_role!=0）禁止早退、在 claim_prepared 非边缘 probe 消费前
+    先验 pcm_window_open>=0、并在 audio_core.c sink_poll(due_generation) 中放过远期
+    delta>0 && state==1 槽。主机消毒器 2180/2180、计时 72/72、源相位 5/5、relay_radio
+    92/92、handoff 18/18 及双 SDK 静态审计通过（可写 SRAM 保持 178892 B 零增长，栈与路径差集
+    为空，最大 2992 B）。先 G305/T301、后 G301/T305 各一轮 60 s 零重试，四次整区回读与尾段
+    核验一致，双端正常静止清退，1976 张装载票全部安全退休归还（UNCONFIRMED）。实板结果明确证伪
+    本轮两项改动：（1）放行未派发 state=1 槽下的 edge=1 early_play（全网触发 350 次，G305/G301
+    第二段达 87/102 次）使 edge=1 在 PUBLIC 派发 2 ms 期限正式接收回调前先执行播放回调与
+    3～4.5 ms TX FLUSH，导致全网越 2 ms 回调线由 237 暴增至 429、G 第二段 edge=1 credit
+    拒收升至 25/33、edge=2 绑定后过期由 5/5 飙升至 40/26（G 第二段回落至 246/300 与
+    267/300），同时触发 body_direction_ledger 对 audio_core.c 固定摘要的拒绝；（2）对 T
+    禁止 SOURCE_HANDOFF 消除了 FLUSH 后的有界切分，使单次 Host 轮次串行执行 FLUSH+CHANNEL+
+    PUBLIC+CONTROL 拉长至 10～12 ms（max_job_us 达 22099/19706 µs）并跨周期雪崩推迟后续帧
+    至 open_after+3.7～3.9 ms 过期（T 第二段 234/296 与 256/299，留存跳格与更新窗口重叠仍为
+    1/16），且 yields=0 时 parent=0 触发 formal.source_handoff 拒绝；（3）跨轮复核同时证实
+    DUETURN 放开 s->rx.stats.used!=0 的 AFTER_AUTH 并未增加 G 的 AUTH_PLAY（26→14、
+    19→19），其 G 第二段 294/300 部分源于 T 第二段少发 53 帧带来的 52 个无 RX 空闲入口轮次。
+    两臂补充复算合计生成 2388、跳格 26（G 为 0）、正式交付 1911/2388（80.03%，消费 1910，
+    播放过期 1，补零 483）。原严格 FAIL 与 REANCHOR（91.64%）基线保留；下一步撤回
+    audio_core.c 放行与 T 端 SOURCE_HANDOFF 禁令，保留 UPDOPEN 更新期开窗与 edge=1
+    双到期解耦，收紧 T 端非空 s->rx 下的通道前 AFTER_AUTH 抢跑并推进更新后源相位跟踪与分阶段
+    剩余预算。见 native-tx-copy.md 与 artifacts/ws63-audio/relay-mergeturn-20261231。
+    M0～M5 未完成。
+
 2026-12-31 D2o DUETURN。源码 24875a8da，冻结 62b516f8d。针对 UPDOPEN 定位的远期暂存
     RX 对到期播放误封锁与 rx_checkpoint(0)/edge=1 让行互锁（P0-2 单变量），在
     source_claim_fence、play_owned（仅 PLAY_AUTH/PLAY_PUBLIC，保留 PLAY_REARM
