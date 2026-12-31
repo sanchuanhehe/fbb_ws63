@@ -5975,3 +5975,18 @@ T 第二段稳态装载由 PRELOCK 的 `561/603`（93.03%，过期 42）跃升�
 |relay-dueturn-g301-20261231|63189abea0e9fcf69c0a1b4816721f64fc3e510d9b3dd95bba626b0c232ed86a|
 |control-relay-dueturn-g301-20261231-r1|857da663eee8e4c9c6edc2f36b41f0eb16fc665e4704654f1e121ee137f5e3ac|
 |relay-dueturn-20261231|8db119819db47f4ebfead8977e45ab0899239848f1be645f43dfc75d5861060e|
+
+### D2p MERGETURN 双角色收益合流与远期接收槽解耦，主机与实装边界
+
+固件输入 `d99f2dc08da84ef72d3121bac8b3efa29dfecb77`，直接对照 DUETURN `24875a8da` 与 UPDOPEN `c1b2b9839`（保留各轮历史报告、复位前缀拒绝与原 FAIL），整体参考仍含 REANCHOR `4c3089f83`、ROLELOCK `1cea7ea57` 与 PRELOCK `9114433f2`。本轮针对阻碍 UPDOPEN（T 稳态 97.01%）与 DUETURN（G 稳态 98.00%）合流的两处结构耦合，保持 `62 µs` 开窗护栏、`2250 µs` 接收播放围栏、`G` `after_us+250` 锁相、`T` `after_us−1500` 提前准备原点、更新期旧轴开窗规则、协议参数、缓存深度与无重传配置不变。
+
+**合流变量**　（1）在 `pcm_handoff_try` 中对从角色（`native_role != 0`）禁止通道轮询前的 `SOURCE_HANDOFF` 早退，确保 T 在通道前领取发送后同轮必继续执行 `audio_service_session_channel_poll()` 完成 `tx_completions` credit 回收、原生 RX 取队与更新推进，不再产生额外 `defer_control` 跨轮排队；（2）在 `claim_prepared` 非边缘 `probe` 入口执行 `play_due` 前先核验 `pcm_window_open >= 0`，避免 T 在开窗护栏前无效消耗共享 `pass->tried` 令牌；（3）在 `sink_poll(c, due_generation)` 中仅要求当期及更早序号槽满足 `delta == 0 && state == 2`（拒绝 `delta < 0` 或 `!delta && state != 2`），不再因 `channel_poll` 刚推入的 `+60 ms` 远期未派发槽（`delta > 0 && state == 1`）误拒当期已就绪播放槽，从而在 G/T 双端同时释放 `edge=1 early_play` 与同轮 TX 预约。
+
+**冻结的通过条件与构建封存**　顺序 `G305/T301`、`G301/T305` 各一臂零重试、60 s 全窗口，保持全部安全、物理层、资源与离线严格验收口径不变。主机复现：`host-relay-mergeturn-asan-20261231` 2180/2180 通过；Python 计时 72/72、源相位 5/5、relay_radio 92/92、handoff 18/18 通过。双 SDK 构建清单 `relay-mergeturn-sdk-20261231/SHA256SUMS` 摘要为 `37e79e4978bcc938e45527df8b457ca0eef0fa07159a2a113e8b441bdada7080`；两版 `sram_input_bytes` 均为 `185876 B`、`writable_sram_input_bytes` 均为 `178892 B`（零增长），函数栈入口差集与选定路径栈差集均为空（最大仍为 `2992 B`）。
+
+|节点|签名应用字节|签名应用 SHA-256|
+|---|---:|---|
+|G|1811072|6e62e5c41f5d445d5f2ed50c1a37b76da4a1d43e235c4e1ddf27e56f3460e78d|
+|T|1811264|7b492af3f2964d7e9e3f82aa32e4c83ea459bb791e6d6375dbb32ca64dd220c3|
+
+两板写区间 `[0x230000,0x3eb000)`，恢复核对至 `0x3ec000`。首臂计划 `relay-mergeturn-20261231/install-plan-g305.json` 绑定前序封存 `relay-dueturn-g301-20261231`，规范化摘要为 `6c80a36ed8423f73734ae4396d8eef6c7524b0166757be3083b438f61895073e`。冻结时尚未实装或采集媒体结果。

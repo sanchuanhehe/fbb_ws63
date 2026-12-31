@@ -219,6 +219,26 @@ class Tests(unittest.TestCase):
             bad['files']['source/'+key]['sha256']=q.UPDOPEN.get(key,'f'*64)
             with self.assertRaises(ValueError):q.split_family(bad)
 
+    def test_mergeturn_binds_t_grid_and_converged_files(self):
+        m=deepcopy(self.manifest)
+        m['repository']['base_commit']=q.MERGETURN_COMMIT
+        for k,h in q.MERGETURN.items():
+            m['files']['source/'+k]={'sha256':h}
+        self.assertEqual(q.split_family(m),'mergeturn')
+        marker=b'[AUDIOPCM] SOURCE_PREP_GRID version=1 '
+        def timing(role):
+            checks=dict(actual_initial_origin=True,absolute_source_schedule=True)
+            if role:checks['T_preparation_grid']=True
+            return dict(body_policy=dict(scope_record=dict(role=role)),checks=checks)
+        q.verify_grid(marker,m,timing(1))
+        q.verify_grid(b'',m,timing(0))
+        for raw,role in ((marker,0),(marker*2,1),(b'',1)):
+            with self.assertRaises(ValueError):q.verify_grid(raw,m,timing(role))
+        for key in ('app/audio_control.c','app/audio_pcm_endpoint.c','core/audio_core.c'):
+            bad=deepcopy(m)
+            bad['files']['source/'+key]['sha256']=q.DUETURN.get(key,'f'*64)
+            with self.assertRaises(ValueError):q.split_family(bad)
+
     def test_cross_arm_requires_both_retired_blocks(self):
         m=deepcopy(self.manifest)
         m['repository']['base_commit']=q.RXGAP_COMMIT

@@ -224,6 +224,14 @@ DUETURN = {**UPDOPEN,
 }
 
 
+MERGETURN_COMMIT = 'd99f2dc08da84ef72d3121bac8b3efa29dfecb77'
+MERGETURN = {**DUETURN,
+    'app/audio_control.c': '1c53b2f85c8a1509a1c18e87348af5380cc6bf7e45e4529dfd6a859981528513',
+    'app/audio_pcm_endpoint.c': 'ab78c8456628be56abf59b9f2967ac3cbc74aa2771ec3181c628df376b0cc4e7',
+    'core/audio_core.c': '67a346eed8d8b12a6f9889cea6bfe25d4fc95c43251282192e8180db0326f0cd',
+}
+
+
 def strict_arms():
     return {'advance':(ADVANCE_COMMIT,'20261229','advance',ADVANCE),
             'authplay':(AUTHPLAY_COMMIT,'20261229','authplay',AUTHPLAY),
@@ -238,7 +246,8 @@ def strict_arms():
             'rolelock':(ROLELOCK_COMMIT,'20261230','tailplay',ROLELOCK),
             'prelock':(PRELOCK_COMMIT,'20261230','tailplay',PRELOCK),
             'updopen':(UPDOPEN_COMMIT,'20261231','tailplay',UPDOPEN),
-            'dueturn':(DUETURN_COMMIT,'20261231','tailplay',DUETURN)}
+            'dueturn':(DUETURN_COMMIT,'20261231','tailplay',DUETURN),
+            'mergeturn':(MERGETURN_COMMIT,'20261231','tailplay',MERGETURN)}
 
 
 SPLIT_PINS = {'balance':BALANCE,**{name:v[3] for name,v in strict_arms().items()}}
@@ -254,7 +263,7 @@ def arm_for_commit(commit):
         return None
     name = found[0]
     _,day,layout,pins = arms[name]
-    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay','phaselock':'tailplay','rolelock':'tailplay','prelock':'tailplay','updopen':'tailplay','dueturn':'tailplay'}.get(name,'authplay')
+    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay','phaselock':'tailplay','rolelock':'tailplay','prelock':'tailplay','updopen':'tailplay','dueturn':'tailplay','mergeturn':'tailplay'}.get(name,'authplay')
     required = {'advance':ADVANCE,'authplay':AUTHPLAY,'tailplay':TAILPLAY}[expected]
     if name == 'fastpoll':
         required = FASTPOLL
@@ -278,6 +287,8 @@ def arm_for_commit(commit):
         required = UPDOPEN
     if name == 'dueturn':
         required = DUETURN
+    if name == 'mergeturn':
+        required = MERGETURN
     check(len(found) == 1 and name not in ('turn','duplex','balance')
           and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name)
           and re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9]{8}',day)
@@ -367,7 +378,7 @@ def verify_grid(data, build, timing):
     """Bind the timing proof to the reviewed producer and its native role."""
     count = data.count(b'] SOURCE_PREP_GRID ')
     base = build.get('repository',{}).get('base_commit')
-    reviewed = {PRELOCK_COMMIT:'prelock',UPDOPEN_COMMIT:'updopen',DUETURN_COMMIT:'dueturn'}
+    reviewed = {PRELOCK_COMMIT:'prelock',UPDOPEN_COMMIT:'updopen',DUETURN_COMMIT:'dueturn',MERGETURN_COMMIT:'mergeturn'}
     if base not in reviewed:
         check(not count, 'unexpected T scratch grid')
         return

@@ -256,3 +256,10 @@ G 首次 START 内可能非零。每项已计入 TURN_GAP，连同未绑票的�
 保持 T 提前 1500 us 准备、更新期旧轴开窗放行、单条 `SOURCE_PREP_GRID` 及 `boards[序号].preparation`
 复核，同时绑定解除远期暂存 RX 对到期播放封锁并同轮补领 TX 后的 `audio_pcm_endpoint.c`、
 `audio_service_session.c` 与 `ws63_service_channel.c` 摘要。离线回归与上述两条 `unittest` 相同。
+
+### MERGETURN 的双角色收益合流与远期接收槽解耦
+
+`d99f2dc08da84ef72d3121bac8b3efa29dfecb77` 与 `control-relay-mergeturn-g{305,301}-20261231-r1`
+保持上述准备、更新期开窗、单条 `SOURCE_PREP_GRID` 与 `boards[序号].preparation` 复核，同时绑定
+禁止 T 通道前早退、保留非边缘未开窗令牌及解除远期未派发接收槽对当期播放阻断后的 `audio_control.c`、
+`audio_pcm_endpoint.c` 与 `audio_core.c` 摘要。离线回归与上述两条 `unittest` 相同。
