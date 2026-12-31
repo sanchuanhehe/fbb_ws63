@@ -216,6 +216,14 @@ UPDOPEN = {**PRELOCK,
 }
 
 
+DUETURN_COMMIT = '24875a8dadb39d42c46149cabc53204c9ba57012'
+DUETURN = {**UPDOPEN,
+    'app/audio_pcm_endpoint.c': 'f1622233f7c00605229b2cf298675b1ffbd10467bc278df07b956086f6129447',
+    'app/audio_service_session.c': '9d4b2f473f19b5727bfe304c8b7bda034109caae3980427fa846734617d627fc',
+    'platform/ws63_service_channel.c': 'd80f6b67e55eafc6c8e873f74e9f600e600993a41db768adeba37f98dd0d2216',
+}
+
+
 def strict_arms():
     return {'advance':(ADVANCE_COMMIT,'20261229','advance',ADVANCE),
             'authplay':(AUTHPLAY_COMMIT,'20261229','authplay',AUTHPLAY),
@@ -229,7 +237,8 @@ def strict_arms():
             'phaselock':(PHASELOCK_COMMIT,'20261230','tailplay',PHASELOCK),
             'rolelock':(ROLELOCK_COMMIT,'20261230','tailplay',ROLELOCK),
             'prelock':(PRELOCK_COMMIT,'20261230','tailplay',PRELOCK),
-            'updopen':(UPDOPEN_COMMIT,'20261231','tailplay',UPDOPEN)}
+            'updopen':(UPDOPEN_COMMIT,'20261231','tailplay',UPDOPEN),
+            'dueturn':(DUETURN_COMMIT,'20261231','tailplay',DUETURN)}
 
 
 SPLIT_PINS = {'balance':BALANCE,**{name:v[3] for name,v in strict_arms().items()}}
@@ -245,7 +254,7 @@ def arm_for_commit(commit):
         return None
     name = found[0]
     _,day,layout,pins = arms[name]
-    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay','phaselock':'tailplay','rolelock':'tailplay','prelock':'tailplay','updopen':'tailplay'}.get(name,'authplay')
+    expected = {'advance':'advance','tailplay':'tailplay','fastpoll':'tailplay','oldturn':'tailplay','rxgap':'tailplay','rejoin':'tailplay','reanchor':'tailplay','quietlock':'tailplay','phaselock':'tailplay','rolelock':'tailplay','prelock':'tailplay','updopen':'tailplay','dueturn':'tailplay'}.get(name,'authplay')
     required = {'advance':ADVANCE,'authplay':AUTHPLAY,'tailplay':TAILPLAY}[expected]
     if name == 'fastpoll':
         required = FASTPOLL
@@ -267,6 +276,8 @@ def arm_for_commit(commit):
         required = PRELOCK
     if name == 'updopen':
         required = UPDOPEN
+    if name == 'dueturn':
+        required = DUETURN
     check(len(found) == 1 and name not in ('turn','duplex','balance')
           and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name)
           and re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9]{8}',day)
@@ -356,7 +367,7 @@ def verify_grid(data, build, timing):
     """Bind the timing proof to the reviewed producer and its native role."""
     count = data.count(b'] SOURCE_PREP_GRID ')
     base = build.get('repository',{}).get('base_commit')
-    reviewed = {PRELOCK_COMMIT:'prelock',UPDOPEN_COMMIT:'updopen'}
+    reviewed = {PRELOCK_COMMIT:'prelock',UPDOPEN_COMMIT:'updopen',DUETURN_COMMIT:'dueturn'}
     if base not in reviewed:
         check(not count, 'unexpected T scratch grid')
         return

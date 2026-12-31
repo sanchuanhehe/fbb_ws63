@@ -249,3 +249,10 @@ G 首次 START 内可能非零。每项已计入 TURN_GAP，连同未绑票的�
 保持 PRELOCK 的 T 提前 1500 us 准备、单条 `SOURCE_PREP_GRID` 与 `boards[序号].preparation` 复核，
 同时绑定更新期旧轴开窗修复后的 `audio_service_session.c`、`ws63_service_timing.{c,h}` 及
 `ws63_service_update.{c,h}` 摘要。离线回归与上述两条 `unittest` 相同。
+
+### DUETURN 的到期播放解耦与同轮即刻补领
+
+`24875a8dadb39d42c46149cabc53204c9ba57012` 与 `control-relay-dueturn-g{305,301}-20261231-r1`
+保持 T 提前 1500 us 准备、更新期旧轴开窗放行、单条 `SOURCE_PREP_GRID` 及 `boards[序号].preparation`
+复核，同时绑定解除远期暂存 RX 对到期播放封锁并同轮补领 TX 后的 `audio_pcm_endpoint.c`、
+`audio_service_session.c` 与 `ws63_service_channel.c` 摘要。离线回归与上述两条 `unittest` 相同。

@@ -5930,3 +5930,18 @@ T 第二段稳态装载由 PRELOCK 的 `561/603`（93.03%，过期 42）跃升�
 |relay-updopen-g301-20261231|8ba88fda9132e45c7304a93d9fc255d8f26f611237c182d2e19a4ce920b0934c|
 |control-relay-updopen-g301-20261231-r1|2fcaa783c3bc2e12297e60a724fc9b92bbdda6af0f1dcc2f0f411a600506a438|
 |relay-updopen-20261231|34a748f662a06f17fcaf2f90e143cb341c53bc1c9cceaf13698ac2a69419623d|
+
+### D2o DUETURN 到期播放解耦与同轮即刻补领，主机与实装边界
+
+固件输入 `24875a8dadb39d42c46149cabc53204c9ba57012`，直接对照 UPDOPEN `c1b2b9839`（保留其历史报告、复位前缀拒绝与两轮 FAIL），整体参考仍含 REANCHOR `4c3089f83`、ROLELOCK `1cea7ea57` 与 PRELOCK `9114433f2`。本轮针对双向满载下远期暂存 RX 对到期播放的误封锁及 `rx_checkpoint` 与 `edge=1` 的让行互锁（P0-2 单变量），保持 `62 µs` 开窗护栏、`2250 µs` 接收播放围栏、`G` `after_us+250` 锁相、`T` `after_us−1500` 提前准备原点、更新期旧轴开窗规则、协议参数、缓存深度与无重传配置不变。
+
+**唯一变量**　在 `source_claim_fence`、`play_owned`（仅限 `PLAY_AUTH` 与 `PLAY_PUBLIC`，`PLAY_REARM` 保持原判）及 `audio_service_session_play_due`（运行期更新无故障期间不再封锁到期播放）中：当 `s->rx` 持有严格晚于 `now + 2250 µs` 的远期交付帧且无匹配原生 RX FIFO 队头时，允许 `AFTER_AUTH` 与 `edge=1` 正常消费已到期 `sink <= now` 并在同一轮立即复查围栏与开窗/边缘门禁领取已备妥 TX；当 `edge=1` 同时遇到 `sink <= now` 与 `rx <= now` 且 `play < dispatch`（`rx_checkpoint(0)` 已为保护播放让行）时，在同轮依序完成到期 `sink` 消费与 `body_held_rx` 交付，随即复查全部活动与围栏约束补领已备妥 TX；若 `at < rx <= at + 2250 µs`，仍保持原 `TURN_HELD` 让行且不消耗共享 `pass->tried` 令牌。
+
+**冻结的通过条件与构建封存**　顺序 `G305/T301`、`G301/T305` 各一臂零重试、60 s 全窗口，保持全部安全、物理层、资源与离线严格验收口径不变。主机复现：`host-relay-dueturn-asan-20261231` 2180/2180 通过；Python 计时 72/72、源相位 5/5、relay_radio 91/91、handoff 18/18 通过。双 SDK 构建清单 `relay-dueturn-sdk-20261231/SHA256SUMS` 摘要为 `59d700fb19e7672e7272bae27d8b1e1f92cf84a3af9f5d44d38d16a20811f6d8`；两版 `sram_input_bytes` 均为 `185876 B`、`writable_sram_input_bytes` 均为 `178892 B`（零增长），选定路径最大静态栈入口和仍为 `2992 B`（路径差集为空）。
+
+|节点|签名应用字节|签名应用 SHA-256|
+|---|---:|---|
+|G|1811072|99644d1e177e207f5eb198913e019846228f4dbd260c975e65716d4ab6506631|
+|T|1811264|72546f7ec4b1a8f3f8b226143fefa8cb14d1b59418dd7e8151cf7161204271f1|
+
+两板写区间 `[0x230000,0x3eb000)`，恢复核对至 `0x3ec000`。首臂计划 `relay-dueturn-20261231/install-plan-g305.json` 绑定前序封存 `relay-updopen-g301-20261231`，规范化摘要为 `a69eba31bfcefd89beab851619a0fe7b08409c2cf9d0ca336f2b12cbda93622d`。冻结时尚未实装或采集媒体结果。
