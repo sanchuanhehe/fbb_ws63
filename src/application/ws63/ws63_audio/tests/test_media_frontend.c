@@ -395,6 +395,144 @@ static void active_phase_return(unsigned side)
         t->turn.prepare_us=nominal_due-(uint64_t)ordinal*10000u;
     }
 }
+static void t_update_window_and_turn_lifecycle(void)
+{
+    frontend_setup(1);
+    ws63_service_timing *t=&service.timing;
+    t->turn.after_us=now+20000u;
+    t->turn.through_us=now+25361u;
+    t->turn.prepare_us=t->turn.after_us-1500u;
+    const uint64_t base_open=t->turn.after_us,base_close=t->turn.through_us;
+    const uint32_t ord1=1u;
+    const uint64_t open1=base_open+10000u,close1=base_close+10000u;
+
+    /* Before bind: deferred PARAMETERS_REQ keeps old axis live; deferred IND holds. */
+    service.update.deferred.opcode=AUDIO_IOB_PARAMETERS_REQ;
+    service.update.deferred.generation=9;
+    service.update.deferred.epoch=7;
+    service.update.deferred.deadline_us=open1+500000u;
+    service.update.deferred.valid=1;
+    assert(!ws63_service_update_quiet(&service));
+    assert(ws63_service_update_t_turn_live(&service,21,ord1,open1+100u)==1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,ord1,open1+62u)==-1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,ord1,open1+63u)==1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,ord1,close1+1u)==0);
+    service.update.deferred.opcode=AUDIO_IOB_UPDATE_IND;
+    assert(!ws63_service_update_t_turn_live(&service,21,ord1,open1+100u));
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,ord1,open1+100u)==-1);
+    service.update.deferred.valid=0;
+
+    /* Update #1: G-IND (+1 tick = +125 us). */
+    assert(ws63_service_update_poll(&service,0)==AUDIO_OK && m.bound);
+    label(0);incoming(AUDIO_IOB_UPDATE_IND,0,1);
+    assert(m.core.active && m.core.received && !m.core.prepared_valid);
+    /* Received IND before prepare() resolves last_old_group must hold. */
+    assert(!ws63_service_update_t_turn_live(&service,21,ord1,now));
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,ord1,open1+100u)==-1);
+
+    assert(ws63_service_update_poll(&service,0)==AUDIO_OK && m.core.prepared_valid && !m.published);
+    const uint32_t last_ord=(uint32_t)(m.core.prepared.last_old_group-t->turn.first_pdu);
+    assert(last_ord>=2u);
+    const uint64_t prev_open=base_open+(uint64_t)(last_ord-1u)*10000u;
+    const uint64_t last_open=base_open+(uint64_t)last_ord*10000u;
+    const uint64_t last_close=base_close+(uint64_t)last_ord*10000u;
+    const uint64_t new_open=last_open+10000u+125u;
+    const uint64_t new_close=last_close+10000u+125u;
+
+    /* Prepared but not yet armed: old axis open, boundary turn blocked, new_origin held. */
+    assert(ws63_service_update_t_turn_live(&service,21,last_ord-1u,prev_open+100u)==1);
+    assert(!ws63_service_update_t_turn_live(&service,21,last_ord,last_open+100u));
+    assert(!ws63_service_update_t_turn_live(&service,21,last_ord+1u,new_open+100u));
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord-1u,prev_open+62u)==-1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord-1u,prev_open+63u)==1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord,last_open+63u)==1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord+1u,new_open+200u)==-1);
+
+    for(unsigned n=0;n<30 && !m.published;n++) {
+        ++now;
+        assert(ws63_service_update_poll(&service,0)==AUDIO_OK);
+    }
+    assert(m.published && m.core.armed && m.schedule_held);
+    /* Armed (+125 us): new_origin opens only after shifted open + 62 us; turn still blocks cutover. */
+    assert(ws63_service_update_t_turn_live(&service,21,last_ord-1u,prev_open+100u)==1);
+    assert(!ws63_service_update_t_turn_live(&service,21,last_ord,last_open+100u));
+    assert(!ws63_service_update_t_turn_live(&service,21,last_ord+1u,new_open+100u));
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord+1u,new_open+62u)==-1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord+1u,new_open+63u)==1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord+1u,new_close)==1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord+1u,new_close+1u)==0);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord+4u,new_open+30100u)==-1);
+
+#define T_UPD_REFUSE(what,wrong) do { \
+    const __typeof__(what) saved_v=(what); \
+    (what)=(wrong); \
+    assert(!ws63_service_update_t_turn_live(&service,21,last_ord-1u,prev_open+100u)); \
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last_ord-1u,prev_open+100u)==-1); \
+    (what)=saved_v; \
+} while(0)
+    T_UPD_REFUSE(service.role,0);
+    T_UPD_REFUSE(service.update.fault,AUDIO_E_DATA);
+    T_UPD_REFUSE(m.cancelling,1);
+    T_UPD_REFUSE(m.programmed.fault,AUDIO_E_DATA);
+    T_UPD_REFUSE(t->turn.anchor_tick,t->turn.anchor_tick+1u);
+    T_UPD_REFUSE(m.media_epoch,m.media_epoch+1u);
+#undef T_UPD_REFUSE
+
+    /* Complete Update #1 and verify Update #2 (T-REQ -> G-IND, -1 tick = -125 us). */
+    media_frontend_group(programmed.last_old_group+1u);
+    native_finish();
+    for(unsigned n=0;n<20 && !service.update.radio_wait;n++) {
+        ++now;
+        assert(ws63_service_update_poll(&service,0)==AUDIO_OK);
+    }
+    assert(service.update.used==1 && service.update.radio_wait);
+    media_frontend_frame();++radio_valid;++now;
+    assert(ws63_service_update_poll(&service,0)==AUDIO_OK && !service.update.radio_wait);
+
+    label(1);++now;
+    assert(ws63_service_update_poll(&service,0)==AUDIO_OK && m.core.active && !m.core.received);
+    ++now;
+    assert(ws63_service_update_poll(&service,0)==AUDIO_OK && m.core.sent &&
+        m.core.tx_opcode==AUDIO_IOB_UPDATE_REQ && !m.core.received);
+    /* T-REQ sent, waiting for G-IND: committed Update #1 axis remains live,
+     * while any pre-cutover ordinal (< anchor_group) stays rejected. */
+    assert(t->turn.first_pdu<t->turn.anchor_group);
+    const uint32_t stale_ord=(uint32_t)(t->turn.anchor_group-1u-t->turn.first_pdu);
+    const uint32_t req_ord=(uint32_t)(t->turn.anchor_pdu+1u-t->turn.first_pdu);
+    const uint64_t req_open=t->turn.after_us+10000u;
+    assert(!ws63_service_update_t_turn_live(&service,21,stale_ord,req_open+100u));
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,stale_ord,req_open+100u)==-1);
+    assert(ws63_service_update_t_turn_live(&service,21,req_ord,req_open+100u)==1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,req_ord,req_open+62u)==-1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,req_ord,req_open+63u)==1);
+
+    assert(audio_iob_update_on_event(&m.core,9,7,m.core.sequence,AUDIO_UPDATE_TX_ACK,
+        m.core.tx_opcode,NULL,++now,m.core.deadline_us)==AUDIO_OK);
+    m.select.control_acked=1;
+    published=0;
+    incoming(AUDIO_IOB_UPDATE_IND,m.core.tag,-1);
+    for(unsigned n=0;n<30 && !m.published;n++) {
+        ++now;
+        assert(ws63_service_update_poll(&service,0)==AUDIO_OK);
+    }
+    assert(m.published && m.core.armed && m.schedule_held);
+    const uint32_t last2_ord=(uint32_t)(m.core.prepared.last_old_group-t->turn.first_pdu);
+    const uint64_t delta2=(uint64_t)(m.core.prepared.last_old_group-t->turn.anchor_pdu);
+    const uint64_t last2_open=t->turn.after_us+delta2*10000u;
+    const uint64_t last2_close=t->turn.through_us+delta2*10000u;
+    const uint64_t new2_open=last2_open+10000u-125u;
+    const uint64_t new2_close=last2_close+10000u-125u;
+    assert(ws63_service_update_t_turn_live(&service,21,last2_ord-1u,last2_open-9900u)==1);
+    assert(!ws63_service_update_t_turn_live(&service,21,last2_ord,last2_open+100u));
+    /* At last_old_group with -125 us next opening, close_through shrinks conservatively by 125 us. */
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last2_ord,last2_close-125u)==1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last2_ord,last2_close-124u)==0);
+    /* At new_origin (-125 us), window opens 125 us earlier after 62 us guard. */
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last2_ord+1u,new2_open+62u)==-1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last2_ord+1u,new2_open+63u)==1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last2_ord+1u,new2_close)==1);
+    assert(ws63_service_update_t_window_open(&service,21,t->turn.prepare_us,last2_ord+1u,new2_close+1u)==0);
+}
 #endif
 int main(void)
 {
@@ -402,6 +540,8 @@ int main(void)
     for(unsigned side=0;side<2;side++)frontend_normal(side);
 #if defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_TURN_OLD_AXIS)
     passive_wait(0);passive_wait(1);
+#elif defined(WS63_AUDIO_PCM_TX_RESERVE) && defined(WS63_TEST_REAL_TIMING_REANCHOR)
+    t_update_window_and_turn_lifecycle();
 #endif
     retirement_boundaries();
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC

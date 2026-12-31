@@ -3581,13 +3581,20 @@ int audio_service_session_pcm_turn(uint32_t parent,uint32_t stream,uint64_t orig
     return 1;
 #else
     (void)edge;(void)prior;
-    if(!pcm_update_quiet_live())return ws63_turn_note(trace,TURN_OWNER);
     if(channel.timing.turn.anchor_group!=channel.native.origin_group ||
        channel.timing.turn.anchor_tick!=channel.native.wire.instant) {
-        (void)ws63_service_timing_reanchor_turn(&channel.timing,channel.acb,channel.generation,
-            &channel.native.wire,channel.role?0u:1u,channel.native.origin_group);
+        if(pcm_update_quiet_live())
+            (void)ws63_service_timing_reanchor_turn(&channel.timing,channel.acb,channel.generation,
+                &channel.native.wire,channel.role?0u:1u,channel.native.origin_group);
         if(channel.timing.turn.anchor_group!=channel.native.origin_group ||
            channel.timing.turn.anchor_tick!=channel.native.wire.instant)
+            return ws63_turn_note(trace,TURN_OWNER);
+    }
+    if(!pcm_update_quiet_live()) {
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && defined(WS63_AUDIO_PCM_BODY_PERIODIC) && \
+    defined(WS63_T_PREPARE_LEAD_US)
+        if(!channel.role || !ws63_service_update_t_turn_live(&channel,stream,ordinal,now))
+#endif
             return ws63_turn_note(trace,TURN_OWNER);
     }
     if(ws63_native_iob_rx_head_matches(channel.native.handle,parent,channel.rx_epoch))
@@ -3607,9 +3614,23 @@ int audio_service_session_pcm_window_open(uint32_t parent,uint32_t stream,
     /* A T scratch can be ready before the collection window. Non-edge
      * claims must wait too, including while the update anchor is stale.
      * Edge claims use turn_preload and native checks remain authoritative. */
-    if(channel.generation!=parent || !pcm_turn_owner_live(stream) ||
-       channel.local_receive_closed || channel.timing.turn.anchor_group!=channel.native.origin_group ||
-       channel.timing.turn.anchor_tick!=channel.native.wire.instant)return channel.role?-1:0;
+    if(channel.generation!=parent || !pcm_source_owner_live(stream) ||
+       !channel.transmitting || channel.local_receive_closed)return channel.role?-1:0;
+    if(channel.timing.turn.anchor_group!=channel.native.origin_group ||
+       channel.timing.turn.anchor_tick!=channel.native.wire.instant) {
+        if(pcm_update_quiet_live())
+            (void)ws63_service_timing_reanchor_turn(&channel.timing,channel.acb,channel.generation,
+                &channel.native.wire,channel.role?0u:1u,channel.native.origin_group);
+        if(channel.timing.turn.anchor_group!=channel.native.origin_group ||
+           channel.timing.turn.anchor_tick!=channel.native.wire.instant)return channel.role?-1:0;
+    }
+    if(!pcm_update_quiet_live()) {
+#if defined(WS63_AUDIO_IOB_MEDIA_UPDATE) && defined(WS63_AUDIO_PCM_BODY_PERIODIC) && \
+    defined(WS63_T_PREPARE_LEAD_US)
+        if(channel.role)return ws63_service_update_t_window_open(&channel,stream,origin,ordinal,now);
+#endif
+        return channel.role?-1:0;
+    }
     return ws63_service_timing_window_open(&channel.timing,parent,stream,origin,ordinal,now);
 }
 uint64_t audio_service_session_pcm_wake_due(uint32_t parent,uint32_t stream,

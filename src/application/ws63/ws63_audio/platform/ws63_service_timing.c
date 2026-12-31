@@ -763,15 +763,37 @@ static int turn_window_for_ordinal(const ws63_service_timing *s,uint32_t parent,
     *close_through=s->turn.through_us-shift_us;
     return 1;
 }
-int ws63_service_timing_window_open(const ws63_service_timing *s,uint32_t parent,uint32_t stream,
-    uint64_t origin,uint32_t ordinal,uint64_t now)
+static int shift_bound_us(uint64_t base,int32_t shift_us,uint64_t *out)
+{
+    if(shift_us<0) {
+        uint64_t back=(uint64_t)(-(int64_t)shift_us);
+        if(base<=back)return 0;
+        *out=base-back;
+        return 1;
+    }
+    uint64_t fwd=(uint64_t)shift_us;
+    if(base>UINT64_MAX-fwd)return 0;
+    *out=base+fwd;
+    return 1;
+}
+int ws63_service_timing_window_open_shifted(const ws63_service_timing *s,uint32_t parent,
+    uint32_t stream,uint64_t origin,uint32_t ordinal,int32_t open_shift_us,
+    int32_t close_shift_us,uint64_t now)
 {
     uint64_t open_after=0,close_through=0;
     if(!now || !turn_window_for_ordinal(s,parent,stream,origin,ordinal,&open_after,&close_through))
         return 0;
+    if(!shift_bound_us(open_after,open_shift_us,&open_after) ||
+       !shift_bound_us(close_through,close_shift_us,&close_through) ||
+       open_after>=close_through)return -1;
     const uint32_t guard_us=AUDIO_WS63_PERIODIC_QUANTUM_US/2u;
     if(now<=open_after || now-open_after<=guard_us)return -1;
     return now<=close_through?1:0;
+}
+int ws63_service_timing_window_open(const ws63_service_timing *s,uint32_t parent,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now)
+{
+    return ws63_service_timing_window_open_shifted(s,parent,stream,origin,ordinal,0,0,now);
 }
 int ws63_service_timing_tx_urgent(const ws63_service_timing *s,uint32_t parent,uint32_t stream,
     uint64_t now,uint32_t margin_us)

@@ -509,6 +509,102 @@ int ws63_service_update_old_turn(ws63_service_channel *s,uint32_t ordinal,uint64
         p->last_old_group==o->prepared.last_old_group &&
         p->old_period==s->native.wire.group_interval && p->new_period==p->old_period;
 }
+#else
+static int update_t_axis_shifts(ws63_service_channel *s,uint32_t stream,uint64_t origin,
+    uint32_t ordinal,uint64_t now,int allow_cutover,int32_t *open_shift_us,int32_t *close_shift_us)
+{
+    ws63_service_update *u=&s->update;
+    ws63_iob_update_install *m=&u->install;
+    const audio_iob_update_owner *o=&m->core;
+    const ws63_service_timing *t=&s->timing;
+    if(s->role!=1 || u->used>=2 || u->done || u->fault!=AUDIO_OK || u->overflow ||
+       !now || (u->deadline_us && now>=u->deadline_us) ||
+       !t->turn.used || t->busy || t->turn.parent!=s->generation ||
+       t->turn.stream!=stream || stream!=s->stream_generation ||
+       stream!=t->source_generation || !origin || origin!=t->turn.prepare_us ||
+       !t->turn.period_us || !t->turn.after_us || t->turn.through_us<=t->turn.after_us ||
+       t->turn.anchor_group!=s->native.origin_group ||
+       t->turn.anchor_tick!=s->native.wire.instant ||
+       t->turn.first_pdu>=(UINT64_C(1)<<39)-ordinal)return 0;
+    uint64_t target=t->turn.first_pdu+ordinal;
+    if(target<t->turn.anchor_group)return 0;
+    if(u->deferred.valid &&
+       (u->deferred.opcode!=AUDIO_IOB_PARAMETERS_REQ ||
+        u->deferred.generation!=s->generation ||
+        u->deferred.epoch!=s->native.epoch ||
+        now>=u->deferred.deadline_us))return 0;
+    if(!m->bound) {
+        if(o->active || o->finished || m->rx_held || m->tx_held ||
+           m->schedule_held || m->published || !u->deferred.valid)return 0;
+        *open_shift_us=0;
+        *close_shift_us=0;
+        return 1;
+    }
+    if(!m->media || m->cancelling || m->rx_held || m->tx_held ||
+       m->select.needs_parent_close || m->select.channel!=&s->native ||
+       m->rx_epoch!=&s->rx_epoch || m->media_generation!=stream ||
+       m->media_epoch!=s->rx_epoch ||
+       o->finished || o->negative || o->poisoned || o->cancel_requested ||
+       o->needs_parent_close || o->declined)return 0;
+    if(o->active &&
+       (!o->bound || o->role!=s->role || o->generation!=s->generation ||
+        o->iso_epoch!=s->native.epoch || o->crypto_epoch!=s->native.crypto_epoch ||
+        now<o->last_us || now>=o->deadline_us))return 0;
+    audio_iob_collect_cutover axis;
+    if(ws63_native_iob_update_timeline(m,&axis)!=AUDIO_OK ||
+       axis.old_origin!=t->turn.anchor_group)return 0;
+    if(axis.new_origin==axis.old_origin) {
+        if(o->active && (o->received || o->armed || m->published || m->schedule_held))return 0;
+        *open_shift_us=0;
+        *close_shift_us=0;
+        return 1;
+    }
+    if(!o->active || !o->received || !o->prepared_valid ||
+       axis.new_origin<=axis.old_origin ||
+       axis.new_origin!=o->prepared.last_old_group+1u ||
+       !axis.before || !axis.after || !axis.before->group_interval ||
+       axis.before->group_interval!=axis.after->group_interval ||
+       m->programmed.fault!=AUDIO_OK)return 0;
+    uint32_t ticks=axis.before->group_interval;
+    uint32_t predicted=(o->prepared.last_old_tick+ticks)&AUDIO_RADIO_MASK;
+    uint32_t raw=(axis.after->instant-predicted)&AUDIO_RADIO_MASK;
+    const uint32_t half=(AUDIO_RADIO_MASK+1u)/2u;
+    int32_t phase_ticks=(int32_t)(raw^half)-(int32_t)half;
+    if(phase_ticks<=-(int32_t)ticks || phase_ticks>=(int32_t)ticks)return 0;
+    int32_t phase_us=phase_ticks*125;
+    if(target+1u<axis.new_origin) {
+        if(!allow_cutover && (m->programmed.configured || m->programmed.verified))return 0;
+        *open_shift_us=0;
+        *close_shift_us=0;
+        return 1;
+    }
+    if(!allow_cutover)return 0;
+    if(target+1u==axis.new_origin) {
+        *open_shift_us=0;
+        *close_shift_us=phase_us<0?phase_us:0;
+        return 1;
+    }
+    if(!axis.new_tx_ready || !m->schedule_held || target-axis.new_origin>2u)return 0;
+    *open_shift_us=phase_us;
+    *close_shift_us=phase_us;
+    return 1;
+}
+int ws63_service_update_t_turn_live(ws63_service_channel *s,uint32_t stream,
+    uint32_t ordinal,uint64_t now)
+{
+    int32_t open_shift_us=0,close_shift_us=0;
+    return s!=NULL && update_t_axis_shifts(s,stream,s->timing.turn.prepare_us,
+        ordinal,now,0,&open_shift_us,&close_shift_us);
+}
+int ws63_service_update_t_window_open(ws63_service_channel *s,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now)
+{
+    int32_t open_shift_us=0,close_shift_us=0;
+    if(!s || !update_t_axis_shifts(s,stream,origin,ordinal,now,1,&open_shift_us,&close_shift_us))
+        return -1;
+    return ws63_service_timing_window_open_shifted(&s->timing,s->generation,stream,
+        origin,ordinal,open_shift_us,close_shift_us,now);
+}
 #endif
 #endif
 audio_result ws63_service_update_submit_periodic(ws63_service_channel *s,const ws63_service_tx_sdu *request)

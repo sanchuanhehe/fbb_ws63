@@ -74,6 +74,11 @@ int ws63_service_update_rejoined(struct ws63_service_channel *,uint64_t,uint64_t
 #endif
 #ifdef WS63_TURN_OLD_AXIS
 int ws63_service_update_old_turn(struct ws63_service_channel *,uint32_t,uint64_t);
+#elif defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+int ws63_service_update_t_turn_live(struct ws63_service_channel *,uint32_t stream,
+    uint32_t ordinal,uint64_t now);
+int ws63_service_update_t_window_open(struct ws63_service_channel *,uint32_t stream,
+    uint64_t origin,uint32_t ordinal,uint64_t now);
 #endif
 #endif
 audio_result ws63_service_update_submit_periodic(struct ws63_service_channel *,const ws63_service_tx_sdu *);
