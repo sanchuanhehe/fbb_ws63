@@ -1,3 +1,32 @@
+2026-12-31 D2q OPENWAKE。源码 6a2184fff，冻结 ea1341c2b。完整撤回 MERGETURN 被实板证伪的
+    两处改动（恢复 audio_core.c:1319 全槽 state==2 门禁与原始摘要，恢复 T 端 pcm_handoff_try
+    正常有界让行），并落地三项微观时序收敛：（1）T 端已提前准备待领帧在 arm_stream_deadline 中
+    通过 audio_service_session_pcm_claim_due（含更新期旧轴偏移）接入 open_after+63 µs 开窗
+    闹钟并将已备妥帧的 absolute_source 推进至下一周期，消除开窗至 +8400 µs 唤醒盲区；（2）在
+    audio_service_session_rx_checkpoint(parent, 0) 紧接 WS63_STAGE_CHANNEL 之后、edge=1
+    之前新增 ws63_service_channel_before_public，不改 audio_core.c 即时派发 state=1 接收槽
+    并回收 state=3 完成槽 credit；（3）将通道前 AFTER_AUTH 收回 !channel.rx.stats.used 且
+    更新静默条件（保留通道后 edge=1 的远期暂存 RX 与 play_ready==2u 双到期解耦），更新期禁止
+    SOURCE_HANDOFF 早退并将 poll_rx_pre_tx 发送紧急门禁对称化。主机消毒器 2180/2180、
+    计时 72/72、post-flush 4/4、relay-budget 31/31、idle-timeout 12/12、relay_radio
+    93/93、handoff 18/18 及双 SDK 静态审计通过（可写 SRAM 保持 178892 B 零增长，最大选定路径
+    栈保持 2992 B，post_flush 路径净减 16 B）。先 G305/T301、后 G301/T305 各一轮 60 s
+    零重试，四次 1812288/1812480 B 整区回读与 0x3ec000 尾段一致，正常静止清退，2227 张装载票
+    全部安全退休归还（UNCONFIRMED）。换向臂（G301/T305）三个严格读者 pair_delivery、
+    pair_counts、turn_counts 全部 rc=0 零错误通过；首臂因 G305 复位前 77 B 空闲日志及 T301
+    第二段第 4 帧启动过期使留存样本错位保留严格 FAIL。两臂创四项历轮最佳：原生 TX 装载达
+    2227/2407（92.52%，历轮最高）、跳格降至 8 帧（T301 为 0，更新窗口重叠 0/8）、四端八段
+    edge=1 credit 拒收彻底归零（edge=1 绑定发布率 T 98.31%、G 98.42%）、正式回调越 2 ms
+    线砍半至 48 次（T 两板合计仅 1/1099，T305 为 0，全网 expire_after=0）；第二段 G301 达
+    297/300（99.00%，首次在满双工负载下跨过 ≥98.5% 门槛，对端 T305 消费 292）、G305 达
+    288/300（96.00%，G 合计 585/600=97.50%）、T305 达 288/302（95.36%）、T301 达
+    278/305（91.15%，T 稳态 owner=0/0）；全网正式回调与有效消费均为 2169/2407（90.11%，
+    补零 227）。剩余差距集中于首段两次 IOB_MEDIA_UPDATE 后源相位未随新事件组重对齐（占全网过期
+    119/175=68.0%）以及 T 开窗时 s->rx 已排空仍触发 60～63 次 AFTER_AUTH 与 2250 µs 静态
+    围栏推迟。保留 REANCHOR（91.64%）与 PRELOCK（91.94%）整体交付参考并以 OPENWAKE 为后续
+    调度新起点推进 RT-05/RT-10 更新后相位重对齐与 RT-09 已备妥帧剩余预算。见 native-tx-copy.md
+    与 artifacts/ws63-audio/relay-openwake-20261231。M0～M5 未完成。
+
 2026-12-31 D2p MERGETURN。源码 d99f2dc08，冻结 ac7e45949。针对 DUETURN 后归纳的 T 通道前
     SOURCE_HANDOFF 早退与远期未派发 state=1 接收槽阻断 edge=1 early_play 两项合流假设，在
     pcm_handoff_try 中对 T（native_role!=0）禁止早退、在 claim_prepared 非边缘 probe 消费前
